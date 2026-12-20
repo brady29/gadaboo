@@ -138,7 +138,13 @@ function Result({ tripId, result, travellers }: { tripId: string; result: TripSe
         <p className="mt-3 text-[15px] leading-relaxed" data-testid="setup-summary">
           {result.summary}
         </p>
-        {result.fellBack ? <p className="mt-2 text-xs text-ink-faint">The AI planner wasn&apos;t available this time, so I used my built-in rules. You can plan again later.</p> : null}
+        {result.planner === "rules" ? (
+          <p className="mt-2 text-xs text-ink-faint" data-testid="setup-fell-back">
+            {result.fellBack
+              ? `The AI planner didn't plan this one, so I used my built-in rules. What went wrong: ${result.fellBack.replace(/[.\s]+$/, "")}. You can plan again later.`
+              : "The AI planner isn't turned on for this server, so my built-in rules planned this."}
+          </p>
+        ) : null}
         <div className="mt-4 flex flex-wrap gap-2">
           <Link href={routeHref(tripId, result.routeId)} className="inline-flex h-10 items-center rounded-lg border border-accent bg-accent px-3.5 text-sm font-medium text-on-accent hover:bg-accent-hover">
             Open the route

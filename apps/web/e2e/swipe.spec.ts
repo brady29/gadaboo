@@ -49,7 +49,7 @@ test("the feed covers the whole trip, and a city is a filter", async ({ page }) 
   await expect.poll(async () => new Set(await page.getByTestId("taste-card").evaluateAll((els) => els.map((e) => e.getAttribute("data-city")))).size).toBeGreaterThan(1);
 });
 
-test("votes go up and down on the left of the card, and pressing your vote again takes it back", async ({ page, request }) => {
+test("votes go up and down on the right of the card, and pressing your vote again takes it back", async ({ page, request }) => {
   await page.goto("/trips/asia-2027/swipe");
   await filter(page, "Busan").click();
   await expect(active(page)).toHaveAttribute("data-city", "PUS");
@@ -60,10 +60,10 @@ test("votes go up and down on the left of the card, and pressing your vote again
   const down = active(page).getByTestId("vote-down");
   const before = Number(await score.innerText());
 
-  // The votes sit down the left of the card.
+  // The votes sit down the right of the card.
   const card = (await active(page).boundingBox())!;
   const rail = (await active(page).getByTestId("vote-rail").boundingBox())!;
-  expect(rail.x - card.x).toBeLessThan(card.width * 0.2);
+  expect(card.x + card.width - (rail.x + rail.width)).toBeLessThan(card.width * 0.2);
 
   await up.click();
   await expect(up).toHaveAttribute("aria-pressed", "true");

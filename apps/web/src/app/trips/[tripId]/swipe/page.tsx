@@ -23,8 +23,8 @@ import { usePageTitle } from "@/lib/title";
 
 /** Room at the bottom of a card for the status line laid over it. */
 const UNDER = "pb-[calc(2.75rem+env(safe-area-inset-bottom))]";
-/** Room down the left of a card for the votes laid over it. */
-const GUTTER = "pl-[4.25rem]";
+/** Room down the right of a card for the votes laid over it. */
+const GUTTER = "pr-[4.25rem]";
 /** A round button laid over the card. */
 const ROUND = "pointer-events-auto grid shrink-0 place-items-center rounded-full backdrop-blur-sm transition disabled:cursor-not-allowed disabled:opacity-40";
 const ROUND_DARK = `${ROUND} bg-black/55 text-white ring-1 ring-white/25 hover:bg-black/70`;
@@ -68,7 +68,7 @@ function VoteArrow({ down, on }: { down?: boolean; on: boolean }) {
 }
 
 /**
- * The votes laid down the left of a card: up, the score, down. Pressing your own vote again takes it back. The star
+ * The votes laid down the right of a card: up, the score, down. Pressing your own vote again takes it back. The star
  * under them is a must do: an up vote that also plans the idea, and pressed again it comes off the plan.
  */
 function VoteRail({
@@ -93,7 +93,7 @@ function VoteRail({
   const tone = mine === 1 ? "text-accent" : mine === -1 ? "text-sky" : "text-white";
   return (
     <div
-      className="absolute left-2 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center rounded-full bg-black/50 px-0.5 py-1 ring-1 ring-white/15 backdrop-blur-sm"
+      className="absolute right-2 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center rounded-full bg-black/50 px-0.5 py-1 ring-1 ring-white/15 backdrop-blur-sm"
       role="group"
       aria-label={`Votes for ${a.title}`}
       onPointerDown={(e) => e.stopPropagation()}
@@ -153,7 +153,7 @@ function VoteRail({
 function PhotoInfo({ a, ups, downs }: { a: LibraryActivity; ups: number; downs: number }) {
   const e = a.enrichment;
   return (
-    <div className={`pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/90 via-black/60 to-transparent pr-5 pt-20 text-white ${GUTTER} ${UNDER}`}>
+    <div className={`pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/90 via-black/60 to-transparent pl-5 pt-20 text-white ${GUTTER} ${UNDER}`}>
       <div className="flex items-baseline justify-between gap-3 text-xs text-white/75">
         <span className="">{a.cityName}</span>
         {a.category ? <span className="capitalize">{a.category.replace(/_/g, " ")}</span> : null}
@@ -192,7 +192,7 @@ function PhotoInfo({ a, ups, downs }: { a: LibraryActivity; ups: number; downs: 
 function Postcard({ a, stamp, ups, downs }: { a: LibraryActivity; stamp?: string; ups: number; downs: number }) {
   const e = a.enrichment;
   return (
-    <div className={`flex h-full flex-col gap-3 overflow-hidden pr-5 pt-16 text-white ${GUTTER} ${UNDER}`}>
+    <div className={`flex h-full flex-col gap-3 overflow-hidden pl-5 pt-16 text-white ${GUTTER} ${UNDER}`}>
       <div className="flex items-start justify-between gap-3">
         <span className="text-lg" aria-hidden>
           <Flaps text={a.cityCode} />
@@ -399,7 +399,7 @@ function TasteSheet({ tripId, onClose }: { tripId: string; onClose: () => void }
           <div className="space-y-2 rounded-2xl border border-line bg-card p-4 text-sm text-ink-soft">
             <h3 className="text-sm font-semibold text-ink">How it works</h3>
             <p>
-              Scroll up and down through ideas from the whole trip, or pick a city at the top to see only its ideas. The arrows on the left vote an idea up or down; press your
+              Scroll up and down through ideas from the whole trip, or pick a city at the top to see only its ideas. The arrows on the right vote an idea up or down; press your
               vote again to take it back. Swipe sideways for more photos and clips, and tap a clip to pause or play it. The star is a must do: an up vote that also plans the
               idea on your route.
             </p>

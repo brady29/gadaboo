@@ -1,16 +1,16 @@
 @import "tailwindcss";
 
 /*
- * Black and white, like the night sky round the globe: black ink on white by day, sunrise orange as the one thing to
- * press, sky blue for links and highlights. The board (the menu, page headers, the route map) is black in both
+ * Tram yellow with black lettering, like a Lisbon funicular or an airport sign: the welcome page's ground, and the one
+ * thing to press everywhere else, on black ink and white paper. Sky blue for links and highlights. The board (the menu, page headers, the route map) is black in both
  * themes; Night lowers the paper to near-black and keeps the same hues. Night mode redefines the same tokens below,
  * so components never name a colour directly.
  *
  * board / board-2 / board-3   the black board and its raised grey tiles (black in both themes)
  * amber                       lettering on the board: white (the name the components already use)
  * amber-soft                  quieter text on the board
- * accent                      sunrise orange: primary actions, the current item. A fill, with black lettering on it
- * accent-text                 the same orange as lettering, deepened by day so it reads on white
+ * accent                      tram yellow: primary actions, the current item. A fill, with black lettering on it
+ * accent-text                 the same yellow as lettering, deepened by day so it reads on white
  * mark                        sky highlight for notices, chips and the second route
  * mark-glow                   the same highlight at full strength, for surfaces that are always dark
  * on-mark                     lettering on a solid mark fill
@@ -18,7 +18,7 @@
  * on-ok / on-warn / on-err / on-sky   lettering on a solid fill of that colour
  *
  * Every text colour here reaches WCAG AA (4.5:1) on card, paper and paper-2 in both themes; the three greys
- * (ink, ink-soft, ink-faint) are spaced so the faintest still passes. Orange is never text by day: use accent-text.
+ * (ink, ink-soft, ink-faint) are spaced so the faintest still passes. Yellow is never text by day: use accent-text.
  * Check a new value before changing one.
  */
 @theme {
@@ -34,14 +34,14 @@
   --color-board-3: #2a2a2a;
   --color-amber: #ffffff;
   --color-amber-soft: #a8a8a8;
-  --color-accent: #f7941d;
-  --color-accent-hover: #e8820a;
+  --color-accent: #ffc71f;
+  --color-accent-hover: #f0b400;
   --color-on-accent: #0a0a0a;
-  --color-accent-text: #a34f00;
+  --color-accent-text: #755200;
   --color-mark: #525252;
   --color-mark-glow: #d4d4d4;
   --color-on-mark: #ffffff;
-  --color-stamp: #a34f00;
+  --color-stamp: #755200;
   --color-rail: #1a7052;
   --color-sky: #1f5fbf;
   --color-ok: #1a7052;
@@ -52,14 +52,14 @@
   --color-on-warn: #ffffff;
   --color-on-err: #ffffff;
   --color-on-sky: #ffffff;
-  /* Kept for any edge or rule that still names them: sky and orange, never a glow. */
+  /* Kept for any edge or rule that still names them: sky and yellow, never a glow. */
   --color-glow: #1f5fbf;
-  --color-glow-2: #f7941d;
+  --color-glow-2: #ffc71f;
 
-  /* Public Sans for text, Newsreader for titles, Chivo Mono for codes and times. */
+  /* Public Sans for text, Overpass (highway signs) for titles, Chivo Mono for codes and times. */
   --font-sans: var(--font-public-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-chivo-mono), ui-monospace, "SFMono-Regular", monospace;
-  --font-display: var(--font-newsreader), ui-serif, Georgia, serif;
+  --font-display: var(--font-overpass), ui-sans-serif, system-ui, sans-serif;
 
   /* Card stock: soft corners on cards and buttons, round pills. */
   --radius-sm: 4px;
@@ -121,13 +121,13 @@
     --color-board-3: #232323;
     --color-amber: #ffffff;
     --color-amber-soft: #a3a3a3;
-    --color-accent: #f7941d;
-    --color-accent-hover: #ffa940;
-    --color-on-accent: #1a1104;
-    --color-accent-text: #f7a94a;
+    --color-accent: #ffc71f;
+    --color-accent-hover: #ffd75e;
+    --color-on-accent: #0a0a0a;
+    --color-accent-text: #ffcf47;
     --color-mark: #e5e5e5;
     --color-on-mark: #000000;
-    --color-stamp: #f7a94a;
+    --color-stamp: #ffcf47;
     --color-rail: #5cc28e;
     --color-sky: #8cb8ff;
     --color-ok: #5cc28e;
@@ -139,7 +139,7 @@
     --color-on-err: #1d0404;
     --color-on-sky: #000000;
     --color-glow: #8cb8ff;
-    --color-glow-2: #f7941d;
+    --color-glow-2: #ffc71f;
     --lift: 0 1px 2px rgb(0 0 0 / 0.3), 0 14px 30px -18px rgb(0 0 0 / 0.8);
     color-scheme: dark;
   }
@@ -158,13 +158,13 @@
   --color-board-3: #232323;
   --color-amber: #ffffff;
   --color-amber-soft: #a3a3a3;
-  --color-accent: #f7941d;
-  --color-accent-hover: #ffa940;
-  --color-on-accent: #1a1104;
-  --color-accent-text: #f7a94a;
+  --color-accent: #ffc71f;
+  --color-accent-hover: #ffd75e;
+  --color-on-accent: #0a0a0a;
+  --color-accent-text: #ffcf47;
   --color-mark: #e5e5e5;
   --color-on-mark: #000000;
-  --color-stamp: #f7a94a;
+  --color-stamp: #ffcf47;
   --color-rail: #5cc28e;
   --color-sky: #8cb8ff;
   --color-ok: #5cc28e;
@@ -176,7 +176,7 @@
   --color-on-err: #1d0404;
   --color-on-sky: #000000;
   --color-glow: #8cb8ff;
-  --color-glow-2: #f7941d;
+  --color-glow-2: #ffc71f;
   --lift: 0 1px 2px rgb(0 0 0 / 0.3), 0 14px 30px -18px rgb(0 0 0 / 0.8);
   color-scheme: dark;
 }
@@ -185,7 +185,7 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 
-/* A block that is always the night theme, whatever the page's (the welcome page: the sky goes on past the globe). */
+/* A block that is always the night theme, whatever the page's (the sign-up questions, over the globe). */
 .night {
   background-color: var(--color-paper);
   color: var(--color-ink);
@@ -209,10 +209,10 @@ html:not([data-auth="maybe"]) .auth-maybe-only {
   display: none !important;
 }
 
-/* Titles and the logo in Newsreader, a serif made for reading on screens, over Public Sans text. */
+/* Titles and the logo in Overpass, a sans drawn from highway signs, over Public Sans text. */
 :root {
-  --ff-display-weight: 500;
-  --ff-display-tracking: -0.01em;
+  --ff-display-weight: 800;
+  --ff-display-tracking: -0.025em;
 }
 /* The name as the logo: the title face, set like a title. */
 .wordmark {
@@ -246,7 +246,7 @@ html {
   scrollbar-color: var(--color-line) transparent;
 }
 
-/* A page header on the board ends in the pass's orange tab: a short bar at its foot, left. In the components
+/* A page header on the board ends in the pass's yellow tab: a short bar at its foot, left. In the components
    layer, so a position utility on the same element (sticky, absolute) still wins. */
 @layer components {
   .hud-board {
@@ -263,7 +263,7 @@ html {
     pointer-events: none;
   }
 }
-/* An eyebrow label: a short orange bar before the words, like the tab on a pass. */
+/* An eyebrow label: a short yellow bar before the words, like the tab on a pass. */
 .hud-eyebrow::before {
   content: none;
   display: inline-block;
@@ -463,15 +463,6 @@ html {
   }
 }
 
-/* The welcome page's departures board, white lettering on dark grey tiles, no glow. */
-.flaps-pass .flap {
-  font-family: var(--font-mono);
-  color: #ffffff;
-  text-shadow: none;
-  border-radius: 3px;
-  background: linear-gradient(to bottom, #2e2e2e 0 49%, #0a0a0a 49% 51%, #1c1c1c 51% 100%);
-  box-shadow: inset 0 -1px 0 rgb(0 0 0 / 0.35);
-}
 
 /* Passport stamps on the welcome cards: tilted, and inked into the card. With a script on the page each waits
    above the paper, then lands with a small bounce as its card comes up the screen, a beat after the one before. */

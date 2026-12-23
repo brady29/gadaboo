@@ -17,10 +17,10 @@ const SECTIONS: Section[] = [
       <>
         <ul className="list-disc space-y-1 pl-5">
           <li>
-            <b>New here</b>: on the welcome page, press <K>Create a free account</K>. Been here before? <K>Sign in</K> is just under it.
+            <b>New here</b>: on the welcome page, press <K>Draft our route</K>. Four questions, then a free account. Been here before? <K>Sign in</K> is in the menu at the top.
           </li>
           <li>
-            <b>Just looking</b>: <K>Look around a sample trip first</K> opens a made-up sample trip, read-only, with no account. When you&apos;re ready, press{" "}
+            <b>Just looking</b>: <K>Sample trip</K>, in the same menu, opens a made-up sample trip, read-only, with no account. When you&apos;re ready, press{" "}
             <K>Make my own account</K> on <K>My trips</K>.
           </li>
           <li>

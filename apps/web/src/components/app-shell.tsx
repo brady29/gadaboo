@@ -3,6 +3,7 @@
 import { OfflineBanner, OfflineManager } from "./offline";
 import { GuestBanner, SignUpSheet, openSignUp } from "./guest";
 import { useConfirm } from "./confirm";
+import { SignInLink } from "./join";
 import type { RouteSummary } from "@gadaboo/contracts";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -224,7 +225,7 @@ function selectedRoute(routes: RouteSummary[] | undefined, routeId?: string) {
 }
 
 const ROW = "flex items-center rounded-lg text-sm transition-colors";
-// The page you are on: a raised grey tile with an orange edge, the words in white.
+// The page you are on: a raised grey tile with a yellow edge, the words in white.
 const ROW_ON = "bg-board-3 font-medium text-amber shadow-[inset_3px_0_0_var(--color-accent)]";
 const ROW_OFF = "text-amber-soft hover:bg-board-2 hover:text-amber";
 
@@ -699,17 +700,26 @@ function Sidebar({
   );
 }
 
-/** Logo only, for pages people can see before signing in. */
+/** The name and three links, for pages people can see before signing in. On the welcome page it carries on its yellow. */
 function PublicBar({ guess = false }: { guess?: boolean }) {
+  const home = usePathname() === "/";
+  const link = `whitespace-nowrap underline-offset-4 hover:underline ${home ? "text-[#0a0a0a]" : "text-amber"}`;
   return (
-    <header className={`bg-board ${guess ? "auth-guess" : ""}`}>
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-2.5">
-        <Link href="/" className="flex items-center text-xl text-amber">
+    <header className={`${home ? "bg-[#ffc71f]" : "bg-board"} ${guess ? "auth-guess" : ""}`}>
+      <div className="mx-auto flex h-[3.25rem] max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+        <Link href="/" className={`flex items-center text-2xl max-[389px]:text-lg ${home ? "text-[#0a0a0a]" : "text-amber"}`}>
           <Wordmark />
         </Link>
-        <Link href="/guide" className="text-sm font-medium text-amber-soft underline-offset-4 hover:text-amber hover:underline">
-          How it works
-        </Link>
+        <nav aria-label="Gadaboo" className="flex items-center gap-4 text-sm font-semibold max-[389px]:gap-2.5 max-[389px]:text-xs sm:gap-7 sm:text-base">
+          {/* Not prefetched, so it doesn't count a view of the sample. */}
+          <Link href="/sample" prefetch={false} className={link} data-testid="welcome-sample">
+            Sample trip
+          </Link>
+          <Link href="/guide" className={link}>
+            How it works
+          </Link>
+          <SignInLink className={link} />
+        </nav>
       </div>
     </header>
   );

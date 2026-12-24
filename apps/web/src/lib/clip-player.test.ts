@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { listenMessages, pauseMessages, playMessages, playerSrc, readClipState, soundMessage } from "./clip-player";
+import { hasEnded, listenMessages, loadMessage, pauseMessages, playMessages, playerSrc, readClipState, soundMessage, youtubeId } from "./clip-player";
 
 describe("talking to a clip's player", () => {
   it("tells YouTube the page's origin, once, and leaves other players' addresses alone", () => {
@@ -16,6 +16,17 @@ describe("talking to a clip's player", () => {
     expect(playerSrc("youtube", "https://www.youtube-nocookie.com/embed/abc?autoplay=1&mute=1", "https://g.example", false)).toBe("https://www.youtube-nocookie.com/embed/abc?autoplay=0&mute=1&origin=https%3A%2F%2Fg.example");
     expect(playerSrc("tiktok", "https://www.tiktok.com/player/v1/1?autoplay=1&muted=1", "https://g.example", false)).toBe("https://www.tiktok.com/player/v1/1?autoplay=0&muted=1");
     expect(playerSrc("instagram", "https://www.instagram.com/reel/abc/embed", "https://g.example", false)).toBe("https://www.instagram.com/reel/abc/embed");
+  });
+
+  it("gives a YouTube player another video, and hears when one ends", () => {
+    expect(youtubeId("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1")).toBe("dQw4w9WgXcQ");
+    expect(youtubeId("https://www.tiktok.com/player/v1/1")).toBeNull();
+    expect(JSON.parse(loadMessage("dQw4w9WgXcQ") as string)).toEqual({ event: "command", func: "loadVideoById", args: ["dQw4w9WgXcQ", 0] });
+    expect(hasEnded(JSON.stringify({ event: "onStateChange", info: 0 }))).toBe(true);
+    expect(hasEnded(JSON.stringify({ event: "infoDelivery", info: { playerState: 0 } }))).toBe(true);
+    expect(hasEnded(JSON.stringify({ event: "infoDelivery", info: { currentTime: 0 } }))).toBe(false);
+    expect(hasEnded(JSON.stringify({ event: "onStateChange", info: 2 }))).toBe(false);
+    expect(hasEnded("x")).toBe(false);
   });
 
   it("asks each player to play muted, in its own words", () => {

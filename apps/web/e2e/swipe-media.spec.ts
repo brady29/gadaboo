@@ -19,6 +19,7 @@ let tripId = "";
 let photoId = "";
 let clipId = "";
 let videoId = "";
+let secondClipId = "";
 /** "allowed": the player starts when asked to. "blocked": it only starts from a tap on its own button, like a phone that refuses autoplay. "silent": it plays, but stops when its sound is turned on, like a phone that wants a tap first. */
 let player: "allowed" | "blocked" | "silent" = "allowed";
 
@@ -32,6 +33,11 @@ const fakePlayer = (mode: string) => `<!doctype html><body data-sound="off" styl
   addEventListener("message", (e) => {
     let m; try { m = JSON.parse(e.data); } catch { return; }
     if (m.event === "listening") say();
+    if (m.event === "command" && m.func === "loadVideoById") {
+      document.body.dataset.video = m.args[0];
+      state = -1; say();
+      if (obeys) { state = 1; say(); }
+    }
     if (m.event === "command" && m.func === "playVideo" && obeys) { state = 1; say(); }
     if (m.event === "command" && m.func === "mute") document.body.dataset.sound = "off";
     if (m.event === "command" && m.func === "unMute") {
@@ -57,6 +63,8 @@ test.beforeAll(async ({ request }) => {
   photoId = (await photo.json()).id;
   const clip = await request.post(`${E2E_API_URL}/activities`, { headers: auth(), data: { tripId, cityCode: "TYO", title: "Clip place", url: "https://www.youtube.com/shorts/dQw4w9WgXcQ" } });
   clipId = (await clip.json()).id;
+  const second = await request.post(`${E2E_API_URL}/activities`, { headers: auth(), data: { tripId, cityCode: "TYO", title: "Second clip place", url: "https://www.youtube.com/shorts/aaaaaaaaaaa" } });
+  secondClipId = (await second.json()).id;
   const video = await request.post(`${E2E_API_URL}/activities`, { headers: auth(), data: { tripId, cityCode: "TYO", title: "Video place" } });
   videoId = (await video.json()).id;
 });
@@ -74,6 +82,7 @@ test.beforeEach(async ({ page }) => {
     if (clipId in body.items) {
       body.items[clipId] = [...body.items[clipId]!.filter((i) => i.kind === "embed"), { kind: "image", url: "/icons/icon-512.png", width: 512, height: 512, credit }];
     }
+    if (secondClipId in body.items) body.items[secondClipId] = body.items[secondClipId]!.filter((i) => i.kind === "embed");
     if (videoId in body.items) body.items[videoId] = [{ kind: "video", url: "/e2e-clip.webm", poster: null, credit }];
     await route.fulfill({ response: res, json: body });
   });
@@ -87,7 +96,7 @@ const active = (page: Page) => page.locator('[data-testid="taste-card"][data-act
 const title = (page: Page) => active(page).locator("h2").innerText();
 
 /** The page inside the clip's player on the card showing, which knows whether it can be heard. */
-const heard = (page: Page) => active(page).frameLocator('[data-testid="swipe-embed"]').locator("body");
+const heard = (page: Page) => page.frameLocator('[data-testid="swipe-embed"]').locator("body");
 
 /** Drag on the card from one point to another, as shares of its width and height. */
 async function dragCard(page: Page, from: [number, number], to: [number, number]) {
@@ -103,9 +112,10 @@ const swipeRight = (page: Page) => dragCard(page, [0.25, 0.3], [0.75, 0.3]);
 /** Down the feed to the idea with this title. */
 async function scrollTo(page: Page, name: string) {
   await expect(active(page)).toBeVisible();
+  const at = () => page.getByTestId("taste-card").evaluateAll((els, n) => els.findIndex((e) => e.querySelector("h2")?.textContent === n) - els.findIndex((e) => e.hasAttribute("data-active")), name);
   for (let i = 0; i < 10 && (await title(page)) !== name; i++) {
     const was = await title(page);
-    await page.keyboard.press("j");
+    await page.keyboard.press((await at()) < 0 ? "k" : "j");
     await expect.poll(() => title(page)).not.toBe(was);
   }
   await expect.poll(() => title(page)).toBe(name);
@@ -169,7 +179,7 @@ test("a clip the group shared plays on its card", async ({ page }) => {
   await expect(card.getByTestId("swipe-media")).toHaveAttribute("data-kind", "embed");
   await expect(card.getByTestId("media-credit")).toContainText("Shared by the group");
   await expect(card.getByTestId("media-credit")).toContainText("Open on YouTube");
-  const embed = card.getByTestId("swipe-embed");
+  const embed = page.getByTestId("swipe-embed");
   await expect(embed).toHaveAttribute("src", /youtube-nocookie\.com\/embed\/dQw4w9WgXcQ\?autoplay=[01]&mute=1.*&origin=http/);
   // It starts by itself: the card asks the player to play once it has loaded, and the player says it is playing.
   await expect(embed).toHaveAttribute("data-clip", "playing");
@@ -200,7 +210,7 @@ test("a clip whose sound is refused goes on muted, and says a tap turns sound on
   await page.goto(`/trips/${tripId}/swipe`);
   await scrollTo(page, "Clip place");
   const card = active(page);
-  const embed = card.getByTestId("swipe-embed");
+  const embed = page.getByTestId("swipe-embed");
   // Sound stopped it, so it was set going again without.
   await expect(card.getByTestId("clip-sound")).toHaveAttribute("aria-pressed", "false");
   await expect(embed).toHaveAttribute("data-clip", "playing");
@@ -260,7 +270,7 @@ test("a clip the phone won't start by itself plays from a tap on the player, and
   await page.goto(`/trips/${tripId}/swipe`);
   await scrollTo(page, "Clip place");
   const card = active(page);
-  const embed = card.getByTestId("swipe-embed");
+  const embed = page.getByTestId("swipe-embed");
   await expect(card.getByTestId("media-progress").locator("span")).toHaveCount(2);
   // The player loads but says it isn't playing: after a moment a window in the middle of the card belongs to the player.
   await expect(embed).toHaveAttribute("data-clip", "stuck");
@@ -288,12 +298,47 @@ test("a clip the phone won't start by itself plays from a tap on the player, and
   await expect(card.getByTestId("swipe-media")).toHaveAttribute("data-kind", "embed");
 });
 
+test("where every player needs a tap, one tap is enough for the whole feed, sound included", async ({ page }) => {
+  player = "blocked";
+  await page.goto(`/trips/${tripId}/swipe`);
+  await scrollTo(page, "Clip place");
+  const embed = page.getByTestId("swipe-embed");
+  await expect(embed).toHaveAttribute("data-clip", "stuck");
+  const box = (await active(page).boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(embed).toHaveAttribute("data-clip", "playing");
+  await expect(heard(page)).toHaveAttribute("data-sound", "on");
+  // The next clip plays in the same player, over its own card, with nothing tapped.
+  await scrollTo(page, "Second clip place");
+  await expect(heard(page)).toHaveAttribute("data-video", "aaaaaaaaaaa");
+  await expect(embed).toHaveAttribute("data-clip", "playing");
+  await expect(heard(page)).toHaveAttribute("data-sound", "on");
+  await expect(page.getByTestId("clip-tap-hint")).toHaveCount(0);
+  expect((await embed.boundingBox())!.y).toBeCloseTo((await active(page).boundingBox())!.y, 0);
+  // And back again.
+  await scrollTo(page, "Clip place");
+  await expect(heard(page)).toHaveAttribute("data-video", "dQw4w9WgXcQ");
+  await expect(embed).toHaveAttribute("data-clip", "playing");
+});
+
+test("the next clip keeps its sound when it comes straight after another", async ({ page }) => {
+  await page.goto(`/trips/${tripId}/swipe`);
+  const embed = page.getByTestId("swipe-embed");
+  for (const name of ["Clip place", "Second clip place", "Clip place"]) {
+    await scrollTo(page, name);
+    await expect(embed).toHaveAttribute("data-clip", "playing");
+    await expect(heard(page)).toHaveAttribute("data-sound", "on");
+    // Loading it was not taken for the browser refusing sound.
+    await expect(active(page).getByTestId("clip-sound")).toHaveAttribute("aria-pressed", "true");
+  }
+});
+
 test("a tap on a clip that won't play when asked lets the next tap through to the player", async ({ page }) => {
   player = "blocked";
   await page.goto(`/trips/${tripId}/swipe`);
   await scrollTo(page, "Clip place");
   const card = active(page);
-  const embed = card.getByTestId("swipe-embed");
+  const embed = page.getByTestId("swipe-embed");
   await expect(embed).toHaveAttribute("data-clip", "loading");
   // Tapped before the three seconds are up: the card asks the player to play, it doesn't, so the window opens at once.
   const box = (await card.boundingBox())!;

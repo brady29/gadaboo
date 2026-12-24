@@ -91,3 +91,20 @@ export function readClipState(provider: ClipProvider, data: unknown): ClipState 
   }
   return null;
 }
+
+/** The video a YouTube player's address is for. */
+export const youtubeId = (embedUrl: string): string | null => /\/embed\/([A-Za-z0-9_-]+)/.exec(embedUrl)?.[1] ?? null;
+
+/** Ask a YouTube player that is already on the page to show another video from its start, keeping its sound as it is. */
+export const loadMessage = (videoId: string): unknown => JSON.stringify({ event: "command", func: "loadVideoById", args: [videoId, 0] });
+
+/** Whether a YouTube player's message says its video has ended. A player given another video no longer loops by itself. */
+export function hasEnded(data: unknown): boolean {
+  if (typeof data !== "string") return false;
+  try {
+    const { event, info } = JSON.parse(data) as { event?: unknown; info?: unknown };
+    return event === "onStateChange" ? info === 0 : (info as { playerState?: unknown } | null)?.playerState === 0;
+  } catch {
+    return false;
+  }
+}

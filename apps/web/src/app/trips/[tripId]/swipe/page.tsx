@@ -7,10 +7,11 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type MutableRefObject, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
+import { FeedPlayer, type FeedClip } from "@/components/feed-player";
 import { GroupTaste } from "@/components/group-taste";
 import { StarIcon, XIcon } from "@/components/icons";
 import { Flaps, RequireAuth } from "@/components/shell";
-import { hasSound, MediaCredit, MediaProgress, SoundButton, SwipeMedia, type ClipSound } from "@/components/swipe-media";
+import { hasSound, MediaCredit, MediaProgress, SoundButton, SwipeMedia, TapWindow, type ClipSound } from "@/components/swipe-media";
 import { Button, ErrorNote, Spinner } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -268,6 +269,8 @@ function FeedCard({
   near,
   next,
   sound,
+  stuck,
+  onClip,
   mine,
   onVote,
   planned,
@@ -283,6 +286,10 @@ function FeedCard({
   /** The card after the one showing: its clip is loaded ahead. */
   next: boolean;
   sound: ClipSound;
+  /** The feed's YouTube player, on this card, needs a tap of its own. */
+  stuck: boolean;
+  /** Tells the feed which YouTube clip to play over this card while it is showing; null for none. */
+  onClip: (clip: FeedClip | null) => void;
   mine: Vote;
   onVote: (pressed: 1 | -1) => void;
   planned: boolean;
@@ -345,6 +352,14 @@ function FeedCard({
   };
   const dragX = drag?.axis === "x" ? dragMedia(shown, media.length, drag.x, ref.current?.offsetWidth ?? 360) : 0;
   const item = media[shown];
+  const clip = active && item?.kind === "embed" && item.provider === "youtube" ? item : null;
+  const dragging = drag?.axis === "x";
+  useEffect(() => {
+    if (clip) onClip({ id: a.id, item: clip, dragX, dragging, tap });
+  }, [clip, a.id, dragX, dragging, tap, onClip]);
+  useEffect(() => {
+    if (clip) return () => onClip(null);
+  }, [clip, onClip]);
 
   return (
     <article
@@ -370,13 +385,15 @@ function FeedCard({
             index={shown}
             active={active}
             ready={next}
+            shared
             sound={sound}
             axis="x"
             dragY={dragX}
-            dragging={drag?.axis === "x"}
+            dragging={dragging}
             tap={tap}
             onBroken={(i) => setBroken((b) => new Set(b).add(all.indexOf(media[i]!)))}
           />
+          {clip && stuck ? <TapWindow /> : null}
           <MediaProgress count={media.length} index={shown} onStep={step} />
           {active && hasSound(item) ? <SoundButton sound={sound} /> : null}
           {/* On the left, clear of the count and a clip's sound button on the right. */}
@@ -442,7 +459,9 @@ function useClipSound(): ClipSound {
       if ((e.target as Element | null)?.closest?.('[data-testid="clip-sound"]')) return;
       if (navigator.userActivation?.hasBeenActive === false) return;
       touched.current = true;
-      setBlocked(false);
+      // After the feed has had the key: changing the page while its listeners are being called can lose it.
+      if (e.type === "keydown") setTimeout(() => setBlocked(false));
+      else setBlocked(false);
     };
     window.addEventListener("pointerup", onTouch);
     window.addEventListener("keydown", onTouch);
@@ -461,7 +480,11 @@ function useClipSound(): ClipSound {
     setBlocked(false);
     setOn(!heard);
   }, [heard]);
-  return { on: heard, blocked: on && blocked, toggle, refused };
+  const touch = useCallback(() => {
+    touched.current = true;
+    setBlocked(false);
+  }, []);
+  return { on: heard, blocked: on && blocked, toggle, refused, touched: touch };
 }
 
 /** Whether the page is the one being looked at: clips have sound, so none may go on in a tab left behind. */
@@ -499,6 +522,8 @@ function Feed({ tripId, route }: { tripId: string; route: RouteView | undefined 
   const controls = useRef<CardControls | null>(null);
   const sound = useClipSound();
   const visible = usePageVisible();
+  const [clip, setClip] = useState<FeedClip | null>(null);
+  const [stuck, setStuck] = useState(false);
   const vote = useVote();
   const plan = usePlanToggle(route?.route.id ?? "");
   // The demo account is read-only: voting works on screen, but nothing is sent.
@@ -688,6 +713,8 @@ function Feed({ tripId, route }: { tripId: string; route: RouteView | undefined 
               near={Math.abs(i - active) <= NEAR}
               next={i === active + 1}
               sound={sound}
+              stuck={stuck}
+              onClip={setClip}
               mine={myVote(a)}
               onVote={(pressed) => onVote(a, pressed)}
               planned={isPlanned(a)}
@@ -738,6 +765,7 @@ function Feed({ tripId, route }: { tripId: string; route: RouteView | undefined 
               </div>
             )}
           </section>
+          <FeedPlayer clip={clip} index={clip ? items.findIndex((x) => x.id === clip.id) : 0} sound={sound} stuck={stuck} onStuck={setStuck} />
         </div>
 
         {/* Laid over the top of the feed: the way out, the destination filter, and the group's taste. */}

@@ -34,7 +34,7 @@ function PinMedia({ tripId, activity }: { tripId: string; activity: Pick<Library
   const [broken, setBroken] = useState(false);
   // Muted until asked for: a map shouldn't start talking when a pin is opened.
   const [soundOn, setSoundOn] = useState(false);
-  const sound: ClipSound = { on: soundOn, blocked: false, toggle: () => setSoundOn((v) => !v), refused: () => setSoundOn(false) };
+  const sound: ClipSound = { on: soundOn, blocked: false, toggle: () => setSoundOn((v) => !v), refused: () => setSoundOn(false), touched: () => undefined };
   if (activity.cover) return <Photo cover={activity.cover} aspect="16/9" sizes="(min-width: 1024px) 352px, 100vw" eager />;
   if (media.isPending && !media.isError) return <div className="aspect-video w-full animate-pulse bg-paper-2" aria-hidden />;
   const first = media.data?.[0];

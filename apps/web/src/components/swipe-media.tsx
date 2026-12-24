@@ -11,21 +11,21 @@ import { SwapIcon } from "./motion";
 const PROVIDER_NAME: Record<"youtube" | "tiktok" | "instagram", string> = { youtube: "YouTube", tiktok: "TikTok", instagram: "Instagram" };
 
 /** How long a loaded player gets to start by itself before the card lets a tap through to it. */
-const STUCK_AFTER_MS = 3000;
+export const STUCK_AFTER_MS = 3000;
 /** When to ask the player again to play, after it loads. */
-const PLAY_RETRIES_MS = [0, 500, 1500];
+export const PLAY_RETRIES_MS = [0, 500, 1500];
 /** How long a player gets to obey a tap that asked it to play, before the tap is let through to the player itself. */
-const TAP_WAIT_MS = 900;
+export const TAP_WAIT_MS = 900;
 /** How long the next card waits before loading its clip, so the one showing goes first. */
 const PRELOAD_AFTER_MS = 700;
 /** A clip that stops this soon after its sound was turned on was stopped by the browser. */
-const SOUND_TRIAL_MS = 1500;
+export const SOUND_TRIAL_MS = 1500;
 
 /**
  * A photo filling the screen without losing most of it. A tall photo covers the card. A wide or square one would be
  * cut down to a narrow strip on a phone, so it is shown whole, over a blurred copy of itself that fills the rest.
  */
-function Photo({ src, width, height, onError }: { src: string; width?: number | null; height?: number | null; onError?: () => void }) {
+export function Photo({ src, width, height, onError }: { src: string; width?: number | null; height?: number | null; onError?: () => void }) {
   const tall = Boolean(width && height && width / height < 0.8);
   return (
     <>
@@ -51,6 +51,8 @@ export interface ClipSound {
   toggle: () => void;
   /** The browser stopped a clip because its sound was turned on. */
   refused: () => void;
+  /** The person tapped a player itself, which this page doesn't hear: sound may go on now. */
+  touched: () => void;
 }
 
 /** Whether a clip's sound can be turned on and off from the card. Instagram's player can't be told anything. */
@@ -74,7 +76,7 @@ export const hasSound = (item: MediaItem | undefined) => Boolean(item && (item.k
  * Instagram's player never starts by itself and can't be told to, so it is
  * like that from the start.
  */
-function MediaSlide({ item, active, ready, tap, sound, onBroken }: { item: MediaItem; active: boolean; ready: boolean; tap: number; sound: ClipSound; onBroken: () => void }) {
+function MediaSlide({ item, active, ready, tap, sound, shared, onBroken }: { item: MediaItem; active: boolean; ready: boolean; shared: boolean; tap: number; sound: ClipSound; onBroken: () => void }) {
   /** The platform's player on the card. A new key is a new player, back at the clip's start. */
   const [player, setPlayer] = useState<{ key: number; src: string } | null>(null);
   /** loading: not known yet. playing: the player said so. stuck: loaded but won't play when asked, so a tap goes to the player. */
@@ -91,7 +93,9 @@ function MediaSlide({ item, active, ready, tap, sound, onBroken }: { item: Media
   /** Until when a clip that stops was stopped by the browser, for its sound having just been turned on. */
   const soundTrial = useRef(0);
   const played = useRef(false);
-  const provider = item.kind === "embed" ? item.provider : null;
+  /** The feed plays this clip in its own player, laid over this card (see FeedPlayer): here is only the still. */
+  const elsewhere = shared && item.kind === "embed" && item.provider === "youtube";
+  const provider = item.kind === "embed" && !elsewhere ? item.provider : null;
   const embedUrl = item.kind === "embed" ? item.embedUrl : null;
   const refused = useRef(sound.refused);
   refused.current = sound.refused;
@@ -223,7 +227,7 @@ function MediaSlide({ item, active, ready, tap, sound, onBroken }: { item: Media
       return;
     }
     // Instagram's player takes its own taps through the window.
-    if (item.kind !== "embed" || item.provider === "instagram" || !loaded) return;
+    if (item.kind !== "embed" || elsewhere || item.provider === "instagram" || !loaded) return;
     // A stop from here on is the person's, not the browser's.
     soundTrial.current = 0;
     // What the player says wins over what was last asked for: it may have been paused or started some other way.
@@ -293,20 +297,26 @@ function MediaSlide({ item, active, ready, tap, sound, onBroken }: { item: Media
           data-wanted={wanted ? "play" : "pause"}
         />
       ) : null}
-      {active && stuck ? (
-        <>
-          {/* Only a small window in the middle, over the player's play button, belongs to the player. Everything
-              around it is still the card, so a swipe that starts almost anywhere on the clip still works. */}
-          <div className="absolute inset-x-0 top-0 z-[5] h-[calc(50%-3.5rem)]" aria-hidden />
-          <div className="absolute inset-x-0 bottom-0 z-[5] h-[calc(50%-3.5rem)]" aria-hidden />
-          <div className="absolute left-0 top-[calc(50%-3.5rem)] z-[5] h-28 w-[calc(50%-3.5rem)]" aria-hidden />
-          <div className="absolute right-0 top-[calc(50%-3.5rem)] z-[5] h-28 w-[calc(50%-3.5rem)]" aria-hidden />
-          <span className="pointer-events-none absolute left-1/2 top-[calc(50%+4.25rem)] z-[5] -translate-x-1/2 whitespace-nowrap rounded-full bg-black/60 px-3 py-1 text-xs font-medium text-white" data-testid="clip-tap-hint">
-            Tap the video to play it
-          </span>
-        </>
-      ) : null}
+      {active && stuck ? <TapWindow /> : null}
       {active ? null : <PlayMark />}
+    </>
+  );
+}
+
+/**
+ * Over a player that needs a tap of its own. Only a small window in the middle, over its play button, belongs to
+ * the player. Everything around it is still the card, so a swipe that starts almost anywhere on the clip still works.
+ */
+export function TapWindow() {
+  return (
+    <>
+      <div className="absolute inset-x-0 top-0 z-[5] h-[calc(50%-3.5rem)]" aria-hidden />
+      <div className="absolute inset-x-0 bottom-0 z-[5] h-[calc(50%-3.5rem)]" aria-hidden />
+      <div className="absolute left-0 top-[calc(50%-3.5rem)] z-[5] h-28 w-[calc(50%-3.5rem)]" aria-hidden />
+      <div className="absolute right-0 top-[calc(50%-3.5rem)] z-[5] h-28 w-[calc(50%-3.5rem)]" aria-hidden />
+      <span className="pointer-events-none absolute left-1/2 top-[calc(50%+4.25rem)] z-[5] -translate-x-1/2 whitespace-nowrap rounded-full bg-black/60 px-3 py-1 text-xs font-medium text-white" data-testid="clip-tap-hint">
+        Tap the video to play it
+      </span>
     </>
   );
 }
@@ -355,6 +365,7 @@ export function SwipeMedia({
   index,
   active,
   ready = false,
+  shared = false,
   sound,
   onBroken,
   dragY = 0,
@@ -367,6 +378,8 @@ export function SwipeMedia({
   active: boolean;
   /** This card is the next one: its clip loads ahead, without playing. */
   ready?: boolean;
+  /** YouTube clips play in the feed's own player over the card, not in one per card. */
+  shared?: boolean;
   sound: ClipSound;
   onBroken: (i: number) => void;
   /** Pixels the photos are pulled up (negative) or down by a drag in progress. */
@@ -391,7 +404,7 @@ export function SwipeMedia({
             data-current={i === index ? "" : undefined}
             aria-hidden={i === index ? undefined : true}
           >
-            <MediaSlide item={item} active={active && i === index} ready={ready && i === index} tap={tap} sound={sound} onBroken={() => onBroken(i)} />
+            <MediaSlide item={item} active={active && i === index} ready={ready && i === index} tap={tap} sound={sound} shared={shared} onBroken={() => onBroken(i)} />
           </div>
         ),
       )}

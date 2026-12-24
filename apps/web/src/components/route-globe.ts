@@ -18,7 +18,7 @@ import {
 /**
  * The welcome page's globe, and the trip's: a dark body under a starfield, a thin rim of sky and a dashed flight ring underneath (2D);
  * the Earth itself, NASA's Blue Marble photo wrapped round the sphere, lit from the upper left, its oceans catching
- * the light and the ground warming to the pass's orange round each stop (WebGL2; without it, pale dots in 2D); and
+ * the light and the ground warming to the pass's yellow round each stop (WebGL2; without it, pale dots in 2D); and
  * the route, the stops and the plane on top (2D). It keeps no loop of its own: the page calls `draw` from its one
  * animation frame.
  */
@@ -71,9 +71,9 @@ const MODE_COLOR: Record<string, string> = {
   boat: "#e9c46a",
 };
 const colorOf = (mode?: string) => MODE_COLOR[mode ?? "flight"] ?? "#8cb8ff";
-/** The page's colours: near-black ink, sunrise orange. */
+/** The page's colours: near-black ink, tram yellow. */
 const INK = "#0a0a0a";
-const ORANGE = "#f7941d";
+const YELLOW = "#ffc71f";
 const DIST = 3.4;
 
 /** The photo, in three sizes: a small one that shows at once, then the sharpest the screen and graphics card can use. */
@@ -94,7 +94,7 @@ void main() {
  * Casts a ray from the eye (on the z axis, `uDist` from the centre, the same lens as `project`) through the pixel to
  * the sphere, turns the hit back into longitude and latitude, and reads the photo there. Then, lightly, so the photo
  * stays true: soft daylight from the upper left, a faint glint on the oceans and a thin sky-blue limb. And the old
- * animations: the land twinkling, the scan band sweeping round, and the ground turning orange round each lit stop.
+ * animations: the land twinkling, the scan band sweeping round, and the ground turning yellow round each lit stop.
  */
 const FRAG = `#version 300 es
 precision highp float;
@@ -169,7 +169,7 @@ void main() {
     glow = max(glow, uLit[i] * smoothstep(0.9986, 0.99997, dot(n, uStops[i])));
   }
   float luma = dot(photo, vec3(0.3, 0.59, 0.11));
-  col = mix(col, vec3(0.97, 0.58, 0.11) * (0.8 + 0.6 * luma), clamp(glow * 1.5, 0.0, 1.0) * 0.85);
+  col = mix(col, vec3(1.0, 0.78, 0.12) * (0.8 + 0.6 * luma), clamp(glow * 1.5, 0.0, 1.0) * 0.85);
   outColor = vec4(col * edge, edge);
 }`;
 
@@ -556,8 +556,8 @@ export class RouteGlobe {
     c.fillStyle = g;
     c.fillRect(cx - r * 1.2, cy - r * 1.2, r * 2.4, r * 2.4);
     g = c.createRadialGradient(cx + r * 0.45, cy + r * 0.7, r * 0.2, cx + r * 0.45, cy + r * 0.7, r * 1.3);
-    g.addColorStop(0, "rgba(247,148,29,0.13)");
-    g.addColorStop(1, "rgba(247,148,29,0)");
+    g.addColorStop(0, "rgba(255,199,31,0.13)");
+    g.addColorStop(1, "rgba(255,199,31,0)");
     c.fillStyle = g;
     c.fillRect(cx - r * 1.2, cy - r * 0.8, r * 3, r * 3);
     // The body, under the photo of the Earth (and all there is of it without one): deep grey, lit from the upper left.
@@ -589,7 +589,7 @@ export class RouteGlobe {
     }
   }
 
-  /** A tilted, dashed flight ring round the globe with an orange dot riding it; its far half passes behind. */
+  /** A tilted, dashed flight ring round the globe with a yellow dot riding it; its far half passes behind. */
   private ring(c: CanvasRenderingContext2D, f: GlobeFrame, lens: Lens, half: "far" | "near") {
     const { cx, cy, radius: r } = lens;
     const rx = r * 1.32;
@@ -612,7 +612,7 @@ export class RouteGlobe {
     if ((half === "far") === onFar) {
       const x = Math.cos(sat) * rx;
       const y = Math.sin(sat) * ry;
-      c.fillStyle = ORANGE;
+      c.fillStyle = YELLOW;
       c.beginPath();
       c.arc(x, y, 3, 0, Math.PI * 2);
       c.fill();
@@ -721,15 +721,15 @@ export class RouteGlobe {
         head = { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, angle: Math.atan2(b.y - a.y, b.x - a.x), hid: a.hid, mode };
       }
     });
-    // Stops: white dots (the first in orange), an orange ring pulsing once lit, the code beside it (on the left when
+    // Stops: white dots (the first in yellow), a yellow ring pulsing once lit, the code beside it (on the left when
     // another stop crowds its right).
     const spots = this.stopVecs.map(screen);
     this.spots = spots;
-    // The picked stop: a steady orange ring under its dot.
+    // The picked stop: a steady yellow ring under its dot.
     const fs = f.focus !== undefined ? spots[f.focus] : undefined;
     if (fs && !fs.hid) {
-      c.fillStyle = "rgba(247,148,29,0.18)";
-      c.strokeStyle = ORANGE;
+      c.fillStyle = "rgba(255,199,31,0.18)";
+      c.strokeStyle = YELLOW;
       c.lineWidth = 2;
       c.beginPath();
       c.arc(fs.x, fs.y, 12, 0, Math.PI * 2);
@@ -745,7 +745,7 @@ export class RouteGlobe {
       c.globalAlpha = a;
       if (lit > 0.5) {
         const pulse = (f.time * 0.6 + i * 0.37) % 1;
-        c.strokeStyle = ORANGE;
+        c.strokeStyle = YELLOW;
         c.lineWidth = 1.4;
         c.globalAlpha = lit * (1 - pulse) * 0.9;
         c.beginPath();
@@ -753,7 +753,7 @@ export class RouteGlobe {
         c.stroke();
         c.globalAlpha = a;
       }
-      c.fillStyle = i === 0 ? ORANGE : "#ffffff";
+      c.fillStyle = i === 0 ? YELLOW : "#ffffff";
       c.strokeStyle = INK;
       c.lineWidth = 2;
       c.beginPath();
@@ -776,13 +776,13 @@ export class RouteGlobe {
       }
       c.globalAlpha = 1;
     });
-    // The traveller: a plane on a flight, a bead on the ground, in an orange ring.
+    // The traveller: a plane on a flight, a bead on the ground, in a yellow ring.
     const hd = head as { x: number; y: number; angle: number; hid: boolean; mode?: string } | null;
     if (hd && !hd.hid) {
       c.save();
       c.translate(hd.x, hd.y);
       c.fillStyle = "rgba(31,43,77,0.85)";
-      c.strokeStyle = ORANGE;
+      c.strokeStyle = YELLOW;
       c.lineWidth = 1.6;
       c.beginPath();
       c.arc(0, 0, 13, 0, Math.PI * 2);

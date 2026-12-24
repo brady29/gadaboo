@@ -8,6 +8,8 @@ test.describe.configure({ mode: "serial" });
 
 test("a guest plans a trip, gets a draft, and keeps it by signing up", async ({ page }) => {
   await page.goto("/");
+  // Planning without an account is offered under the first question.
+  await page.getByTestId("welcome-start").click();
   await page.getByTestId("plan-a-trip").click();
   await expect(page.getByTestId("guest-banner")).toContainText("planning as a guest");
 
@@ -47,6 +49,8 @@ test("a guest plans a trip, gets a draft, and keeps it by signing up", async ({ 
 
 test("a guest is asked to sign up before inviting anyone", async ({ page }) => {
   await page.goto("/");
+  // Planning without an account is offered under the first question.
+  await page.getByTestId("welcome-start").click();
   await page.getByTestId("plan-a-trip").click();
   await page.getByLabel("Trip name").fill("Solo guest trip");
   await page.getByLabel("Starts").fill("2027-05-01");

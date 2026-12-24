@@ -85,7 +85,7 @@ export function Photo({ cover, aspect = "16/9", alt = "", sizes = "100vw", eager
               setShowCredit((v) => !v);
             }}
             onPointerDown={(e) => e.stopPropagation()}
-            className="tap grid h-5 w-5 shrink-0 place-items-center rounded-full bg-black/45 font-serif text-[11px] font-semibold italic text-white/90 hover:bg-black/60 hover:text-white"
+            className="tap grid h-5 w-5 shrink-0 place-items-center rounded-full bg-black/45 text-[11px] font-semibold text-white/90 hover:bg-black/60 hover:text-white"
             aria-label={showCredit ? "Hide photo credit" : "Photo credit"}
             aria-expanded={showCredit}
             data-testid="photo-credit-button"

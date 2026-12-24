@@ -87,7 +87,7 @@ function SourceRow({ source, releases }: { source: DataSourceView; releases: Rel
             <Uses source={source} />
           </p>
           <p className="text-xs text-ink-soft">
-            {source.fetchedAt ? `${version ? `Version of ${version}, fetched` : "Fetched"} ${ago(source.fetchedAt)}` : "No fetch date recorded"}
+            {source.fetchedAt ? `${version ? `Version of ${version}, fetched` : "Fetched"} ${ago(source.fetchedAt)}` : source.id === "picks" ? "Kept with the app, not fetched" : "No fetch date recorded"}
           </p>
           <p className="text-xs">
             <Suspense fallback={null}>

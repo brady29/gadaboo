@@ -46,6 +46,7 @@ test("an expense recorded offline waits on the device and is sent when the conne
 test("a trip saved for offline opens with no network", async ({ page, context }) => {
   test.skip(!process.env.CI, "The service worker is only installed by the production build (CI runs it).");
   await page.goto(`/trips/${tripId}`);
+  await page.getByTestId("trip-settings").locator("summary").click();
   await page.getByTestId("save-offline-button").click();
   await expect(page.getByTestId("saved-at")).toBeVisible({ timeout: 60_000 });
 

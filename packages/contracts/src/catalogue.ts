@@ -373,7 +373,7 @@ export interface DataSourceView {
   fetchedAt: string | null;
   /** Rows after staging, before curation. */
   stagedRows: number | null;
-  /** Activities in the graph that cite this source. */
+  /** Listed catalogue places that cite this source; for the picks, how many different ones trips have. */
   activities: number;
   /** Open-data hotels in the graph that cite this source (lodging sources only). */
   hotels?: number;

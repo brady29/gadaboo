@@ -7,14 +7,12 @@ import { AUTH_BOOT_SCRIPT } from "@/lib/session-hint";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 import { Providers } from "./providers";
 
-// Newsreader for titles and the logo, Public Sans for text, Chivo Mono for codes and times; all SIL Open Font License
-// (see fonts/OFL.txt) and bundled, so builds never download fonts. Newsreader is cut down to the weights titles use
-// (500, and 600 and 700 where a title is set bolder), with its optical sizes kept: 94 KB instead of 132 KB. Chivo Mono
-// isn't preloaded: no first screen leads with it, so it shouldn't compete with the text faces on a slow connection.
-const newsreader = localFont({ src: "./fonts/newsreader-latin-wght500-700-normal.woff2", weight: "500 700", variable: "--font-newsreader", display: "swap" });
+// Overpass, drawn from highway signs, for titles and the logo and the logo, Public Sans for text, Chivo Mono for codes and times; all SIL Open Font License
+// (see fonts/OFL.txt) and bundled, so builds never download fonts.
+const overpass = localFont({ src: "./fonts/overpass-latin-wght-normal.woff2", weight: "100 900", variable: "--font-overpass", display: "swap" });
 const publicSans = localFont({ src: "./fonts/public-sans-latin-wght-normal.woff2", weight: "100 900", variable: "--font-public-sans", display: "swap" });
 const chivoMono = localFont({ src: "./fonts/chivo-mono-latin-wght-normal.woff2", weight: "100 900", variable: "--font-chivo-mono", display: "swap", preload: false });
-const FONT_VARS = [newsreader, publicSans, chivoMono].map((f) => f.variable).join(" ");
+const FONT_VARS = [overpass, publicSans, chivoMono].map((f) => f.variable).join(" ");
 
 const DESCRIPTION = "Plan the big trip together. Gadaboo drafts a route for your group, checks it for visa days and fixed dates, and keeps ideas, bookings and the budget in one place.";
 /** Where the site lives, so a link pasted into the group chat gets its preview. Vercel names its own production address. */

@@ -7,10 +7,11 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type MutableRefObject, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
+import { FeedPlayer, type FeedClip } from "@/components/feed-player";
 import { GroupTaste } from "@/components/group-taste";
 import { StarIcon, XIcon } from "@/components/icons";
 import { Flaps, RequireAuth } from "@/components/shell";
-import { MediaCredit, MediaProgress, SwipeMedia } from "@/components/swipe-media";
+import { hasSound, MediaCredit, MediaProgress, SoundButton, SwipeMedia, TapWindow, type ClipSound } from "@/components/swipe-media";
 import { Button, ErrorNote, Spinner } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -21,10 +22,10 @@ import { usePlanToggle } from "@/lib/route-save";
 import { emptyFeed, feedStep, noVotes, tally, toggleVote, voteOn, votedSince, voteStep, wantsMore, type FeedEvent, type FeedState, type Vote, type VoteEvent } from "@/lib/taste-feed";
 import { usePageTitle } from "@/lib/title";
 
-/** Room at the bottom of a card for the status line laid over it. */
-const UNDER = "pb-[calc(2.75rem+env(safe-area-inset-bottom))]";
-/** Room down the left of a card for the votes laid over it. */
-const GUTTER = "pl-[4.25rem]";
+/** Room at the bottom of a card for the dots and the status line laid over it. */
+const UNDER = "pb-[calc(3.25rem+env(safe-area-inset-bottom))]";
+/** Room down the right of a card for the votes laid over it. */
+const GUTTER = "pr-[4.25rem]";
 /** A round button laid over the card. */
 const ROUND = "pointer-events-auto grid shrink-0 place-items-center rounded-full backdrop-blur-sm transition disabled:cursor-not-allowed disabled:opacity-40";
 const ROUND_DARK = `${ROUND} bg-black/55 text-white ring-1 ring-white/25 hover:bg-black/70`;
@@ -35,6 +36,8 @@ const PILL_ON = `${PILL} bg-white text-black`;
 const PAGE = 30;
 /** Cards this far from the one showing load their photos, so they are ready when scrolled to. */
 const NEAR = 2;
+/** How long a vote shows on its card before the feed goes on to the next place. */
+const VOTE_SHOWS_MS = 350;
 const PRICE: Record<string, string> = { free: "Free", $: "$", $$: "$$", $$$: "$$$" };
 const BEST: Record<string, string> = { morning: "Best in the morning", afternoon: "Best in the afternoon", evening: "Best in the evening", night: "Best at night", any: "Good any time" };
 
@@ -68,7 +71,7 @@ function VoteArrow({ down, on }: { down?: boolean; on: boolean }) {
 }
 
 /**
- * The votes laid down the left of a card: up, the score, down. Pressing your own vote again takes it back. The star
+ * The votes laid down the right of a card: up, the score, down. Pressing your own vote again takes it back. The star
  * under them is a must do: an up vote that also plans the idea, and pressed again it comes off the plan.
  */
 function VoteRail({
@@ -93,7 +96,7 @@ function VoteRail({
   const tone = mine === 1 ? "text-accent" : mine === -1 ? "text-sky" : "text-white";
   return (
     <div
-      className="absolute left-2 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center rounded-full bg-black/50 px-0.5 py-1 ring-1 ring-white/15 backdrop-blur-sm"
+      className="absolute right-2 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center rounded-full bg-black/50 px-0.5 py-1 ring-1 ring-white/15 backdrop-blur-sm"
       role="group"
       aria-label={`Votes for ${a.title}`}
       onPointerDown={(e) => e.stopPropagation()}
@@ -153,7 +156,7 @@ function VoteRail({
 function PhotoInfo({ a, ups, downs }: { a: LibraryActivity; ups: number; downs: number }) {
   const e = a.enrichment;
   return (
-    <div className={`pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/90 via-black/60 to-transparent pr-5 pt-20 text-white ${GUTTER} ${UNDER}`}>
+    <div className={`pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/90 via-black/60 to-transparent pl-5 pt-20 text-white ${GUTTER} ${UNDER}`}>
       <div className="flex items-baseline justify-between gap-3 text-xs text-white/75">
         <span className="">{a.cityName}</span>
         {a.category ? <span className="capitalize">{a.category.replace(/_/g, " ")}</span> : null}
@@ -192,7 +195,7 @@ function PhotoInfo({ a, ups, downs }: { a: LibraryActivity; ups: number; downs: 
 function Postcard({ a, stamp, ups, downs }: { a: LibraryActivity; stamp?: string; ups: number; downs: number }) {
   const e = a.enrichment;
   return (
-    <div className={`flex h-full flex-col gap-3 overflow-hidden pr-5 pt-16 text-white ${GUTTER} ${UNDER}`}>
+    <div className={`flex h-full flex-col gap-3 overflow-hidden pl-5 pt-16 text-white ${GUTTER} ${UNDER}`}>
       <div className="flex items-start justify-between gap-3">
         <span className="text-lg" aria-hidden>
           <Flaps text={a.cityCode} />
@@ -264,6 +267,10 @@ function FeedCard({
   a,
   active,
   near,
+  next,
+  sound,
+  stuck,
+  onClip,
   mine,
   onVote,
   planned,
@@ -276,6 +283,13 @@ function FeedCard({
   a: LibraryActivity;
   active: boolean;
   near: boolean;
+  /** The card after the one showing: its clip is loaded ahead. */
+  next: boolean;
+  sound: ClipSound;
+  /** The feed's YouTube player, on this card, needs a tap of its own. */
+  stuck: boolean;
+  /** Tells the feed which YouTube clip to play over this card while it is showing; null for none. */
+  onClip: (clip: FeedClip | null) => void;
   mine: Vote;
   onVote: (pressed: 1 | -1) => void;
   planned: boolean;
@@ -295,13 +309,16 @@ function FeedCard({
   const shown = Math.min(index, Math.max(0, media.length - 1));
   const { score, ups, downs } = tally(a, mine);
 
+  const step = (by: 1 | -1) => setIndex(Math.min(Math.max(0, media.length - 1), Math.max(0, shown + by)));
+  // The first touch while a clip waits for one to be heard turns its sound on (see useClipSound), and does no more.
+  const press = () => {
+    if (!(sound.blocked && hasSound(media[shown]))) setTap((n) => n + 1);
+  };
+
   // The keys act on whichever card is showing, and on none while the closing card is.
   useEffect(() => {
     if (!active) return;
-    const mine: CardControls = {
-      step: (by) => setIndex(Math.min(Math.max(0, media.length - 1), Math.max(0, shown + by))),
-      tap: () => setTap((n) => n + 1),
-    };
+    const mine: CardControls = { step, tap: press };
     controls.current = mine;
     return () => {
       if (controls.current === mine) controls.current = null;
@@ -329,12 +346,20 @@ function FeedCard({
     const d = drag;
     setDrag(null);
     if (!s || !d) return;
-    if (d.axis === null) return setTap((n) => n + 1);
+    if (d.axis === null) return press();
     if (d.axis === "x") return setIndex(swipeMedia(shown, media.length, d.x, ref.current?.offsetWidth ?? 360));
     if (s.mouse && Math.abs(d.y) > 60) onStep(d.y < 0 ? 1 : -1);
   };
   const dragX = drag?.axis === "x" ? dragMedia(shown, media.length, drag.x, ref.current?.offsetWidth ?? 360) : 0;
   const item = media[shown];
+  const clip = active && item?.kind === "embed" && item.provider === "youtube" ? item : null;
+  const dragging = drag?.axis === "x";
+  useEffect(() => {
+    if (clip) onClip({ id: a.id, item: clip, dragX, dragging, tap });
+  }, [clip, a.id, dragX, dragging, tap, onClip]);
+  useEffect(() => {
+    if (clip) return () => onClip(null);
+  }, [clip, onClip]);
 
   return (
     <article
@@ -359,15 +384,20 @@ function FeedCard({
             items={media}
             index={shown}
             active={active}
+            ready={next}
+            shared
+            sound={sound}
             axis="x"
             dragY={dragX}
-            dragging={drag?.axis === "x"}
+            dragging={dragging}
             tap={tap}
             onBroken={(i) => setBroken((b) => new Set(b).add(all.indexOf(media[i]!)))}
           />
-          <MediaProgress count={media.length} index={shown} axis="x" />
-          {/* On the left, clear of a clip's sound button on the right. */}
-          <div className="absolute left-3 top-[calc(4.5rem+env(safe-area-inset-top))] z-10 flex max-w-[calc(100%-5rem)]">
+          {clip && stuck ? <TapWindow /> : null}
+          <MediaProgress count={media.length} index={shown} onStep={step} />
+          {active && hasSound(item) ? <SoundButton sound={sound} /> : null}
+          {/* On the left, clear of the count and a clip's sound button on the right. */}
+          <div className="absolute left-3 top-[calc(4.25rem+env(safe-area-inset-top))] z-10 flex max-w-[calc(100%-5rem)]">
             <MediaCredit item={item} />
           </div>
           <PhotoInfo a={a} ups={ups} downs={downs} />
@@ -399,9 +429,9 @@ function TasteSheet({ tripId, onClose }: { tripId: string; onClose: () => void }
           <div className="space-y-2 rounded-2xl border border-line bg-card p-4 text-sm text-ink-soft">
             <h3 className="text-sm font-semibold text-ink">How it works</h3>
             <p>
-              Scroll up and down through ideas from the whole trip, or pick a city at the top to see only its ideas. The arrows on the left vote an idea up or down; press your
-              vote again to take it back. Swipe sideways for more photos and clips, and tap a clip to pause or play it. The star is a must do: an up vote that also plans the
-              idea on your route.
+              Scroll up and down through ideas from the whole trip, or pick a city at the top to see only its ideas. The arrows on the right vote an idea up or down and
+              go on to the next one; scroll back and press your vote again to take it back. Swipe sideways for more photos and clips. Clips play with sound: tap one to pause
+              or play it, or the speaker to turn sound off. The star is a must do: an up vote that also plans the idea on your route.
             </p>
             <p>Keys: ↑ ↓ or J K next and last idea, A vote up, Z vote down, ← → photos, M must do, Space pause or play.</p>
             <Link href={`/trips/${tripId}/library`} className="inline-block font-medium text-sky hover:underline">
@@ -412,6 +442,61 @@ function TasteSheet({ tripId, onClose }: { tripId: string; onClose: () => void }
       </div>
     </div>
   );
+}
+
+/**
+ * The feed's sound: on from the start. A browser allows none before the person has touched the page, so until then
+ * clips play muted and the first tap or key turns their sound on. If it is refused even after that, it is off.
+ */
+function useClipSound(): ClipSound {
+  const [on, setOn] = useState(true);
+  const [blocked, setBlocked] = useState(() => navigator.userActivation?.hasBeenActive === false);
+  const touched = useRef(false);
+  useEffect(() => {
+    if (!blocked) return;
+    const onTouch = (e: Event) => {
+      // The speaker does its own turning on.
+      if ((e.target as Element | null)?.closest?.('[data-testid="clip-sound"]')) return;
+      if (navigator.userActivation?.hasBeenActive === false) return;
+      touched.current = true;
+      // After the feed has had the key: changing the page while its listeners are being called can lose it.
+      if (e.type === "keydown") setTimeout(() => setBlocked(false));
+      else setBlocked(false);
+    };
+    window.addEventListener("pointerup", onTouch);
+    window.addEventListener("keydown", onTouch);
+    return () => {
+      window.removeEventListener("pointerup", onTouch);
+      window.removeEventListener("keydown", onTouch);
+    };
+  }, [blocked]);
+  const refused = useCallback(() => {
+    if (touched.current) setOn(false);
+    else setBlocked(true);
+  }, []);
+  const heard = on && !blocked;
+  const toggle = useCallback(() => {
+    touched.current = true;
+    setBlocked(false);
+    setOn(!heard);
+  }, [heard]);
+  const touch = useCallback(() => {
+    touched.current = true;
+    setBlocked(false);
+  }, []);
+  return { on: heard, blocked: on && blocked, toggle, refused, touched: touch };
+}
+
+/** Whether the page is the one being looked at: clips have sound, so none may go on in a tab left behind. */
+function usePageVisible(): boolean {
+  const [visible, setVisible] = useState(true);
+  useEffect(() => {
+    const read = () => setVisible(document.visibilityState !== "hidden");
+    read();
+    document.addEventListener("visibilitychange", read);
+    return () => document.removeEventListener("visibilitychange", read);
+  }, []);
+  return visible;
 }
 
 function Feed({ tripId, route }: { tripId: string; route: RouteView | undefined }) {
@@ -435,6 +520,10 @@ function Feed({ tripId, route }: { tripId: string; route: RouteView | undefined 
   activeRef.current = active;
   const feedRef = useRef<HTMLDivElement>(null);
   const controls = useRef<CardControls | null>(null);
+  const sound = useClipSound();
+  const visible = usePageVisible();
+  const [clip, setClip] = useState<FeedClip | null>(null);
+  const [stuck, setStuck] = useState(false);
   const vote = useVote();
   const plan = usePlanToggle(route?.route.id ?? "");
   // The demo account is read-only: voting works on screen, but nothing is sent.
@@ -443,9 +532,13 @@ function Feed({ tripId, route }: { tripId: string; route: RouteView | undefined 
   const reduce = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
   const votesRef = useRef(votes);
+  /** The move to the next place that a vote has set off. */
+  const moveOn = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(moveOn.current), []);
 
   // A new filter starts the feed again from its first idea.
   useEffect(() => {
+    clearTimeout(moveOn.current);
     tell({ type: "cityChanged", city });
     setActive(0);
     feedRef.current?.scrollTo({ top: 0 });
@@ -504,6 +597,25 @@ function Feed({ tripId, route }: { tripId: string; route: RouteView | undefined 
     [items.length, reduce],
   );
 
+  // After a vote: on to the next place, once the vote has been seen, unless the person has already gone elsewhere.
+  const goOn = (a: LibraryActivity) => {
+    clearTimeout(moveOn.current);
+    const i = items.findIndex((x) => x.id === a.id);
+    moveOn.current = setTimeout(() => {
+      if (activeRef.current !== i) return;
+      // A vote pressed from the keyboard leaves its button focused: take the focus along, or the next press would
+      // change the vote on the card left behind.
+      const cards = feedRef.current?.children;
+      const focused = document.activeElement as HTMLElement | null;
+      if (focused && cards?.[i]?.contains(focused)) {
+        const same = cards[i + 1]?.querySelector<HTMLElement>(`[data-testid="${focused.dataset.testid}"]`);
+        if (same) same.focus({ preventScroll: true });
+        else focused.blur();
+      }
+      goTo(i + 1);
+    }, VOTE_SHOWS_MS);
+  };
+
   const stopFor = (code: string) => route?.stops.find((s) => s.city.code === code);
   const stampFor = (code: string) => {
     const stop = stopFor(code);
@@ -529,18 +641,22 @@ function Feed({ tripId, route }: { tripId: string; route: RouteView | undefined 
     castVote(a, value);
     const { ups, downs } = tally(a, value);
     setSaid(value === 0 ? `Took back your vote on ${a.title}` : `Voted ${value === 1 ? "up" : "down"} ${a.title}. ${ups} up, ${downs} down`);
+    if (value === 0) clearTimeout(moveOn.current);
+    else goOn(a);
   };
   const onMust = (a: LibraryActivity) => {
     const stop = stopFor(a.cityCode);
     if (!stop) return;
     if (isPlanned(a)) {
       plan.mutate({ stopId: stop.id, activityId: a.id, planned: false, title: a.title });
+      clearTimeout(moveOn.current);
       setSaid(`Took ${a.title} off the plan in ${a.cityName}`);
       return;
     }
     if (myVote(a) !== 1) castVote(a, 1);
     plan.mutate({ stopId: stop.id, activityId: a.id, planned: true, title: a.title });
     setSaid(`Must do: ${a.title}, planned in ${a.cityName}`);
+    goOn(a);
   };
 
   // Keyboard: up and down (or J and K) through the ideas, A and Z to vote, left and right through the photos,
@@ -593,8 +709,12 @@ function Feed({ tripId, route }: { tripId: string; route: RouteView | undefined 
               key={a.id}
               tripId={tripId}
               a={a}
-              active={i === active && !sheet}
+              active={i === active && !sheet && visible}
               near={Math.abs(i - active) <= NEAR}
+              next={i === active + 1}
+              sound={sound}
+              stuck={stuck}
+              onClip={setClip}
               mine={myVote(a)}
               onVote={(pressed) => onVote(a, pressed)}
               planned={isPlanned(a)}
@@ -645,6 +765,7 @@ function Feed({ tripId, route }: { tripId: string; route: RouteView | undefined 
               </div>
             )}
           </section>
+          <FeedPlayer clip={clip} index={clip ? items.findIndex((x) => x.id === clip.id) : 0} sound={sound} stuck={stuck} onStuck={setStuck} />
         </div>
 
         {/* Laid over the top of the feed: the way out, the destination filter, and the group's taste. */}

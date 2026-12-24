@@ -12,7 +12,7 @@ export type MediaItem =
     }
   | {
       kind: "video";
-      /** A short clip played muted on the card (Wikimedia Commons). */
+      /** A short clip played on the card (Wikimedia Commons). */
       url: string;
       poster: string | null;
       credit: MediaCredit;

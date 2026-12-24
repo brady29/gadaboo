@@ -11,6 +11,7 @@ const GIVES: Record<string, string> = {
   wikivoyage: "Places that travellers wrote up in city guides",
   insideairbnb: "What a night costs, by area",
   osm_lodging: "Hotels, hostels and guest houses",
+  picks: "A starting list for each city, written by AI and labelled so",
   boc_fx: "Exchange rates, for stay prices and shared expenses",
 };
 export const givesOf = (id: string): string | null => GIVES[id] ?? null;

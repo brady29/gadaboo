@@ -17,10 +17,10 @@ const SECTIONS: Section[] = [
       <>
         <ul className="list-disc space-y-1 pl-5">
           <li>
-            <b>New here</b>: on the welcome page, press <K>Create a free account</K>. Been here before? <K>Sign in</K> is just under it.
+            <b>New here</b>: on the welcome page, press <K>Draft our route</K>. Four questions, then a free account. Been here before? <K>Sign in</K> is in the menu at the top.
           </li>
           <li>
-            <b>Just looking</b>: <K>Look around a sample trip first</K> opens a made-up sample trip, read-only, with no account. When you&apos;re ready, press{" "}
+            <b>Just looking</b>: <K>Sample trip</K>, in the same menu, opens a made-up sample trip, read-only, with no account. When you&apos;re ready, press{" "}
             <K>Make my own account</K> on <K>My trips</K>.
           </li>
           <li>
@@ -79,7 +79,7 @@ const SECTIONS: Section[] = [
         </ul>
         <p>
           It&apos;s all a first draft for you to change. <K>Plan again</K> on the setup page drafts a fresh plan on a new route and keeps the old one.
-          You&apos;ll always find the plan on the trip&apos;s home page under <K>Set up by</K>.
+          You&apos;ll always find the plan on the trip&apos;s home page, under the route.
         </p>
       </>
     ),
@@ -111,7 +111,7 @@ const SECTIONS: Section[] = [
           bookings.
         </p>
         <p>
-          Want to try another version? <K>New route</K> on the trip home, or duplicate one, then <K>Compare routes</K> side by side.
+          Want to try another version? <K>New route</K>, in <K>All routes</K> on the trip home, or duplicate one, then <K>Compare routes</K> side by side.
         </p>
       </>
     ),
@@ -122,7 +122,7 @@ const SECTIONS: Section[] = [
     body: (
       <>
         <p>
-          <K>Gadaboo Taste</K> is a feed of ideas from the whole trip (pick a city at the top to see only its ideas): scroll through them and vote each one up or down with the arrows on the left, or press the star for <K>Must do</K>. Votes and short comments work everywhere an idea
+          <K>Gadaboo Taste</K> is a feed of ideas from the whole trip (pick a city at the top to see only its ideas): scroll through them and vote each one up or down with the arrows on the right, which takes you to the next one, or press the star for <K>Must do</K>. Swipe sideways for more photos and clips; clips play with sound, and the speaker turns it off. Votes and short comments work everywhere an idea
           appears. <K>Explore</K> → <K>Activities</K> lists every idea with filters (<K>On the route</K> keeps it to the cities you&apos;re going to); tick
           one to plan it on a stop.
         </p>
@@ -168,13 +168,18 @@ const SECTIONS: Section[] = [
     body: (
       <>
         <p>
-          On the trip home, <K>More for this trip</K> has <K>To-dos</K> (passports, passes, who still has to do what), the <K>Itinerary</K> (day by day,
-          with a calendar feed and a printable copy) and <K>Today</K> (tonight&apos;s hotel, today&apos;s tickets and plans). <K>Save for offline</K>, also
-          on the trip home, keeps the itinerary, bookings and expenses on your phone. In <K>Gadaboo agent</K> you can ask me anything about it, and I
+          The trip&apos;s <K>Home</K> changes as the trip gets closer. <K>Next up</K> lists up to three things for you to do now. In the last week your
+          first ticket is at the top; on the road it&apos;s today&apos;s tickets, today&apos;s plans and tonight&apos;s hotel; afterwards it&apos;s who pays
+          whom.
+        </p>
+        <p>
+          Below that are the <K>Itinerary</K> (day by day, with a calendar feed and a printable copy), <K>Today</K> (one whole day on a page),{" "}
+          <K>To-dos</K> (passports, passes, who still has to do what), your bookings, <K>Expenses</K> and <K>Guides</K>. <K>Save for offline</K> keeps
+          the itinerary, bookings and expenses on your phone: owners find it in <K>Trip settings</K> until the last week, when it moves out in front. In <K>Gadaboo agent</K> you can ask me anything about it, and I
           search the web and Google Flights and can suggest changes for you to approve. <K>Day by day</K> on the route opens the same itinerary.
         </p>
         <p>
-          When it&apos;s over, an owner can <K>Archive this trip</K> on the trip home. It moves to <K>Archived</K> on My trips with everything kept, and
+          When it&apos;s over, an owner can <K>Archive this trip</K> in <K>Trip settings</K> on the trip home. It moves to <K>Archived</K> on My trips with everything kept, and
           can be brought back.
         </p>
       </>

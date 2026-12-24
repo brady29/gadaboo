@@ -16,7 +16,7 @@ import { useAuth } from "@/lib/auth";
 import { useChatUnread } from "@/lib/chat";
 import { prepareUploads } from "@/lib/image-resize";
 import { inboxGroups, itemNote, sentBy, suggestionFacts, uploadProblem } from "@/lib/inbox";
-import { keys, useRoute, useTrip } from "@/lib/queries";
+import { keys, useInbox, useRoute, useTrip } from "@/lib/queries";
 import { routeHref } from "@/lib/routes";
 import { refreshAfter } from "@/lib/query-keys";
 
@@ -30,16 +30,6 @@ const STATUS: Record<InboxItem["status"], { label: string; style: string }> = {
 };
 const when = (iso: string) =>
   new Date(iso).toLocaleString("en-CA", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-
-/** Everyone on the trip reads the inbox; the page asks once it knows they're on the trip. */
-function useInbox(tripId: string, allowed: boolean) {
-  const ready = useAuth().status === "signedIn";
-  return useQuery({
-    queryKey: keys.inbox(tripId),
-    queryFn: () => api<InboxResult>(`/trips/${tripId}/inbox`),
-    enabled: ready && allowed,
-  });
-}
 
 function useInboxRefresh(tripId: string) {
   const qc = useQueryClient();

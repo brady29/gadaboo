@@ -1,5 +1,5 @@
 import { hasRole, type BookingItem, type LedgerView, type LegBooking, type Role, type TodoView } from "@gadaboo/contracts";
-import { daysBetween, dueState, formatMoney, isOpenFor, shortDate, type Check, type NextToBookItem } from "@gadaboo/rules";
+import { addDays, daysBetween, dueState, formatMoney, isOpenFor, shortDate, type Check, type NextToBookItem } from "@gadaboo/rules";
 import { routeHref } from "./routes";
 
 /**
@@ -104,6 +104,16 @@ function todoDetail(t: TodoView, today: string): string {
   return t.scope === "each" ? "Everyone does their own" : "For the group";
 }
 
+/** The to-dos this Member can still do, soonest first. A viewer can't tick a group's to-do unless it is theirs. */
+export function myTodos(todos: readonly TodoView[], { meId, role, stage, setOff }: Pick<NextUpInput, "meId" | "role" | "stage" | "setOff">): TodoView[] {
+  const canEdit = hasRole(role, "editor");
+  // Once the group has left, what was due before leaving comes after everything else.
+  const stale = (t: TodoView) => Number(stage === "on" && Boolean(t.due) && t.due! < setOff);
+  return todos
+    .filter((t) => isOpenFor(t, meId) && (canEdit || t.scope === "each" || t.assignee === meId))
+    .sort((a, b) => stale(a) - stale(b) || (a.due ?? "9999").localeCompare(b.due ?? "9999") || a.title.localeCompare(b.title));
+}
+
 /** At most `limit` things for this Member to do next, most pressing first, one of each kind. */
 export function nextUp(input: NextUpInput, limit = 3): NextUpItem[] {
   const { stage, role, today } = input;
@@ -151,9 +161,9 @@ export function nextUp(input: NextUpInput, limit = 3): NextUpItem[] {
     add("vote", { title: `${n} idea${n === 1 ? "" : "s"} to vote on`, detail: "Say what you'd like to do", href: `${base}/swipe`, more: 0, urgent: false });
   }
 
-  const mine = input.todos.filter((t) => isOpenFor(t, input.meId)).sort((a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999") || a.title.localeCompare(b.title));
+  const mine = myTodos(input.todos, input);
   if (mine[0]) {
-    // Once the group has left, what was due before leaving is no longer an alarm.
+    // What was due before leaving is no longer an alarm on the road.
     const late = ["overdue", "today"].includes(dueState(mine[0].due, today)) && !(stage === "on" && mine[0].due! < input.setOff);
     add("todo", { title: mine[0].title, detail: todoDetail(mine[0], today), href: `${base}/todos`, more: mine.length - 1, urgent: late }, late ? LATE : undefined);
   }
@@ -184,6 +194,19 @@ const instant = (t: string | null | undefined) => {
   const ms = t ? Date.parse(t) : NaN;
   return Number.isFinite(ms) ? ms : null;
 };
+
+type HomeLeg = { departAt?: string | null; arriveAt?: string | null };
+
+/** The day the group is home: an overnight ticket home lands after the last checkout. A later one than that is a typo. */
+export function homeDate(returnDate: string, homeLegs: readonly HomeLeg[]): string {
+  const lands = homeLegs.map((l) => l.arriveAt?.slice(0, 10)).filter((d): d is string => Boolean(d) && d! > returnDate && d! <= addDays(returnDate, 2));
+  return lands.sort().at(-1) ?? returnDate;
+}
+
+/** The way home that belongs to `today`: leaving or landing today, or with no time yet on the last day. */
+export function homeRides<T extends HomeLeg>(homeLegs: readonly T[], today: string, returnDate: string): T[] {
+  return homeLegs.filter((l) => (l.departAt || l.arriveAt ? [l.departAt, l.arriveAt].some((t) => t?.slice(0, 10) === today) : today === returnDate));
+}
 
 /** The day's journeys, without an idea for one that has since been booked. */
 export function ridesToday<T extends { leg: { status: string; from: { id: string }; to: { id: string } } }>(legs: readonly T[]): T[] {

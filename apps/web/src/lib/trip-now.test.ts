@@ -1,7 +1,7 @@
 import type { LedgerView, LegBooking } from "@gadaboo/contracts";
 import type { Check, NextToBookItem } from "@gadaboo/rules";
 import { describe, expect, it } from "vitest";
-import { countdown, myPayments, nextTicket, nextUp, ridesToday, tripStage, type NextUpInput } from "./trip-now";
+import { countdown, homeDate, homeRides, myPayments, myTodos, nextTicket, nextUp, ridesToday, tripStage, type NextUpInput } from "./trip-now";
 
 const dates = { setOff: "2027-09-12", startDate: "2027-09-13", returnDate: "2027-10-22" };
 const stage = (today: string, over: object = {}) => tripStage({ ...dates, today, stopCount: 3, anyBooked: false, ...over });
@@ -107,6 +107,35 @@ describe("nextUp", () => {
   it("raises a free cancellation that is ending above everything else", () => {
     const [first] = nextUp(input({ checks: [check("error", "Visa")], toBook: [book({ kind: "deadline", title: "Free cancellation on Inn ends" })] }));
     expect(first).toMatchObject({ kind: "book", title: "Free cancellation on Inn ends" });
+  });
+});
+
+describe("myTodos", () => {
+  const rows = [todo({ id: "old", due: "2027-09-01" }), todo({ id: "now", due: "2027-09-20" }), todo({ id: "group", scope: "group" })];
+  const who = { meId: "me", role: "editor", setOff: "2027-09-12" } as const;
+  it("puts what was due before leaving last once the group is away", () => {
+    expect(myTodos(rows, { ...who, stage: "soon" }).map((t) => t.id)).toEqual(["old", "now", "group"]);
+    expect(myTodos(rows, { ...who, stage: "on" }).map((t) => t.id)).toEqual(["now", "group", "old"]);
+  });
+  it("leaves a viewer out of group to-dos they can't tick", () => {
+    expect(myTodos(rows, { ...who, role: "viewer", stage: "soon" }).map((t) => t.id)).toEqual(["old", "now"]);
+    expect(myTodos([todo({ scope: "group", assignee: "me" })], { ...who, role: "viewer", stage: "soon" })).toHaveLength(1);
+  });
+});
+
+describe("the way home", () => {
+  const leg = (id: string, departAt: string | null, arriveAt: string | null) => ({ id, departAt, arriveAt });
+  const out = leg("out", "2027-10-22T23:00+07:00", "2027-10-23T06:00-04:00");
+  it("ends the trip the day the last ticket lands", () => {
+    expect(homeDate("2027-10-22", [out])).toBe("2027-10-23");
+    expect(homeDate("2027-10-22", [])).toBe("2027-10-22");
+    expect(homeDate("2027-10-22", [leg("typo", null, "2028-10-22T06:00-04:00")])).toBe("2027-10-22");
+  });
+  it("is on the day it leaves and the day it lands; without a time, on the last day", () => {
+    const ids = (today: string) => homeRides([out, leg("idea", null, null)], today, "2027-10-22").map((l) => l.id);
+    expect(ids("2027-10-21")).toEqual([]);
+    expect(ids("2027-10-22")).toEqual(["out", "idea"]);
+    expect(ids("2027-10-23")).toEqual(["out"]);
   });
 });
 

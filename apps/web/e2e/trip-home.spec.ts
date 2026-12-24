@@ -96,6 +96,28 @@ test("on the road it opens on today: the ticket and tonight's hotel, on the firs
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 });
 
+test("on the last day the ticket home is on the page, and the trip isn't over until it lands", async ({ page, request }) => {
+  const trip = await api<{ routes: { id: string; returnDate: string }[] }>(request, "get", `/trips/${tripId}`);
+  const { id, returnDate: last } = trip.routes[0]!;
+  const landed = new Date(Date.parse(`${last}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  const { route } = await api<RouteView>(request, "get", `/routes/${id}`);
+  await api(request, "post", `/routes/${id}/home-legs`, {
+    mode: "flight",
+    from: { kind: "airport", id: "HND" },
+    to: { kind: "airport", id: "YYZ" },
+    departAt: `${last}T23:00+09:00`,
+    arriveAt: `${landed}T21:30-04:00`,
+    status: "booked",
+    bookingRef: "BACK77",
+    version: route.version,
+  });
+  await home(page, last);
+  await expect(page.getByTestId("today-card")).toContainText("BACK77");
+  await home(page, landed);
+  await expect(page.getByTestId("today-card")).toContainText("Heading home");
+  await expect(page.getByTestId("today-card")).toContainText("BACK77");
+});
+
 test("one answer that can't be had doesn't take the page down", async ({ page }) => {
   await page.route(`**/trips/${tripId}/todos`, (r) => r.fulfill({ status: 500, contentType: "application/json", body: '{"error":{"code":"internal","message":"no"}}' }));
   await home(page, "2027-09-01");

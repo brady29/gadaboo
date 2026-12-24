@@ -64,7 +64,7 @@ function CurrentRoute({ trip, route, view }: { trip: TripDetail; route: RouteSum
           {route.cities.join(" → ") || "No stops yet"}
         </p>
         {view ? <Timeline view={view} variant="inline" /> : <div className="h-12 animate-pulse rounded-md bg-paper-2" />}
-        {route.checksLevel === "ok" ? <ChecksBadge level="ok" /> : null}
+        <ChecksBadge level={route.checksLevel} />
       </div>
       {view?.stops.length ? (
         // The route's line view; clicking it opens the route on the 3D globe.
@@ -192,12 +192,13 @@ function TripHome({ tripId }: { tripId: string }) {
         meta={
           <>
             <BoardStat label="Departs" value={shortDate(dates.setOff)} />
+            {t.trip.homeCity ? <BoardStat label="From" value={t.trip.homeCity} /> : null}
             {current?.stopCount ? <BoardStat label="Home" value={shortDate(dates.returnDate)} /> : null}
             {clock ? <BoardStat label={clock.label} value={clock.value} /> : null}
             {current?.stopCount ? (
               <BoardStat label="Per person" value={<span data-testid="trip-per-person">≈{roughCad(current.estimatePerPersonCad ?? current.perPersonCad)}</span>} />
             ) : null}
-            <BoardStat label="Group size" value={t.trip.travellers ?? 1} className="max-sm:hidden" />
+            <BoardStat label="Group size" value={t.trip.travellers ?? 1} />
           </>
         }
         actions={

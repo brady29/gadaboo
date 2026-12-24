@@ -1,7 +1,7 @@
 "use client";
 
 import { changedByLine, deriveRoute, type RouteSummary, type RouteView, type TripDetail } from "@gadaboo/contracts";
-import { buildItinerary, dayDate, dayPlaceName, daysBetween, formatMoney, isOpenFor, nextToBook, setOffDate } from "@gadaboo/rules";
+import { buildItinerary, dayDate, dayPlaceName, daysBetween, formatMoney, nextToBook, setOffDate } from "@gadaboo/rules";
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import { useBookings } from "@/components/bookings-shared";
@@ -17,7 +17,7 @@ import { localToday } from "@/lib/local-date";
 import { useActivityPages, useInbox, useTodoList } from "@/lib/queries";
 import { routeHref } from "@/lib/routes";
 import { clock as clockTime, todayPlan } from "@/lib/today";
-import { countdown, myPayments, nextTicket, nextUp, ridesToday, tripStage, type NextUpItem, type NextUpKind } from "@/lib/trip-now";
+import { countdown, homeDate, homeRides, myPayments, myTodos, nextTicket, nextUp, ridesToday, tripStage, type NextUpItem, type NextUpKind } from "@/lib/trip-now";
 
 interface QueryLike {
   isLoading: boolean;
@@ -42,10 +42,11 @@ export function useTripNow(tripId: string, trip: TripDetail | undefined, route: 
   const fares = useTripFlightPrices(tripId);
 
   const startDate = trip?.trip.startDate ?? today;
+  const checkout = route?.returnDate ?? startDate;
   const dates = {
     startDate,
     setOff: setOffDate(startDate, view?.stops[0]?.legs),
-    returnDate: route?.returnDate ?? startDate,
+    returnDate: homeDate(checkout, view?.homeLegs ?? []),
   };
   const stopCount = route?.stopCount ?? 0;
   const anyBooked = Boolean(
@@ -64,9 +65,12 @@ export function useTripNow(tripId: string, trip: TripDetail | undefined, route: 
     if (!view || stage !== "on") return null;
     const refs = new Map((bookings.data?.booked ?? []).flatMap((b) => (b.kind === "leg" ? [[b.id, { bookingRef: b.bookingRef, seat: b.seat }] as const] : [])));
     const itinerary = buildItinerary(view.stops);
-    const today_ = todayPlan(view, itinerary, today, { refs });
-    return { ...today_, legs: ridesToday(today_.legs), place: today_.tonight?.stop.city.name ?? today_.day?.cityName ?? (today_.day ? dayPlaceName(itinerary, today_.day) : null) };
-  }, [view, stage, bookings.data, today]);
+    const day = todayPlan(view, itinerary, today, { refs });
+    const home = homeRides(view.homeLegs, today, checkout).map((leg) => ({ leg, bookingRef: refs.get(leg.id)?.bookingRef ?? null, seat: refs.get(leg.id)?.seat ?? null }));
+    // Still on the way after the last day of the plan: only the ticket home is about today.
+    if (day.date !== today) return { legs: ridesToday(home), plans: [], tonight: null, place: "Heading home" };
+    return { legs: ridesToday([...day.legs, ...home]), plans: day.plans, tonight: day.tonight, place: day.tonight?.stop.city.name ?? day.day?.cityName ?? (day.day ? dayPlaceName(itinerary, day.day) : null) };
+  }, [view, stage, bookings.data, today, checkout]);
 
   const payments = myPayments(ledger.data, meId);
   const net = ledger.data?.balances.find((b) => b.personId === meId)?.net ?? 0;
@@ -104,7 +108,7 @@ export function useTripNow(tripId: string, trip: TripDetail | undefined, route: 
     ticket: bookings.data ? nextTicket(bookings.data.booked, new Date()) : null,
     payments,
     totalDays: stopCount ? daysBetween(dates.setOff, dates.returnDate) + 1 : 0,
-    openTodos: todos.data?.todos.filter((t) => isOpenFor(t, meId)).length,
+    openTodos: trip && todos.data ? myTodos(todos.data.todos, { meId, role: trip.role, stage, setOff: dates.setOff }).length : undefined,
     leftToBook: view && stopCount ? toBook.filter((b) => b.kind !== "deadline").length : undefined,
     ledgerKnown: Boolean(ledger.data),
     /** What I owe in all, or am owed: one figure, however many people it is with. */

@@ -17,6 +17,9 @@ import {
   joinParts,
   textOf,
 } from "../src/ai/gemini/client";
+import { geminiSchema } from "../src/ai/gemini/adapter";
+import { jsonSchemaOf } from "../src/ai/json";
+import { planDraftSchema } from "../src/services/setup/types";
 import { cloudSeverity } from "../src/log-severity";
 import { badRequest, billing } from "./gemini-stub";
 
@@ -60,7 +63,30 @@ describe("reading responses", () => {
   });
 });
 
+describe("schemas", () => {
+  it("sends the trip plan's shape without list limits (Vertex answers 400 to them), and says them in words", () => {
+    const schema = geminiSchema(jsonSchemaOf(planDraftSchema)) as { properties: Record<string, { description?: string }>; required: string[] };
+    expect(JSON.stringify(schema)).not.toMatch(/"(max|min)Items"/);
+    expect(schema.properties.cities!.description).toBe("Items: at most 14.");
+    expect(schema.required).toEqual(["summary", "cities", "stays", "ideas", "tips"]);
+  });
+
+  it("keeps a list's own description, and a property that happens to be called maxItems", () => {
+    expect(geminiSchema({ type: "array", description: "Days.", minItems: 1, maxItems: 3 })).toEqual({ type: "array", description: "Days. Items: at least 1, at most 3." });
+    expect(geminiSchema({ type: "object", properties: { maxItems: { type: "integer" } } })).toEqual({ type: "object", properties: { maxItems: { type: "integer" } } });
+  });
+});
+
 describe("downgrades", () => {
+  it("puts the answer's schema in the instructions when it can't go with tools", () => {
+    const config = { systemInstruction: "Plan trips.", tools: [{ functionDeclarations: [{ name: "f" }] }], responseJsonSchema: { required: ["cityCode"] }, responseMimeType: "application/json" };
+    const next = SCHEMA_WITH_TOOLS.strip(config);
+    expect(next).not.toHaveProperty("responseJsonSchema");
+    expect(next).not.toHaveProperty("responseMimeType");
+    expect(next.systemInstruction).toContain("Plan trips.");
+    expect(next.systemInstruction).toContain('{"required":["cityCode"]}');
+  });
+
   it("drops one optional feature at a time on a 400, and remembers it", async () => {
     const d = createDowngrades([MAPS_GROUNDING, BUILT_IN_WITH_FUNCTIONS, SCHEMA_WITH_TOOLS]);
     const config = { tools: [{ functionDeclarations: [{ name: "f" }] }, { googleMaps: {} }, { googleSearch: {} }], responseJsonSchema: {}, responseMimeType: "application/json" };

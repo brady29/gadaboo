@@ -61,11 +61,20 @@ export const BUILT_IN_WITH_FUNCTIONS: Downgrade = {
   strip: (c) => ({ ...c, tools: toolList(c).filter((t) => !isBuiltIn(t)) }),
 };
 
-/** A JSON schema for the answer in a request that also has tools. */
+/**
+ * A JSON schema for the answer in a request that also has tools. Without it the schema goes in the instructions
+ * instead: nothing else tells the model the answer's shape.
+ */
 export const SCHEMA_WITH_TOOLS: Downgrade = {
   name: "JSON schema with tools",
   applies: (c) => c.responseJsonSchema !== undefined && toolList(c).length > 0,
-  strip: ({ responseJsonSchema: _schema, responseMimeType: _mime, ...c }) => c,
+  strip: ({ responseJsonSchema: schema, responseMimeType: _mime, ...c }) => ({
+    ...c,
+    systemInstruction: [
+      ...(typeof c.systemInstruction === "string" ? [c.systemInstruction] : []),
+      `When you give your final answer, reply with only JSON that matches this JSON Schema:\n${JSON.stringify(schema)}`,
+    ].join("\n\n"),
+  }),
 };
 
 /** A JSON schema for the answer: the answer is still asked for as JSON, and checked with zod either way. */

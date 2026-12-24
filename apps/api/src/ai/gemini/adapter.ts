@@ -68,16 +68,28 @@ const GROUNDING: Record<Grounding, GeminiTool> = { web: { googleSearch: {} }, ma
 /** JSON Schema keywords Gemini's schemas don't take; the Model checks them itself afterwards. */
 const UNSUPPORTED = new Set(["$schema", "pattern", "minLength", "maxLength", "default"]);
 
+/**
+ * Vertex answers 400 to list limits as large as the trip plan's, so a limit goes in the list's description, where the
+ * model still reads it.
+ */
+function listLimit(schema: Record<string, unknown>): string | null {
+  const { minItems, maxItems } = schema;
+  const limits = [...(typeof minItems === "number" ? [`at least ${minItems}`] : []), ...(typeof maxItems === "number" ? [`at most ${maxItems}`] : [])];
+  return limits.length ? `Items: ${limits.join(", ")}.` : null;
+}
+
 /** A JSON schema as Gemini takes it: without the keywords it doesn't know, or the safe-integer bounds zod adds. */
 export function geminiSchema(schema: unknown): unknown {
   if (Array.isArray(schema)) return schema.map(geminiSchema);
   if (!schema || typeof schema !== "object") return schema;
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(schema)) {
-    if (UNSUPPORTED.has(key)) continue;
+    if (UNSUPPORTED.has(key) || key === "minItems" || key === "maxItems") continue;
     if ((key === "minimum" || key === "maximum") && Math.abs(Number(value)) === Number.MAX_SAFE_INTEGER) continue;
     out[key] = key === "properties" || key === "$defs" ? Object.fromEntries(Object.entries(value as object).map(([k, v]) => [k, geminiSchema(v)])) : geminiSchema(value);
   }
+  const limit = listLimit(schema as Record<string, unknown>);
+  if (limit) out.description = typeof out.description === "string" ? `${out.description} ${limit}` : limit;
   return out;
 }
 

@@ -37,7 +37,7 @@ describe("try it: splitting costs", () => {
   });
 
   it("updates your balance when you add what you paid", () => {
-    render(<TryIt />);
+    render(<TryIt startLabel="Draft our route" onStart={() => {}} />);
     fireEvent.click(screen.getByRole("tab", { name: /Split the costs/ }));
     expect(screen.getByTestId("your-balance").textContent).toBe("You owe €165.00");
     fireEvent.change(screen.getByLabelText("Amount (€)"), { target: { value: "120" } });
@@ -48,7 +48,7 @@ describe("try it: splitting costs", () => {
   });
 
   it("ticks and unticks the whole group at once, and follows the single boxes", () => {
-    render(<TryIt />);
+    render(<TryIt startLabel="Draft our route" onStart={() => {}} />);
     fireEvent.click(screen.getByRole("tab", { name: /Split the costs/ }));
     const whole = screen.getByRole("checkbox", { name: "Whole group" }) as HTMLInputElement;
     const maya = screen.getByRole("checkbox", { name: "Maya" }) as HTMLInputElement;
@@ -63,7 +63,7 @@ describe("try it: splitting costs", () => {
   });
 
   it("asks for an amount it can read", () => {
-    render(<TryIt />);
+    render(<TryIt startLabel="Draft our route" onStart={() => {}} />);
     fireEvent.click(screen.getByRole("tab", { name: /Split the costs/ }));
     fireEvent.change(screen.getByLabelText("Amount (€)"), { target: { value: "lots" } });
     fireEvent.submit(screen.getByRole("form", { name: "Add an expense" }));
@@ -73,7 +73,7 @@ describe("try it: splitting costs", () => {
 
 describe("try it: the page", () => {
   it("re-ranks the ideas when you vote", () => {
-    render(<TryIt />);
+    render(<TryIt startLabel="Draft our route" onStart={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Vote for Day trip to the palaces of Sintra" }));
     const rows = within(screen.getByRole("list", { name: "Ideas, best first" })).getAllByRole("listitem");
     expect(rows[2]!.dataset.testid).toBe("idea-sintra");

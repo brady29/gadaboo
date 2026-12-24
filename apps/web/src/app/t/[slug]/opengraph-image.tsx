@@ -10,7 +10,7 @@ export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
 const INK = "#000000";
-const ORANGE = "#f7941d";
+const YELLOW = "#ffc71f";
 const SOFT = "#a3a3a3";
 const MAP_W = 560;
 const MAP_H = 630;
@@ -59,7 +59,7 @@ export default async function SharedTripImage({ params }: { params: Promise<{ sl
             <div style={{ display: "flex", fontSize: share && share.title.length > 22 ? 56 : 72, fontWeight: 700, lineHeight: 1.05, marginTop: 10 }}>
               {share ? share.title : "This trip isn't shared any more"}
             </div>
-            {share ? <div style={{ display: "flex", fontSize: 36, color: ORANGE, marginTop: 18, fontWeight: 700 }}>{tripLength(share)}</div> : null}
+            {share ? <div style={{ display: "flex", fontSize: 36, color: YELLOW, marginTop: 18, fontWeight: 700 }}>{tripLength(share)}</div> : null}
             {share ? <div style={{ display: "flex", fontSize: 24, color: SOFT, marginTop: 14 }}>{route}</div> : null}
           </div>
           <div style={{ display: "flex", fontSize: 22, color: SOFT }}>Open it, then copy it into your own trip</div>
@@ -71,10 +71,10 @@ export default async function SharedTripImage({ params }: { params: Promise<{ sl
                 <circle key={`d${i}`} cx={d.x} cy={d.y} r={1.8} fill="#333333" />
               ))}
               {map.paths.map((p, i) => (
-                <path key={`p${i}`} d={p} fill="none" stroke={ORANGE} strokeWidth={4} strokeLinecap="round" />
+                <path key={`p${i}`} d={p} fill="none" stroke={YELLOW} strokeWidth={4} strokeLinecap="round" />
               ))}
               {map.points.map((p, i) => (
-                <circle key={`s${i}`} cx={p.x} cy={p.y} r={i === 0 ? 10 : 7} fill={i === 0 ? ORANGE : "#ffffff"} stroke={INK} strokeWidth={3} />
+                <circle key={`s${i}`} cx={p.x} cy={p.y} r={i === 0 ? 10 : 7} fill={i === 0 ? YELLOW : "#ffffff"} stroke={INK} strokeWidth={3} />
               ))}
             </svg>
           ) : null}

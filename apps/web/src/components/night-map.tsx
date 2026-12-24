@@ -17,8 +17,8 @@ export const MODE_COLOR: Record<string, string> = {
   road: "#e9c46a",
   boat: "#e9c46a",
 };
-/** The start of the route, and home: the pass's orange. */
-const START = "#f7941d";
+/** The start of the route, and home: the pass's yellow. */
+const START = "#ffc71f";
 const colorOf = (mode?: string) => MODE_COLOR[mode ?? "flight"] ?? MODE_COLOR.flight!;
 /** How thick each kind of leg is drawn: flights thin, everything on the ground or the water heavier. */
 const widthOf = (mode?: string) => (mode === "flight" ? 1.75 : 2.5);
@@ -78,7 +78,7 @@ function Land({ proj, size, lights }: { proj: Projection; size: { w: number; h: 
     const spacing = size.w < 420 ? 5.5 : 6.5;
     for (const d of landDots(proj, size.w, size.h, spacing, lights)) {
       const a = 0.16 + d.glow * 0.5;
-      // Land is a field of pale blue-grey dots, as on a seat-back map; near a stop they warm towards the pass's orange.
+      // Land is a field of pale blue-grey dots, as on a seat-back map; near a stop they warm towards the pass's yellow.
       const t = Math.min(1, d.glow * 1.2);
       ctx.fillStyle = `rgba(${Math.round(180 + 67 * t)}, ${Math.round(189 - 41 * t)}, ${Math.round(212 - 183 * t)}, ${a})`;
       ctx.beginPath();
@@ -91,7 +91,7 @@ function Land({ proj, size, lights }: { proj: Projection; size: { w: number; h: 
 
 /**
  * The route on a seat-back map: the land as a field of dots, each stop a
- * white dot (the first in orange), and the legs drawing in one after another (flights arc,
+ * white dot (the first in yellow), and the legs drawing in one after another (flights arc,
  * rail runs green). Then the route is travelled on a loop by whatever each
  * leg is travelled by: a plane on flights, a train on rail, a bus on roads, a
  * ferry on boats.

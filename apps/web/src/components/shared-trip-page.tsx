@@ -53,7 +53,7 @@ function Gone({ title, body }: { title: string; body: string }) {
   );
 }
 
-/** `sample`: opened from the welcome page's "Look around a sample trip", so it says so and offers the way back to start. */
+/** `sample`: opened from the menu's "Sample trip", so it says so and offers the way back to start. */
 export async function SharedTripPage({ slug, sample = false }: { slug: string; sample?: boolean }) {
   const found = await fetchShare(slug);
   if (found.kind === "missing") notFound();

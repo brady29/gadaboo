@@ -1,6 +1,6 @@
 /**
  * Country colours on the timeline, the trip strip and the stop cards. The seed stores one colour per country; some
- * are a violet and bright primaries that fight the pass's orange. Each stored colour is drawn as its partner in a set
+ * are a violet and bright primaries that fight the pass's yellow. Each stored colour is drawn as its partner in a set
  * made for the Boarding Pass palette: the same family, a little deeper and greyer, and no violet. A colour the set
  * doesn't know is drawn as stored; no colour at all is a slate grey.
  */

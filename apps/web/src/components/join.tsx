@@ -10,7 +10,7 @@ import { usePageTitle } from "@/lib/title";
 import { Wordmark } from "./brand";
 import { PlanATripButton } from "./guest";
 import { StartFromLinkButton } from "./seed-start";
-import { CardsIcon, InfoIcon, MapIcon, WalletIcon } from "./icons";
+import { InfoIcon } from "./icons";
 import { Button, Input, Spinner } from "./ui";
 
 /**
@@ -140,18 +140,20 @@ export function JoinCard({
  */
 export function SignInLink({ className = "" }: { className?: string }) {
   const { clerkEnabled } = useAuth();
-  const cls = `font-semibold text-accent-text underline-offset-2 hover:underline ${className}`;
+  // The account card is on this page only on the welcome and on a gated link; from anywhere else, go to the welcome's.
+  const path = usePathname();
+  const here = path === "/" || path.startsWith("/trips/");
   if (clerkEnabled) {
     return (
       <ClerkSignIn>
-        <button type="button" className={cls} data-testid="welcome-sign-in-link">
+        <button type="button" className={className} data-testid="welcome-sign-in-link">
           Sign in
         </button>
       </ClerkSignIn>
     );
   }
   return (
-    <a href="#sign-in" className={cls} data-testid="welcome-sign-in-link">
+    <a href={here ? "#sign-in" : "/#sign-in"} className={className} data-testid="welcome-sign-in-link">
       Sign in
     </a>
   );
@@ -192,9 +194,9 @@ export function destinationFor(path: string | null | undefined): string {
 }
 
 const POINTS = [
-  { icon: CardsIcon, title: "Vote on ideas", body: "Everyone swipes through the ideas for each city, and the ones the whole group loves rise to the top." },
-  { icon: MapIcon, title: "One route for everyone", body: "The route, the nights in each city and every booking on one map, updated live for the group." },
-  { icon: WalletIcon, title: "Costs, sorted", body: "The budget and who owes whom, in any currency, so nobody keeps a spreadsheet." },
+  { title: "Vote on ideas", body: "The ones the whole group likes rise to the top." },
+  { title: "Share one route", body: "Nights, bookings and a map, updated live." },
+  { title: "Split the costs", body: "Who owes whom, in any currency." },
 ];
 
 /**
@@ -214,10 +216,6 @@ export function JoinGate() {
   return (
     <main className="mx-auto grid max-w-6xl gap-x-12 gap-y-8 px-4 py-8 sm:px-6 lg:grid-cols-[minmax(0,1fr)_26rem] lg:py-14" data-testid="join-gate">
       <div className="rise space-y-4">
-        <div className="font-mono text-[11px] uppercase tracking-[0.22em] text-ink-faint">
-          <span className="mr-2.5 inline-block h-[2px] w-[0.9em] rounded-full bg-accent align-[0.32em]" aria-hidden />
-          Welcome to Gadaboo
-        </div>
         <h1 className="max-w-xl text-3xl leading-[1.08] sm:text-[2.6rem]">
           {demoOnly ? `This link opens ${what} on Gadaboo.` : `Sign in to see ${what}.`}
         </h1>
@@ -258,12 +256,10 @@ export function JoinGate() {
       </div>
 
       <div className="space-y-6">
-        <ul className="grid gap-3 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
-          {POINTS.map(({ icon: Icon, title, body }, i) => (
-            <li key={title} className="stagger rounded-2xl border border-line bg-card p-4" style={{ ["--i" as string]: i + 1 }}>
-              <Icon className="h-5 w-5 text-accent-text" aria-hidden />
-              <p className="mt-2 font-semibold">{title}</p>
-              <p className="mt-1 text-sm leading-relaxed text-ink-soft">{body}</p>
+        <ul className="max-w-lg divide-y divide-line border-y border-line">
+          {POINTS.map(({ title, body }) => (
+            <li key={title} className="py-3">
+              <b>{title}.</b> <span className="text-ink-soft">{body}</span>
             </li>
           ))}
         </ul>

@@ -4,13 +4,13 @@
 
 Gadaboo is a group trip planner built on a graph database, with a data platform behind it: a Python pipeline that merges five open datasets into a catalogue of places, enriches them with an LLM, makes them searchable by meaning, scores where to stay, and loads the result into the live graph without touching anything the group has done.
 
-- **Live app:** https://gadaboo.ca (choose "Look around a sample trip first" for a read-only tour)
+- **Live app:** https://gadaboo.ca (choose "Sample trip" for a read-only tour)
 - **Live Data page:** https://gadaboo.ca/data (sources, licences, counts, freshness, quality checks)
 - **Case study:** [docs/case-study.md](docs/case-study.md): architecture, metrics, costs, and what went wrong
 
 ## What it looks like
 
-Screenshots of the read-only public demo (https://gadaboo.ca, choose "Look around a sample trip first").
+Screenshots of the read-only public demo (https://gadaboo.ca, choose "Sample trip").
 
 | | |
 |---|---|
@@ -41,14 +41,14 @@ Version one was built for one group's month-long trip. The repository seeds a ma
 
 > **The modelling decision in one line:** activities belong to places, not plans. A route is an ordered list of stops; each stop points at a shared city; activities hang off the city. Add "Canton Tower" to Guangzhou once and every route through Guangzhou can plan it.
 
-**Live demo:** https://gadaboo.ca. Choose "Look around a sample trip first" for a read-only tour of a made-up sample trip (`seed/demo-trip.json`): invented people and plans, never a real group's trip.
+**Live demo:** https://gadaboo.ca. Choose "Sample trip" for a read-only tour of a made-up sample trip (`seed/demo-trip.json`): invented people and plans, never a real group's trip.
 
 ## What it does
 
 | | Feature | Where |
 |---|---|---|
 | 1 | Sign-in, invite links, owner / editor / viewer roles | Trip home → Invite friends |
-| 2 | Trips and tagged routes: create, duplicate, rename, tag, mark as current | Trip home |
+| 2 | Trips and tagged routes: create, duplicate, rename, tag, mark as current | Trip home → All routes |
 | 3 | Route editor: drag to reorder, inline nights / travel mode / notes, dates recomputed from the trip start; each stop suggests the ideas the group said yes to in Gadaboo Taste, one tap to plan (nothing is planned by itself), and says what its dates are usually like there (highs, lows and rainy days from ten years of Open-Meteo records, with hot, cold and rainy times of year flagged) | `/trips/:id/routes/:routeId` (old `/routes/:id` links redirect) |
 | 4 | Shared activity library per city, with planned toggles | Activity drawer, Activities page |
 | 5 | Map (solid lines for trains, dashed arcs for flights) and a timeline sized by nights | Route editor |
@@ -64,7 +64,7 @@ Version one was built for one group's month-long trip. The repository seeds a ma
 | 17 | Bookings as anchors: booked tickets, hotels and the flight home fix their dates. Changing nights suggests a trade with another stop that keeps every booking, moving a booking has to be chosen on purpose, and every change shows what it did with Undo ([`rules/anchors.ts`](packages/rules/src/anchors.ts), [design notes](docs/redesign/route-builder-anchors.html)) | Route editor |
 | 18 | Building help: problems on the stop card with one-click fixes (visa days, events, bookings off their dates, home-by date), Next to book ranked by risk with "Did you book it?", smart add stop (where it fits, nights, the effect on bookings), a pace meter, a compact view, and an assistant that keeps bookings in place | Route editor |
 | 19 | Trip setup: a five-step quiz (dates and where you fly from; cities or whole countries, notes, interests, pace and must-dos; a group-size slider and a budget that can be a number per person or for the group, "flexible" or "not sure"; comfort sliders for the flight cabin, stays, food and activities) that hands off to a planner agent. Gemini on Vertex AI chooses cities, nights, neighbourhoods and ideas with tools over the graph and Google Maps grounding; the rules fit the nights to the dates with every must-do on its day, estimate flights in the chosen cabin and check the budget. Progress shows live, a first draft by the rules is on the route within seconds while Gemini refines it, the plan lands on the route, and without a model the built-in rules plan instead ([how](#trip-setup-agent)). Straight after sign-up, when the welcome page was told somewhere to go and a start date, the first trip is made from those answers and the agent starts planning it without the quiz; with less, the quiz opens with them filled in | My trips → Plan a new trip, `/trips/:id/setup` |
-| 20 | Gadaboo Taste, full screen: a feed of the ideas you haven't voted on from the whole trip, with a filter for one city, scrolled up and down like a reels feed, each voted up or down from arrows on its left (press your vote again to take it back; the star is Must do), with every photo and clip about the place: the TikTok, YouTube Short or Instagram Reel the group shared, short YouTube videos that name it (with a YouTube key), its Wikidata photo, freely licensed Wikimedia Commons photos found by name, and openly licensed Flickr photos that name it (through Openverse), each credited; swipe sideways to move through them, tap a clip to pause or play it, and turn its sound on; the page behind is held still, so only the feed scrolls; group taste charts built from yes and no counts only, behind a button | `/trips/:id/swipe`, Activities → Group taste |
+| 20 | Gadaboo Taste, full screen: a feed of the ideas you haven't voted on from the whole trip, with a filter for one city, scrolled up and down like a reels feed, each voted up or down from arrows on its right, which goes on to the next idea (press your vote again to take it back; the star is Must do), clips playing by themselves with sound, with every photo and clip about the place: the TikTok, YouTube Short or Instagram Reel the group shared, short YouTube videos that name it (with a YouTube key), its Wikidata photo, freely licensed Wikimedia Commons photos found by name, and openly licensed Flickr photos that name it (through Openverse), each credited; swipe sideways to move through them, tap a clip to pause or play it, and turn its sound on; the page behind is held still, so only the feed scrolls; group taste charts built from yes and no counts only, behind a button | `/trips/:id/swipe`, Activities → Group taste |
 | 21 | Telegram bot: add it to the group chat and shared reels and links land in the trip's Inbox; it replies with what it added. Off until its token is set | Inbox → Share from Telegram |
 | 22 | Trip strip: drag the line between two stops to move nights (booked dates ask first), with weekends, busy holidays, events, booking pins and pace | Route editor header |
 | 23 | Free cancellation dates on tickets and hotels: refundable bookings say so, and deadlines top Next to book | Route editor, hotel drawer |
@@ -74,7 +74,7 @@ Version one was built for one group's month-long trip. The repository seeds a ma
 | 27 | Places with map pins, a Map tab, a day-by-day itinerary with a private calendar feed, and the Gadaboo agent: a sidebar (expandable to full screen) that answers from the trip, the web and Google Flights, and suggests changes shown before and after, applied only on approval ([spec](docs/places-map-itinerary-assistant-spec.md)) | Map, Itinerary, Gadaboo agent |
 | 28 | Shared expenses: who paid what in any currency (the rate to the trip's currency starts at the Bank of Canada's daily average), equal, weighted or exact splits, everyone's balance, the fewest payments that settle up with "Mark as paid", guests who haven't joined yet (merged into their account later), spending by category, a spreadsheet export, and "Record as expense" on every booking | `/trips/:id/expenses` |
 | 29 | Daily reminders on Telegram and by email: free cancellation ending, the countdown with what's still to book, fare drops, a morning brief during the trip (today's tickets, tonight's hotel, the plans) and settling up after it. Each nudge goes out once; a quiet day sends nothing | Booked → Daily reminders |
-| 30 | Works offline: install it on a phone, "Save for offline" keeps the itinerary, bookings and expenses on the device, the app opens from the saved copy when the API or sign-in can't be reached, and expenses recorded offline wait in an outbox until they can be sent | Trip overview → Offline |
+| 30 | Works offline: install it on a phone, "Save for offline" keeps the itinerary, bookings and expenses on the device, the app opens from the saved copy when the API or sign-in can't be reached, and expenses recorded offline wait in an outbox until they can be sent | Trip home → Offline (in Trip settings until the last week) |
 | 31 | Suggest a better order by door-to-door time: stored timetables where the trip has them, estimates for flights, trains, buses and driving otherwise, and the straight line when offline | Route sidebar |
 | 32 | Recommendations measured with real groups: "Not for us" on suggestions, and the Data page shows how many suggestions people went on to like or plan, by reason and position | Activity drawer, `/data` |
 | 33 | Today: the current route's day as you live it, with tonight's hotel (check-in and check-out), today's tickets with references and seats, the plans in time order and tomorrow at a glance; step day by day; saved for offline with the rest | `/trips/:id/today` (not in the menu) |
@@ -83,6 +83,7 @@ Version one was built for one group's month-long trip. The repository seeds a ma
 | 36 | Plan a trip anywhere: about 10,700 more cities in 218 more countries (every city of 50,000 people or more, every capital, and towns with their own airport, from GeoNames) and 2,600 airports with scheduled flights (OurAirports), found by name, code or country without worrying about accents, and any smaller town looked up on OpenStreetMap from the same box; the first time a route goes to a city with hardly any ideas, its best-known sights (museums, temples, parks, landmarks) are looked up on Wikidata and land in Gadaboo Taste with their photos; expenses in any of 155 currencies ([world data](docs/world-data.md)) | Add stop, Swipe, Expenses |
 | 37 | A quick guide for new users, in the app and in [docs/user-guide.md](docs/user-guide.md); findings from the [mock user test](docs/user-test-2026-12-05.md) | Menu → Quick guide, `/guide` |
 | 38 | Instagram bot: each member links their Instagram once with a code, then sends Reels and posts to Gadaboo's Instagram account with Instagram's own Share button. The caption comes with each one, so the reader knows the place; receipt photos become expenses paid by the sender, and it replies with what it added. Off until the account's token is set ([setup](docs/instagram-bot.md)) | Inbox → Share from Instagram |
+| 39 | Starter picks for every city: up to 25 curated things to do and 3–5 neighbourhoods to stay in for each of the 208 seed cities and 135 more destinations (6,890 places, 88% matched to an Overture Maps place), added to a trip's ideas the first time a route visits the city, each summary labelled as written by AI ([how](docs/picks.md), [the run](docs/overnight-2026-12-19-report.md)) | Activities, Gadaboo Taste, Where to stay |
 
 Not built yet: splitting expenses by item on one receipt, and push notifications on the phone itself (reminders go to Telegram and email). The run that added rows 28 to 35 is written up in [docs/overnight-2026-11-28-report.md](docs/overnight-2026-11-28-report.md).
 

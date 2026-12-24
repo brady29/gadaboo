@@ -25,8 +25,16 @@ test.beforeEach(async ({ page }) => {
 const stopCities = (page: Page) =>
   page.getByTestId("stop-card").evaluateAll((cards) => cards.map((c) => (c as HTMLElement).dataset.city));
 
+/** The list of routes is open while the group is choosing and folds away once something is booked. */
+async function openAllRoutes(page: Page) {
+  await expect(page.getByTestId("next-up")).toHaveAttribute("aria-busy", "false");
+  const toggle = page.getByTestId("all-routes-toggle");
+  if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+}
+
 test("trip home lists the seeded trip's current route and its alternative", async ({ page }) => {
   await page.goto("/trips/asia-2027");
+  await openAllRoutes(page);
   const cards = page.getByTestId("route-card");
   await expect(cards.filter({ hasText: "Main" }).first()).toBeVisible();
   await expect(cards.filter({ hasText: "With Shanghai" })).toBeVisible();
@@ -58,6 +66,7 @@ test("reorder stops and see the dates move", async ({ page }) => {
 
 test("duplicate a route", async ({ page }) => {
   await page.goto("/trips/asia-2027");
+  await openAllRoutes(page);
   const main = page.getByTestId("route-card").filter({ has: page.getByRole("link", { name: "Main", exact: true }) });
   await main.getByRole("button", { name: "More actions for Main" }).click();
   await main.getByRole("menuitem", { name: "Duplicate" }).click();

@@ -2,7 +2,7 @@
 
 import type { TodoBody, TodoPatchBody, TodosView, TodoView } from "@gadaboo/contracts";
 import { dueState, isComplete, shortDate, sortTodos } from "@gadaboo/rules";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { BoardHeader, BoardStat, RequireAuth } from "@/components/shell";
@@ -11,7 +11,7 @@ import { Button, ErrorNote, Input, Label, Select, Spinner } from "@/components/u
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { localToday } from "@/lib/local-date";
-import { useTrip } from "@/lib/queries";
+import { useTodoList, useTrip } from "@/lib/queries";
 import { keys, refreshAfter } from "@/lib/query-keys";
 
 const DUE_STYLE: Record<ReturnType<typeof dueState>, string> = {
@@ -24,13 +24,11 @@ const DUE_STYLE: Record<ReturnType<typeof dueState>, string> = {
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
 
 function useTodos(tripId: string) {
-  const { status, me: who } = useAuth();
-  const ready = status === "signedIn";
-  const me = who?.id;
+  const me = useAuth().me?.id;
   const qc = useQueryClient();
   const toast = useToast();
   const key = keys.todos(tripId);
-  const query = useQuery({ queryKey: key, queryFn: () => api<TodosView>(`/trips/${tripId}/todos`), enabled: ready });
+  const query = useTodoList(tripId);
   const done = () => refreshAfter(qc, { kind: "todos", tripId });
   const onError = (e: unknown) => toast(errorText(e), "error");
   return {

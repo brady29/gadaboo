@@ -122,7 +122,7 @@ const SECTIONS: Section[] = [
     body: (
       <>
         <p>
-          <K>Gadaboo Taste</K> is a feed of ideas from the whole trip (pick a city at the top to see only its ideas): scroll through them and vote each one up or down with the arrows on the left, or press the star for <K>Must do</K>. Votes and short comments work everywhere an idea
+          <K>Gadaboo Taste</K> is a feed of ideas from the whole trip (pick a city at the top to see only its ideas): scroll through them and vote each one up or down with the arrows on the right, which takes you to the next one, or press the star for <K>Must do</K>. Swipe sideways for more photos and clips; clips play with sound, and the speaker turns it off. Votes and short comments work everywhere an idea
           appears. <K>Explore</K> → <K>Activities</K> lists every idea with filters (<K>On the route</K> keeps it to the cities you&apos;re going to); tick
           one to plan it on a stop.
         </p>

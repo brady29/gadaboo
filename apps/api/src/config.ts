@@ -351,6 +351,12 @@ const envSchema = z.object({
   FX_RATES: optional(z.enum(["boc", "off"])),
 
   /**
+   * Whether the Data page asks Overture Maps for its newest release (public, no key), at most once a day. Defaults to
+   * on, or off when NODE_ENV=test.
+   */
+  DATA_RELEASES: optional(z.enum(["on", "off"])),
+
+  /**
    * What each month is usually like in a city, shown on a route's stops: averages of ten years of daily records from
    * Open-Meteo's historical weather API (no key; free for non-commercial use). "on" looks a city up once and keeps
    * the answer; "off" shows nothing new. Defaults to on, or off when NODE_ENV=test.

@@ -165,6 +165,7 @@ test.describe("the Stay prices map layer", () => {
 test.describe("the Data page", () => {
   test("shows Inside Airbnb coverage, snapshot dates, the attribution and the stay checks", async ({ page }) => {
     await page.goto("/data");
+    await page.getByTestId("fold-stay").getByRole("heading").click();
     const stay = page.getByTestId("data-stay");
     await expect(stay).toBeVisible();
     await expect(page.getByTestId("stay-coverage-note")).toContainText("Inside Airbnb covers 2 of 208 cities");

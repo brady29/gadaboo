@@ -4,6 +4,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { localStore, readBundle } from "../src/services/catalogue/bundle";
 import { runLoadJob } from "../src/services/catalogue/job";
+import { createRepositories } from "../src/repositories";
+import type { IdeaCity } from "../src/repositories/ideas";
+import { sightRows } from "../src/services/ideas/service";
+import type { Sight } from "../src/services/ideas/wikidata";
 import { client, signIn, startHarness, type Harness } from "./harness";
 import { GOLDEN_BUNDLE_DIR, cover, enrichment, place, tempBundleRoot, writeBundle } from "./bundle-kit";
 
@@ -246,6 +250,30 @@ describe("the Data page's endpoint", () => {
     expect(res.body.latestLoad!.checks.results.length).toBeGreaterThan(0);
     expect(res.body.totals.catalogue).toBeGreaterThan(0);
     expect(res.body.notes.length).toBeGreaterThan(0);
+    // The places by city and by kind are the listed catalogue, each place once.
+    const places = res.body.places!;
+    const sum = (rows: { n: number }[]) => rows.reduce((total, r) => total + r.n, 0);
+    expect(sum(places.byCity)).toBe(res.body.totals.listed);
+    expect(sum(places.byCategory)).toBe(res.body.totals.listed);
+    expect(places.byCity[0]).toEqual({ code: expect.any(String), name: expect.any(String), n: expect.any(Number) });
+    expect(places.byCity.map((c) => c.n)).toEqual(places.byCity.map((c) => c.n).sort((a, b) => b - a));
+    // A place that gains a second source counts as confirmed.
+    await h.db.query("MATCH (a:Activity) WHERE a.catalogue = true AND a.listed = true AND size(a.sourceIds) = 1 WITH a LIMIT 1 SET a.sourceIds = ['overture', 'wikidata']");
+    expect((await client(h.app).get<DataSourcesResponse>("/data/sources")).body.places!.confirmed).toBe(places.confirmed + 1);
+  });
+
+  it("never counts or names the towns of a trip's own looked-up ideas", async () => {
+    const read = async () => (await client(h.app).get<DataSourcesResponse>("/data/sources")).body;
+    const before = await read();
+    await h.db.query("CREATE (:City {code: 'XPRIV', name: 'Secret Village'})");
+    const sight: Sight = { qid: "Q1", title: "Village Tower", description: "A tower", lat: 47.5, lon: 13.6, website: null, article: null, sitelinks: 9, category: "landmark", tag: "culture" };
+    // As the lookup writes them, before it marks them as live.
+    await createRepositories(h.db).catalogue.create(TRIP, sightRows(TRIP, { code: "XPRIV" } as IdeaCity, [sight], "2026-12-01T00:00:00Z"));
+    expect(await h.db.query("MATCH (a:Activity {catalogue: true, listed: true})-[:IN]->(:City {code: 'XPRIV'}) RETURN a.title AS title")).toEqual([{ title: "Village Tower" }]);
+    const after = await read();
+    expect(JSON.stringify(after)).not.toContain("Secret Village");
+    expect(after.places).toEqual(before.places);
+    expect(after.totals).toMatchObject({ catalogue: before.totals.catalogue, listed: before.totals.listed });
   });
 
   it("is readable by the demo visitor too", async () => {

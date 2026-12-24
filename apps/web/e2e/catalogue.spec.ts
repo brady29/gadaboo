@@ -53,10 +53,18 @@ test.describe("Data page", () => {
     await expect(overture).toContainText("Overture Maps Places");
     await expect(overture).toContainText("CDLA-Permissive-2.0");
     await expect(overture.getByTestId("source-attribution")).toContainText("Overture Maps Foundation");
-    await expect(overture.getByTestId("source-activities")).toContainText(/[1-9]\d* activities/);
+    await expect(overture.getByTestId("source-activities")).toContainText(/[1-9]\d* places/);
     const foursquare = page.locator('[data-testid="source-card"][data-source="foursquare"]');
     await expect(foursquare).toContainText("Apache-2.0");
+    // Checks on the publishers are off here, and the page doesn't claim otherwise.
+    await expect(page.getByTestId("sources-line")).toHaveAttribute("data-state", "unchecked");
+    await expect(page.getByTestId("source-status")).toHaveCount(0);
+    await expect(page.getByTestId("data-summary")).toContainText(/[1-9]\d* places in 2 cities/);
+    await expect(page.getByTestId("places-by-city")).toContainText("Osaka");
     await expect(page.getByTestId("checks-status")).toHaveText("All checks passed");
+    await expect(page.getByTestId("checks-list")).toBeHidden();
+    await page.getByTestId("fold-checks").getByRole("heading").click();
+    await expect(page.getByTestId("checks-list")).toBeVisible();
     await expect(page.getByTestId("checks-list")).toContainText("provenance.licence");
     await expect(page.getByTestId("latest-load")).toContainText("2026-11-18");
     await expect(page.getByTestId("pipeline")).toContainText("Curate");
@@ -65,6 +73,7 @@ test.describe("Data page", () => {
 
   test("shows what the AI enrichment covered, which model did it, and how it scored", async ({ page }) => {
     await page.goto("/data");
+    await page.getByTestId("fold-enrichment").getByRole("heading").click();
     await expect(page.getByTestId("enrichment-stats")).toBeVisible();
     await expect(page.getByTestId("enrichment-places")).toContainText(`${enriched.length} of ${places.length} places`);
     await expect(page.getByTestId("enrichment-summaries")).toHaveText(String(enriched.filter((e) => e.summary).length));

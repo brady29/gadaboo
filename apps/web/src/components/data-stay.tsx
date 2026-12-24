@@ -1,6 +1,6 @@
 import type { CheckStatus, DataStayView } from "@gadaboo/contracts";
 import { STAY_PART_KEYS, STAY_PART_LABELS } from "@gadaboo/contracts";
-import { Panel } from "./static";
+import { Fold } from "./static";
 
 const STATUS_STYLE: Record<CheckStatus, string> = {
   pass: "bg-ok/10 text-ok",
@@ -18,19 +18,22 @@ const cad = (n: number | null) => (n == null ? "n/a" : `CAD ${Math.round(n).toLo
 export function DataStay({ stay }: { stay: DataStayView | null | undefined }) {
   if (!stay) {
     return (
-      <Panel title="Stay analytics">
+      <Fold title="Stay prices" testId="fold-stay" line="Not loaded yet">
         <p className="text-sm text-ink-soft" data-testid="stay-none">
           No stay data has been loaded yet. Area cards show &quot;No stay data&quot; and the &quot;Stay prices&quot; map layer stays empty until a bundle with Inside
           Airbnb aggregates and open-data hotels is loaded.
         </p>
-      </Panel>
+      </Fold>
     );
   }
   const failed = stay.checks && !stay.checks.passed;
   return (
-    <Panel
-      title="Stay analytics"
-      action={
+    <Fold
+      title="Stay prices"
+      testId="fold-stay"
+      line={`${stay.coverage.note}, with ${stay.hotels.inGraph.toLocaleString("en-CA")} open-data hotels`}
+      open={Boolean(failed)}
+      badge={
         stay.checks ? (
           <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${failed ? STATUS_STYLE.fail : STATUS_STYLE.pass}`} data-testid="stay-checks-status">
             {failed ? "A stay check failed" : "Stay checks passed"}
@@ -113,8 +116,8 @@ export function DataStay({ stay }: { stay: DataStayView | null | undefined }) {
               {stay.checks.results.map((r) => (
                 <li key={r.name} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-1.5">
                   <span className={`w-12 shrink-0 rounded px-1.5 py-0.5 text-center text-[11px] font-semibold ${STATUS_STYLE[r.status]}`}>{r.status === "fail" ? "FAIL" : r.status}</span>
-                  <code className="font-mono text-xs">{r.name}</code>
-                  <span className="min-w-0 flex-1 text-ink-soft">{r.detail}</span>
+                  <code className="min-w-0 break-all font-mono text-xs">{r.name}</code>
+                  <span className="min-w-0 flex-1 basis-56 [overflow-wrap:anywhere] text-ink-soft">{r.detail}</span>
                 </li>
               ))}
             </ul>
@@ -123,6 +126,6 @@ export function DataStay({ stay }: { stay: DataStayView | null | undefined }) {
           <p className="text-sm text-ink-soft">No stay check results were recorded for this bundle.</p>
         )}
       </div>
-    </Panel>
+    </Fold>
   );
 }

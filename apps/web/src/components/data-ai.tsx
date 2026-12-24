@@ -1,6 +1,6 @@
 import type { AiUsageMetrics } from "@gadaboo/contracts";
 import { fetchPublic } from "@/lib/public-api";
-import { Panel } from "./static";
+import { Fold } from "./static";
 
 const FEATURE: Record<string, string> = {
   assistant: "Trip assistant and chat",
@@ -26,7 +26,11 @@ export async function DataAi() {
   const m = await fetchPublic<AiUsageMetrics>("/data/ai");
   if (!m) return null;
   return (
-    <Panel title="AI in use">
+    <Fold
+      title="AI in use"
+      testId="fold-ai"
+      line={!m.provider ? "Off on this server" : m.features.length ? `${num(m.features.reduce((n, f) => n + f.answers, 0))} answers in the last ${m.days} days` : `No answers in the last ${m.days} days`}
+    >
       <div className="space-y-3 text-sm" data-testid="data-ai">
         <p className="text-ink-soft">
           Every AI feature asks one model interface with tools, a token budget and a deadline; the provider behind it is a setting.{" "}
@@ -74,6 +78,6 @@ export async function DataAi() {
           out of time, was turned down, or found the model busy; one the person stopped isn&apos;t counted.
         </p>
       </div>
-    </Panel>
+    </Fold>
   );
 }

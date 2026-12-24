@@ -11,7 +11,7 @@ import { usePulse } from "@/components/motion";
 import { Photo } from "@/components/photo";
 import { PlaceEditor } from "@/components/place-editor";
 import { PlaceLinks } from "@/components/place-links";
-import { SwipeMedia } from "@/components/swipe-media";
+import { hasSound, SoundButton, SwipeMedia, type ClipSound } from "@/components/swipe-media";
 import { Button, Select, Tag } from "@/components/ui";
 import { TAG_LABEL, type ActivityTag } from "@/lib/graph-palette";
 import { activityFromNode, itemKind, planDays, planStopFor, type MapItem } from "@/lib/map-features";
@@ -32,6 +32,9 @@ export const scoreText = (net: number) => `votes ${net > 0 ? "+" : "−"}${Math.
 function PinMedia({ tripId, activity }: { tripId: string; activity: Pick<LibraryActivity, "id" | "cover" | "title"> }) {
   const media = useMedia(tripId, activity.cover ? undefined : activity.id);
   const [broken, setBroken] = useState(false);
+  // Muted until asked for: a map shouldn't start talking when a pin is opened.
+  const [soundOn, setSoundOn] = useState(false);
+  const sound: ClipSound = { on: soundOn, blocked: false, toggle: () => setSoundOn((v) => !v), refused: () => setSoundOn(false) };
   if (activity.cover) return <Photo cover={activity.cover} aspect="16/9" sizes="(min-width: 1024px) 352px, 100vw" eager />;
   if (media.isPending && !media.isError) return <div className="aspect-video w-full animate-pulse bg-paper-2" aria-hidden />;
   const first = media.data?.[0];
@@ -39,7 +42,8 @@ function PinMedia({ tripId, activity }: { tripId: string; activity: Pick<Library
   if (first.kind === "image") return <Photo cover={coverFromMedia(media.data)} aspect="16/9" sizes="(min-width: 1024px) 352px, 100vw" eager />;
   return (
     <div className="relative aspect-video w-full overflow-hidden bg-board" data-testid="pin-clip">
-      <SwipeMedia items={[first]} index={0} active onBroken={() => setBroken(true)} />
+      <SwipeMedia items={[first]} index={0} active sound={sound} onBroken={() => setBroken(true)} />
+      {hasSound(first) ? <SoundButton sound={sound} /> : null}
     </div>
   );
 }

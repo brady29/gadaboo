@@ -12,6 +12,12 @@ describe("talking to a clip's player", () => {
     expect(playerSrc("tiktok", "https://www.tiktok.com/player/v1/1?autoplay=1", "https://gadaboo.example")).toBe("https://www.tiktok.com/player/v1/1?autoplay=1");
   });
 
+  it("loads a player ahead of its turn without starting it", () => {
+    expect(playerSrc("youtube", "https://www.youtube-nocookie.com/embed/abc?autoplay=1&mute=1", "https://g.example", false)).toBe("https://www.youtube-nocookie.com/embed/abc?autoplay=0&mute=1&origin=https%3A%2F%2Fg.example");
+    expect(playerSrc("tiktok", "https://www.tiktok.com/player/v1/1?autoplay=1&muted=1", "https://g.example", false)).toBe("https://www.tiktok.com/player/v1/1?autoplay=0&muted=1");
+    expect(playerSrc("instagram", "https://www.instagram.com/reel/abc/embed", "https://g.example", false)).toBe("https://www.instagram.com/reel/abc/embed");
+  });
+
   it("asks each player to play muted, in its own words", () => {
     expect(listenMessages("youtube").map((m) => JSON.parse(m as string))).toEqual([{ event: "listening", id: "gadaboo", channel: "widget" }]);
     expect(playMessages("youtube").map((m) => JSON.parse(m as string).func)).toEqual(["mute", "playVideo"]);

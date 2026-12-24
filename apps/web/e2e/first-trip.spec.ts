@@ -79,6 +79,8 @@ test("a guest who answered the welcome page gets the first trip planned too, and
     [DRAFT_KEY, JSON.stringify({ home: null, places: [japan], startDate: isoInDays(90), latestReturn: "", travellers: 2, savedAt: Date.now() })] as const,
   );
   await page.goto("/");
+  // Planning without an account is offered under the first question.
+  await page.getByTestId("welcome-start").click();
   await page.getByTestId("plan-a-trip").click();
   await expect(page).toHaveURL(/\/trips\/[^/]+\/setup$/, { timeout: 20_000 });
   await expect(page.getByTestId("setup-result")).toBeVisible({ timeout: 30_000 });

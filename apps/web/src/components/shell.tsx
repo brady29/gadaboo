@@ -7,7 +7,7 @@ import { useAuth } from "@/lib/auth";
 import { alignBoard, flapSequence } from "@/lib/flaps";
 import { usePageTitle } from "@/lib/title";
 import { PlanATripButton } from "./guest";
-import { JoinCard, SignInLink } from "./join";
+import { JoinCard } from "./join";
 import { Spinner } from "./ui";
 
 // Only the signed-out home page draws the welcome (its globe, passports and sample trip), and only signed-out links
@@ -206,7 +206,7 @@ export function RequireAuth({ children, compact = false, lead }: { children: Rea
           <SampleFallback />
         )}
         <div className={checking ? "auth-guess" : undefined}>
-          <Welcome signIn={<SignInLink />} guest={<PlanATripButton variant="secondary" />}>
+          <Welcome guest={<PlanATripButton variant="secondary" />}>
             <JoinCard starts />
           </Welcome>
         </div>

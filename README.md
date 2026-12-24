@@ -4,13 +4,13 @@
 
 Gadaboo is a group trip planner built on a graph database, with a data platform behind it: a Python pipeline that merges five open datasets into a catalogue of places, enriches them with an LLM, makes them searchable by meaning, scores where to stay, and loads the result into the live graph without touching anything the group has done.
 
-- **Live app:** https://gadaboo.ca (choose "Look around a sample trip first" for a read-only tour)
+- **Live app:** https://gadaboo.ca (choose "Sample trip" for a read-only tour)
 - **Live Data page:** https://gadaboo.ca/data (sources, licences, counts, freshness, quality checks)
 - **Case study:** [docs/case-study.md](docs/case-study.md): architecture, metrics, costs, and what went wrong
 
 ## What it looks like
 
-Screenshots of the read-only public demo (https://gadaboo.ca, choose "Look around a sample trip first").
+Screenshots of the read-only public demo (https://gadaboo.ca, choose "Sample trip").
 
 | | |
 |---|---|
@@ -41,7 +41,7 @@ Version one was built for one group's month-long trip. The repository seeds a ma
 
 > **The modelling decision in one line:** activities belong to places, not plans. A route is an ordered list of stops; each stop points at a shared city; activities hang off the city. Add "Canton Tower" to Guangzhou once and every route through Guangzhou can plan it.
 
-**Live demo:** https://gadaboo.ca. Choose "Look around a sample trip first" for a read-only tour of a made-up sample trip (`seed/demo-trip.json`): invented people and plans, never a real group's trip.
+**Live demo:** https://gadaboo.ca. Choose "Sample trip" for a read-only tour of a made-up sample trip (`seed/demo-trip.json`): invented people and plans, never a real group's trip.
 
 ## What it does
 

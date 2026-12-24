@@ -1,7 +1,7 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { completionOf, suggestedDates } from "./signup-steps";
-import { flightPlan, planRoute, SAMPLE, stepProgress, stepStop, Welcome } from "./welcome";
+import { flightPlan, planRoute, SAMPLE, stepProgress, Welcome } from "./welcome";
 
 afterEach(() => {
   cleanup();
@@ -42,17 +42,7 @@ describe("the welcome page's stops", () => {
       expect(at[0]).toBe(0);
       expect(at[4]).toBe(1);
       for (let i = 1; i < at.length; i++) expect(at[i]!).toBeGreaterThan(at[i - 1]!);
-      // The middle three are cities on the route, all different, and none of them home.
-      const middle = [1, 2, 3].map((step) => stepStop(step, plan).code);
-      expect(new Set(middle).size).toBe(3);
-      if (home) expect(middle).not.toContain("YYZ");
     }
-  });
-
-  it("dates its first and last questions from home", () => {
-    const plan = flightPlan(toronto);
-    expect(stepStop(0, plan).code).toBe("YYZ");
-    expect(stepStop(4, plan).code).toBe("YYZ");
   });
 });
 
@@ -61,34 +51,41 @@ describe("the welcome page", () => {
     // jsdom has no 2D canvas, so the globe can't start; its getContext only complains on the console.
     vi.spyOn(console, "error").mockImplementation(() => {});
     return render(
-      <Welcome signIn={<a href="#sign-in">Sign in</a>}>
+      <Welcome>
         <p>Account card</p>
       </Welcome>,
     );
   };
-  const next = () => fireEvent.click(screen.getByRole("button", { name: /^(Next|Last: your account)$/ }));
+  const next = () => fireEvent.click(screen.getByRole("button", { name: /^(Next|Last): / }));
 
-  it("starts signing up on the first screen, with where you are based, and numbers no steps", () => {
+  const start = () => fireEvent.click(screen.getByTestId("welcome-start"));
+
+  it("opens on what Gadaboo does and what it costs, with one button and one photo", () => {
     page();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/Plan the big trip with your whole group/);
-    expect(screen.getByTestId("welcome-sign-up")).toBeTruthy();
-    expect(screen.getByRole("combobox", { name: "Based out of" })).toBeTruthy();
-    expect(document.body.textContent).not.toMatch(/Step \d/);
-    // Someone coming back can sign in without answering anything.
-    expect(screen.getByTestId("welcome-returning").textContent).toMatch(/Been here before\? Sign in/);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Plan a group trip together");
+    expect(screen.getByTestId("welcome-price").textContent).toMatch(/Free for the whole group/);
+    const hero = within(screen.getByRole("region", { name: "Gadaboo" }));
+    expect(hero.getAllByRole("button")).toHaveLength(1);
+    expect(hero.getAllByRole("img")).toHaveLength(1);
+    // The photo's licence asks for its author by name.
+    expect(hero.getByRole("link", { name: "Daniel Kraft" })).toBeTruthy();
+    expect(screen.queryByTestId("welcome-sign-up")).toBeNull();
   });
 
-  it("opens the sample trip's page from the first screen, before any question", () => {
+  it("starts the questions from either button, and goes back to the pitch", () => {
     page();
-    const sample = screen.getByTestId("welcome-sample");
-    expect(sample.getAttribute("href")).toBe("/sample");
-    expect(sample.textContent).toMatch(/Look around a sample trip/);
-    // Above the first question, so it is on the first screen.
-    expect(sample.compareDocumentPosition(screen.getByTestId("welcome-sign-up")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const button of screen.getAllByRole("button", { name: "Draft our route" })) {
+      fireEvent.click(button);
+      expect(screen.getByRole("combobox", { name: "Based out of" })).toBeTruthy();
+      expect(document.body.textContent).not.toMatch(/Step \d/);
+      fireEvent.click(screen.getByRole("button", { name: "Back" }));
+      expect(screen.getByTestId("welcome-start")).toBeTruthy();
+    }
   });
 
   it("asks one thing a stop, filling in a guess, and ends at the account card", () => {
     page();
+    start();
     next();
     expect(screen.getByRole("combobox", { name: "Places the group wants to go" })).toBeTruthy();
     expect(screen.queryByRole("combobox", { name: "Based out of" })).toBeNull();
@@ -103,13 +100,17 @@ describe("the welcome page", () => {
     expect(screen.getByTestId("welcome-sign-in").textContent).toBe("Account card");
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByTestId("group-size")).toBeTruthy();
-    expect(screen.getByTestId("departures-board")).toBeTruthy();
   });
 
-  it("takes the sign-in link straight to the account", () => {
+  it("takes a sign-in link straight to the account, more than once", () => {
     page();
-    fireEvent.click(screen.getByRole("link", { name: "Sign in" }));
-    expect(screen.getByTestId("welcome-sign-in").textContent).toBe("Account card");
+    for (let i = 0; i < 2; i++) {
+      window.history.replaceState(null, "", "/#sign-in");
+      fireEvent(window, new HashChangeEvent("hashchange"));
+      expect(screen.getByTestId("welcome-sign-in").textContent).toBe("Account card");
+      expect(window.location.hash).toBe("");
+      fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    }
   });
 });
 

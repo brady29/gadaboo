@@ -387,7 +387,7 @@ export default function TripMap({ items, explore = [], segments, selected, fit, 
     keyPins.current = inView.map((i) => {
       const el = document.createElement("button");
       el.type = "button";
-      el.className = "key-pin h-6 w-6 rounded-full opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[#f7941d] focus-visible:ring-offset-2";
+      el.className = "key-pin h-6 w-6 rounded-full opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[#ffc71f] focus-visible:ring-offset-2";
       el.setAttribute("aria-label", describeItem(i));
       el.dataset.testid = "map-key-pin";
       el.dataset.nodeId = i.id;

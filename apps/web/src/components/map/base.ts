@@ -32,7 +32,7 @@ export interface MapInk {
   halo: string;
   /** The ring round whatever is selected. */
   selected: string;
-  /** The wide band under the leg in focus: the pass's orange, which no leg is drawn in, and deep enough to show on the pale map. */
+  /** The wide band under the leg in focus: the pass's yellow, which no leg is drawn in, and deep enough to show on the pale map. */
   focus: string;
 }
 
@@ -45,7 +45,7 @@ export function mapInk(night: boolean): MapInk {
     halo: night ? "#0d1220" : "#ffffff",
     // White at night: no route line is white, so the ring round the chosen stop stands out on a sky flight arc.
     selected: night ? "#ffffff" : "#0a0a0a",
-    focus: night ? "#f7941d" : "#e8820a",
+    focus: night ? "#ffc71f" : "#c98a00",
   };
 }
 
@@ -122,7 +122,7 @@ export function stopMarker(
   const el = document.createElement("button");
   el.type = "button";
   el.className = `grid h-5 w-5 place-items-center rounded-full bg-[#0a0a0a] font-mono text-[10px] font-semibold text-white shadow ring-2 ${
-    highlighted ? "ring-[#f7941d]" : "ring-white"
+    highlighted ? "ring-[#ffc71f]" : "ring-white"
   }`;
   el.textContent = String(stop.n);
   el.title = stop.code ? `${stop.n}. ${stop.name} (${stop.code})` : `${stop.n}. ${stop.name}`;

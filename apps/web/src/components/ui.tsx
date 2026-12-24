@@ -25,7 +25,7 @@ type ButtonLook = {
 };
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & ButtonLook;
 
-// Buttons: the primary is the one orange fill with black lettering; the rest are white card stock
+// Buttons: the primary is the one yellow fill with black lettering; the rest are white card stock
 // with a hairline that darkens on hover. Every one steps on hover and presses on click.
 const BUTTON_VARIANTS = {
   primary: "bg-accent text-on-accent hover:bg-accent-hover border border-accent hover:border-accent-hover shadow-[0_1px_0_rgb(31_43_77/0.15)]",
@@ -119,7 +119,7 @@ export function ChecksBadge({ level }: { level: CheckLevel }) {
 }
 
 /**
- * The app's one loading icon: a faint ring with an orange arc, turning once every 0.9 s (`.spinner` in globals.css).
+ * The app's one loading icon: a faint ring with a yellow arc, turning once every 0.9 s (`.spinner` in globals.css).
  * It turns the <svg> itself, an ordinary CSS box, so it pivots on its centre with no transform-box quirks. The gap
  * in the ring is what shows it moving. With reduced motion asked for it stops turning and breathes instead.
  */

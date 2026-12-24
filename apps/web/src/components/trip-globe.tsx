@@ -378,7 +378,7 @@ export default function TripGlobe({ view, onClose, onShowStop }: { view: RouteVi
 
   const point = points[sel] ?? points[0];
   const ctrl =
-    "grid h-10 w-10 place-items-center rounded-full border border-white/15 bg-[#1c1c1c]/90 text-white transition hover:bg-[#2e2e2e] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#f7941d] disabled:cursor-not-allowed disabled:opacity-40";
+    "grid h-10 w-10 place-items-center rounded-full border border-white/15 bg-[#1c1c1c]/90 text-white transition hover:bg-[#2e2e2e] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffc71f] disabled:cursor-not-allowed disabled:opacity-40";
   const cardClass =
     "absolute inset-x-3 bottom-[5.25rem] max-h-[42svh] overflow-y-auto rounded-2xl bg-white text-[#0a0a0a] shadow-[0_18px_40px_-18px_rgb(0_0_0/0.7)] lg:inset-x-auto lg:bottom-auto lg:left-6 lg:top-32 lg:max-h-[calc(100svh-15rem)] lg:w-[24rem]";
 
@@ -441,7 +441,7 @@ export default function TripGlobe({ view, onClose, onShowStop }: { view: RouteVi
       <nav className="absolute inset-x-0 bottom-0 flex items-center gap-2 border-t border-white/10 bg-[#000000]/90 p-3 backdrop-blur" aria-label="Stops">
         <button
           type="button"
-          className={`${ctrl} shrink-0 bg-[#f7941d] text-[#0a0a0a] hover:bg-[#ffa63d]`}
+          className={`${ctrl} shrink-0 bg-[#ffc71f] text-[#0a0a0a] hover:bg-[#ffd75e]`}
           onClick={playing ? pause : play}
           disabled={!canPlay}
           aria-label={playing ? "Pause the flight" : "Fly the trip"}
@@ -457,7 +457,7 @@ export default function TripGlobe({ view, onClose, onShowStop }: { view: RouteVi
                 onClick={() => select(i)}
                 aria-current={i === sel ? "step" : undefined}
                 className={`flex flex-col items-start whitespace-nowrap rounded-lg border px-2.5 py-1 text-left font-mono transition ${
-                  i === sel ? "border-[#f7941d] bg-[#f7941d]/15 text-white" : "border-white/10 text-[#a3a3a3] hover:border-white/30 hover:text-white"
+                  i === sel ? "border-[#ffc71f] bg-[#ffc71f]/15 text-white" : "border-white/10 text-[#a3a3a3] hover:border-white/30 hover:text-white"
                 }`}
               >
                 <span className="text-xs font-semibold tracking-[0.12em]">{p.code}</span>

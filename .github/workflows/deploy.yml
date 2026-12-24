@@ -48,6 +48,10 @@ name: Deploy
 #   token) and INSTAGRAM_USERNAME (without the @). Setup steps: docs/instagram-bot.md.
 #   YouTube clips on swipe cards (optional): YOUTUBE_KEY_SECRET, the name of a Secret Manager secret holding a
 #   YouTube Data API v3 key (docs/operations.md, "Photos and clips on swipe cards").
+#   Features that are off until switched on (docs/operations.md, sections 8, 10, 12, 13 and 15): SHARES and CHAT (on),
+#   GUESTS (on or off; needs Turnstile to be on by default), TURNSTILE_SITE_KEY with TURNSTILE_SECRET_NAME (the name of a
+#   Secret Manager secret; both or neither), UPLOADS_BUCKET (a bucket name, for chat photos) and ADMIN_USER_IDS
+#   (comma-separated user ids who review public guides).
 #   Scaling (optional): API_MIN_INSTANCES (default 0; 1 keeps one instance warm, so no cold starts),
 #   API_MAX_INSTANCES (default 1) and LIVE_BUS. More than one instance needs LIVE_BUS=redis, so live
 #   updates and presence reach browsers connected to any instance (it uses the FalkorDB URL's Redis).
@@ -98,6 +102,8 @@ jobs:
           YOUTUBE_KEY_SECRET: ${{ vars.YOUTUBE_KEY_SECRET }}
           VAPID_PUBLIC_KEY_SECRET: ${{ vars.VAPID_PUBLIC_KEY_SECRET }}
           VAPID_PRIVATE_KEY_SECRET: ${{ vars.VAPID_PRIVATE_KEY_SECRET }}
+          TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+          TURNSTILE_SECRET_NAME: ${{ vars.TURNSTILE_SECRET_NAME }}
           # Affiliate parameters for booking links (JSON; docs/operations.md, "Affiliate links"). Passed through the
           # environment so its quotes and commas reach Cloud Run untouched.
           AFFILIATES_JSON: ${{ vars.AFFILIATES_JSON }}
@@ -113,6 +119,8 @@ jobs:
           if [ -n "$VAPID_PUBLIC_KEY_SECRET" ] && [ -n "$VAPID_PRIVATE_KEY_SECRET" ]; then SECRETS="$SECRETS,VAPID_PUBLIC_KEY=$VAPID_PUBLIC_KEY_SECRET:latest,VAPID_PRIVATE_KEY=$VAPID_PRIVATE_KEY_SECRET:latest"; fi
           # The Instagram bot: all three secrets, only once all three variables name them.
           if [ -n "$INSTAGRAM_TOKEN_SECRET" ] && [ -n "$INSTAGRAM_APP_SECRET_NAME" ] && [ -n "$INSTAGRAM_VERIFY_SECRET_NAME" ]; then SECRETS="$SECRETS,INSTAGRAM_ACCESS_TOKEN=$INSTAGRAM_TOKEN_SECRET:latest,INSTAGRAM_APP_SECRET=$INSTAGRAM_APP_SECRET_NAME:latest,INSTAGRAM_VERIFY_TOKEN=$INSTAGRAM_VERIFY_SECRET_NAME:latest"; fi
+          # Cloudflare Turnstile for guests: the API refuses to start with only one of the two, so pass both or neither.
+          if [ -n "$TURNSTILE_SITE_KEY" ] && [ -n "$TURNSTILE_SECRET_NAME" ]; then SECRETS="$SECRETS,TURNSTILE_SECRET=$TURNSTILE_SECRET_NAME:latest"; else TURNSTILE_SITE_KEY=""; fi
           gcloud run deploy trippr-api \
             --image "$IMAGE" \
             --region "$REGION" \
@@ -120,7 +128,7 @@ jobs:
             --min-instances "${{ vars.API_MIN_INSTANCES || 0 }}" --max-instances "${{ vars.API_MAX_INSTANCES || 1 }}" --timeout 3600 \
             --memory 1Gi --cpu-boost \
             --network default --subnet default --vpc-egress private-ranges-only \
-            --set-env-vars "^##^NODE_ENV=production##DB_DIALECT=${{ vars.DB_DIALECT || 'falkordb' }}##DB_AUTO_MIGRATE=true##DB_AUTO_SEED=true##PUBLIC_WEB_URL=${{ vars.PUBLIC_WEB_URL }}##WEB_ORIGIN=${{ vars.WEB_ORIGIN }}##DEMO_TRIP_ID=${{ vars.DEMO_TRIP_ID }}##AUTH_JWKS_URL=${{ vars.AUTH_JWKS_URL }}##AUTH_ISSUER=${{ vars.AUTH_ISSUER }}##INBOX_EMAIL_ADDRESS=${{ vars.INBOX_EMAIL_ADDRESS }}##INBOX_USER_DOMAIN=${{ vars.INBOX_USER_DOMAIN }}##INBOX_REPLY_FROM=${{ vars.INBOX_REPLY_FROM }}##SENTRY_DSN=${{ vars.SENTRY_DSN }}##SENTRY_RELEASE=${{ github.sha }}##ASSISTANT_ENABLED=${{ vars.ASSISTANT_ENABLED }}##ASSISTANT_DAILY_LIMIT=${{ vars.ASSISTANT_DAILY_LIMIT }}##FLIGHT_PRICES_ENABLED=${{ vars.FLIGHT_PRICES_ENABLED || 'false' }}##FLIGHT_PRICES_PROVIDER=${{ vars.FLIGHT_PRICES_PROVIDER || 'travelpayouts' }}##TELEGRAM_BOT_USERNAME=${{ vars.TELEGRAM_BOT_USERNAME }}##TELEGRAM_WEBHOOK_URL=${{ vars.TELEGRAM_WEBHOOK_URL }}##INSTAGRAM_USERNAME=${{ vars.INSTAGRAM_USERNAME }}##LIVE_BUS=${{ vars.LIVE_BUS || 'memory' }}##VERTEX_PROJECT_ID=${{ vars.VERTEX_PROJECT_ID }}##VERTEX_REGION=${{ vars.VERTEX_REGION || 'global' }}##PLANNER_PROVIDER=${{ vars.PLANNER_PROVIDER }}##PLANNER_MODEL=${{ vars.PLANNER_MODEL }}##PLANNER_THINKING=${{ vars.PLANNER_THINKING }}##ASSISTANT_MODEL=${{ vars.ASSISTANT_MODEL }}##INBOX_MODEL=${{ vars.INBOX_MODEL }}##AFFILIATES_JSON=$AFFILIATES_JSON" \
+            --set-env-vars "^##^NODE_ENV=production##DB_DIALECT=${{ vars.DB_DIALECT || 'falkordb' }}##DB_AUTO_MIGRATE=true##DB_AUTO_SEED=true##PUBLIC_WEB_URL=${{ vars.PUBLIC_WEB_URL }}##WEB_ORIGIN=${{ vars.WEB_ORIGIN }}##DEMO_TRIP_ID=${{ vars.DEMO_TRIP_ID }}##AUTH_JWKS_URL=${{ vars.AUTH_JWKS_URL }}##AUTH_ISSUER=${{ vars.AUTH_ISSUER }}##INBOX_EMAIL_ADDRESS=${{ vars.INBOX_EMAIL_ADDRESS }}##INBOX_USER_DOMAIN=${{ vars.INBOX_USER_DOMAIN }}##INBOX_REPLY_FROM=${{ vars.INBOX_REPLY_FROM }}##SENTRY_DSN=${{ vars.SENTRY_DSN }}##SENTRY_RELEASE=${{ github.sha }}##ASSISTANT_ENABLED=${{ vars.ASSISTANT_ENABLED }}##ASSISTANT_DAILY_LIMIT=${{ vars.ASSISTANT_DAILY_LIMIT }}##FLIGHT_PRICES_ENABLED=${{ vars.FLIGHT_PRICES_ENABLED || 'false' }}##FLIGHT_PRICES_PROVIDER=${{ vars.FLIGHT_PRICES_PROVIDER || 'travelpayouts' }}##TELEGRAM_BOT_USERNAME=${{ vars.TELEGRAM_BOT_USERNAME }}##TELEGRAM_WEBHOOK_URL=${{ vars.TELEGRAM_WEBHOOK_URL }}##INSTAGRAM_USERNAME=${{ vars.INSTAGRAM_USERNAME }}##LIVE_BUS=${{ vars.LIVE_BUS || 'memory' }}##VERTEX_PROJECT_ID=${{ vars.VERTEX_PROJECT_ID }}##VERTEX_REGION=${{ vars.VERTEX_REGION || 'global' }}##PLANNER_PROVIDER=${{ vars.PLANNER_PROVIDER }}##PLANNER_MODEL=${{ vars.PLANNER_MODEL }}##PLANNER_THINKING=${{ vars.PLANNER_THINKING }}##ASSISTANT_MODEL=${{ vars.ASSISTANT_MODEL }}##INBOX_MODEL=${{ vars.INBOX_MODEL }}##SHARES=${{ vars.SHARES }}##CHAT=${{ vars.CHAT }}##GUESTS=${{ vars.GUESTS }}##UPLOADS_BUCKET=${{ vars.UPLOADS_BUCKET }}##ADMIN_USER_IDS=${{ vars.ADMIN_USER_IDS }}##TURNSTILE_SITE_KEY=$TURNSTILE_SITE_KEY##AFFILIATES_JSON=$AFFILIATES_JSON" \
             --set-secrets "$SECRETS"
       - name: Update the flight price job's image
         # The daily snapshot job runs the same image. Skipped until the job exists.

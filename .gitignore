@@ -17,7 +17,9 @@ apps/web/usertest/scratch/
 .turbo/
 .vercel/
 *.log
-.claude/
+# Shared Claude Code setup is committed; personal settings and worktrees are not
+.claude/settings.local.json
+.claude/worktrees/
 # Data pipeline (Python)
 pipelines/out/
 pipelines/.venv/

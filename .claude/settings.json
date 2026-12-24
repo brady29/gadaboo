@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=$(jq -r .tool_input.file_path); case \"$f\" in */pipelines/*.py) uv run --frozen --quiet --project \"${f%/pipelines/*}/pipelines\" ruff format --quiet \"$f\";; esac",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}

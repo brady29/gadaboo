@@ -371,7 +371,7 @@ with sharp before a photo is stored.
    gcloud iam service-accounts add-iam-policy-binding RUNTIME_SA --member serviceAccount:RUNTIME_SA --role roles/iam.serviceAccountTokenCreator
    ```
 
-3. Set `UPLOADS_BUCKET=PROJECT-trippr-uploads` (the name, without `gs://`) and deploy.
+3. Set the repository variable `UPLOADS_BUCKET=PROJECT-trippr-uploads` (the name, without `gs://`) and deploy.
 
 4. Deleted trips: files live under `trips/<tripId>/`. Removing a deleted trip's folder after 30 days is not
    automatic yet; a lifecycle rule can only age out files, not tell which trips are gone.
@@ -461,7 +461,7 @@ the web app as plain React elements, so HTML anyone types only ever shows as tex
 - **Who sees what.** A draft is the author's alone. A published guide is for the trip's members. A public guide
   shows to everyone else (other trips' city pages, share pages, signed-out readers of its link) only once an admin
   approves it. Changing a public guide's text asks for review again.
-- **Admins.** `ADMIN_USER_IDS` is a comma list of user ids (for example `user_2abc,user_2def`; a dev sign-in's
+- **Admins.** `ADMIN_USER_IDS` (a repository variable in production) is a comma list of user ids (for example `user_2abc,user_2def`; a dev sign-in's
   id is `dev_` and its email with `@` and `.` replaced by `-`). Admins see `/admin/guides`: public guides waiting
   for review and reported ones, with Approve and Turn down (a note goes to the author). Reviewing a guide clears
   its reports. Unset, nobody can review and no public guide goes out.
@@ -565,7 +565,7 @@ To turn it off, clear the variable and deploy again.
 
 ## 12. Shareable trips
 
-`SHARES=on` turns on public links. Off by default: the owner's Share button then says sharing isn't on, every
+`SHARES=on` (a repository variable in production; deploy after setting it) turns on public links. Off by default: the owner's Share button then says sharing isn't on, every
 `/shares/...` address answers 404 and the gallery is empty.
 
 - **What a link shows.** `GET /shares/:slug` is built by `services/shares/view.ts` from an allow-list: the stops
@@ -602,7 +602,7 @@ other local tokens.
 | Setting | Default | What it does |
 |---|---|---|
 | `GUESTS` | on, except in production without Turnstile | `off` hides "Plan a trip" and `POST /auth/guest` answers 404. Guests who already have a token keep working |
-| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET` | unset | Cloudflare Turnstile checks each new guest (the web runs the widget; the API asks Cloudflare once per token). Set both or neither |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET` | unset | Cloudflare Turnstile checks each new guest (the web runs the widget; the API asks Cloudflare once per token). Set both or neither. In production: the repository variables `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_NAME` (the name of the Secret Manager secret holding the secret) |
 | `AI_GUESTS_PER_IP` | 3 | New guests per address per UTC day (section 9) |
 
 - **What guests can do.** Plan, edit, vote, comment, record expenses and ask the agent on their own trips, within
@@ -643,7 +643,7 @@ was heard, can tap it to fix and resend, and changes made from it are marked "vo
 question is one agent turn. A photo of a ticket or hotel booking from an editor is also read the inbox's way (one
 read from `AI_MEMBER_READS`) and offered with "Save as booking"; it waits in the Inbox until saved.
 
-**Trip chat** is off unless `CHAT=on`. With it off the Chat tab is hidden and the chat routes answer 404.
+**Trip chat** is off unless `CHAT=on` (a repository variable in production). With it off the Chat tab is hidden and the chat routes answer 404.
 
 - Messages are `(:User)-[:WROTE]->(:Message)-[:IN]->(:Trip)`, read markers `(:User)-[:READ_UP_TO {at}]->(:Trip)`.
   Deleting a trip deletes its messages; chat photos are kept files (section 8) and go when their message is deleted.

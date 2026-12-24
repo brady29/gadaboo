@@ -156,13 +156,23 @@ export function legLift(mode: string | undefined, angle: number): number {
   return 0.006;
 }
 
-/** Points along a leg from a to b, lifted into an arc: `steps + 1` vectors, the first at a and the last at b. */
-export function legArc(a: Vec3, b: Vec3, mode: string | undefined, steps = 64): Vec3[] {
-  const lift = legLift(mode, angleBetween(a, b));
+/**
+ * Points along a leg from a to b, lifted into an arc: `steps + 1` vectors, the first at a and the last at b. `bow`
+ * swings the middle of it sideways by that share of its length, so a flight back doesn't lie on top of the flight out.
+ */
+export function legArc(a: Vec3, b: Vec3, mode: string | undefined, steps = 64, bow = 0): Vec3[] {
+  const angle = angleBetween(a, b);
+  const lift = legLift(mode, angle);
+  const side: Vec3 = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const len = Math.hypot(...side);
+  const swing = len > 1e-6 ? (bow * Math.min(angle, 1.2)) / len : 0;
   const out: Vec3[] = [];
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
-    out.push(scale(slerp(a, b, t), 1 + lift * Math.sin(Math.PI * t)));
+    const up = Math.sin(Math.PI * t);
+    const on = slerp(a, b, t);
+    const p: Vec3 = [on[0] + side[0] * swing * up, on[1] + side[1] * swing * up, on[2] + side[2] * swing * up];
+    out.push(scale(p, (1 + lift * up) / Math.hypot(...p)));
   }
   return out;
 }

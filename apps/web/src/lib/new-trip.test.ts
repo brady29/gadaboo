@@ -336,6 +336,17 @@ describe("prefill from the welcome page", () => {
     expect(createTripBody.safeParse(body).success).toBe(true);
   });
 
+  it("makes the kind of trip the welcome page's toggle said", () => {
+    const shapeOf = (over: Partial<SignupDraft>) => tripBody(signupTripDraft(signup(over), "2027-01-10")).shape;
+    expect(shapeOf({ shape: "stay", places: [vietnam] })).toBe("stay");
+    expect(shapeOf({ shape: "tour", places: [inCity(kyoto)] })).toBe("tour");
+    expect(shapeOf({ shape: null, places: [inCity(kyoto)] })).toBe("stay");
+    expect(shapeOf({ shape: "stay", places: [vietnam], latestReturn: "2027-05-03" })).toBe("day");
+    // The form can add places after the toggle was set: then it is more than one stop.
+    const more = addPlace(signupTripDraft(signup({ shape: "stay", places: [inCity(kyoto)] }), "2027-01-10"), vietnam);
+    expect(tripBody(more).shape).toBe("tour");
+  });
+
   it("pencils in a start when the welcome page's dates were left empty", () => {
     const made = signupTripDraft({ ...signup(), startDate: "", latestReturn: "" }, "2027-01-10");
     expect(made).toMatchObject({ startDate: "2027-03-07", latestReturn: "" });

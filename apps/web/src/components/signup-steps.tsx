@@ -13,7 +13,7 @@ import {
   type HomeAirport,
   type HomePlace,
 } from "@/lib/home-airports";
-import { MAX_PLACES, MAX_TRAVELLERS, type DraftHome } from "@/lib/signup-draft";
+import { MAX_PLACES, MAX_TRAVELLERS, type DraftHome, type SignupShape } from "@/lib/signup-draft";
 import { XIcon } from "./icons";
 
 
@@ -270,16 +270,43 @@ const POPULAR: HomePlace[] = [
   ["GR", "Greece"],
 ].map(([iso, name]) => ({ kind: "country", country: { iso: iso!, name: name!, cities: 0 } }));
 
-/** "Where to?": cities and countries, as many as eight. A country lets Gadaboo choose the cities. */
-export function PlacesField({ id, value, onChange }: { id: string; value: HomePlace[]; onChange: (places: HomePlace[]) => void }) {
+const SHAPES: { shape: SignupShape; label: string }[] = [
+  { shape: "stay", label: "One stop" },
+  { shape: "tour", label: "Multi-city" },
+];
+
+/** One stop or multi-city: two halves of one switch. */
+export function ShapeToggle({ value, onChange }: { value: SignupShape; onChange: (shape: SignupShape) => void }) {
+  return (
+    <div role="group" aria-label="Kind of trip" className="grid w-full max-w-xs grid-cols-2 rounded-lg border border-white/25 p-1" data-testid="signup-shape">
+      {SHAPES.map((s) => (
+        <button
+          key={s.shape}
+          type="button"
+          aria-pressed={value === s.shape}
+          onClick={() => onChange(s.shape)}
+          className={`h-10 rounded-md text-[15px] font-semibold transition-colors ${value === s.shape ? "bg-white text-black" : "text-[#d4d4d4] hover:text-white"}`}
+        >
+          {s.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * "Where to?": cities and countries, as many as eight, or just one when `single` (picking another swaps it). A
+ * country lets Gadaboo choose the cities.
+ */
+export function PlacesField({ id, value, single = false, onChange }: { id: string; value: HomePlace[]; single?: boolean; onChange: (places: HomePlace[]) => void }) {
   const [q, setQ] = useState("");
   const [touched, setTouched] = useState(false);
   const book = useAirportBook(touched);
   const taken = new Set(value.map(placeKey));
-  const full = value.length >= MAX_PLACES;
+  const full = !single && value.length >= MAX_PLACES;
   const matches = book && !full ? searchPlaces(book, q, 9).filter((p) => !taken.has(placeKey(p))).slice(0, 7) : [];
   const add = (p: HomePlace) => {
-    if (!full && !taken.has(placeKey(p))) onChange([...value, p]);
+    if (!full && !taken.has(placeKey(p))) onChange(single ? [p] : [...value, p]);
   };
   const text = q.trim();
   const ideas = POPULAR.filter((p) => !taken.has(placeKey(p)));
@@ -287,7 +314,7 @@ export function PlacesField({ id, value, onChange }: { id: string; value: HomePl
     <div onFocus={() => setTouched(true)}>
       <Combo
         id={id}
-        label="Places the group wants to go"
+        label={single ? "The place the group wants to go" : "Places the group wants to go"}
         placeholder={full ? "That's plenty to start with" : "A city or a country: Kyoto, Vietnam…"}
         text={q}
         onText={setQ}
@@ -295,7 +322,7 @@ export function PlacesField({ id, value, onChange }: { id: string; value: HomePl
           key: placeKey(p),
           code: p.kind === "city" ? p.city.code : p.country.iso,
           main: placeName(p),
-          sub: p.kind === "city" ? p.city.countryName : "Country · Gadaboo picks the cities",
+          sub: p.kind === "city" ? p.city.countryName : single ? "Country · Gadaboo picks the city" : "Country · Gadaboo picks the cities",
         }))}
         onPick={(i) => {
           const p = matches[i];

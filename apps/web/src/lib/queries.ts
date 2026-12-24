@@ -9,6 +9,7 @@ import type {
   CompareResult,
   CreateActivityBody,
   CreateRouteBody,
+  InboxResult,
   LibraryActivity,
   PatchActivityBody,
   PathResult,
@@ -22,6 +23,7 @@ import type {
   StopLibrary,
   TripDetail,
   TripListItem,
+  TodosView,
   ClimateResponse,
 } from "@gadaboo/contracts";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type Query, type QueryClient } from "@tanstack/react-query";
@@ -149,6 +151,18 @@ export const useTripActivities = (tripId: string) => {
     queryFn: () => api<LibraryActivity[]>(`/trips/${tripId}/activities`),
     enabled: ready && Boolean(tripId),
   });
+};
+
+/** The Trip's to-dos, for its own page and the ones still open for me on Home. */
+export const useTodoList = (tripId: string) => {
+  const ready = useReady();
+  return useQuery({ queryKey: keys.todos(tripId), queryFn: () => api<TodosView>(`/trips/${tripId}/todos`), enabled: ready && Boolean(tripId) });
+};
+
+/** Everyone on the trip reads the inbox; a page asks once it knows they're on the trip. */
+export const useInbox = (tripId: string, allowed: boolean) => {
+  const ready = useReady();
+  return useQuery({ queryKey: keys.inbox(tripId), queryFn: () => api<InboxResult>(`/trips/${tripId}/inbox`), enabled: ready && allowed });
 };
 
 const queryString = (params: Record<string, string | number | boolean | undefined>) => {

@@ -92,8 +92,8 @@ test("the estimate covers the whole trip and follows the style sliders", async (
 
   await page.reload();
   await expect(page.getByTestId("style-food-label")).toHaveText("Fine dining");
-  // The trip page's route list shows the same estimate, not just what was entered.
+  // The trip page's header shows the same estimate, not just what was entered.
   await page.goto(`/trips/${tripId}`);
   // Read it once the trip has loaded: the first paint can still show the figure from before.
-  await expect.poll(async () => Number((await page.getByTestId("route-per-person").first().innerText()).replace(/[^\d.]/g, ""))).toBeGreaterThan(before);
+  await expect.poll(async () => Number((await page.getByTestId("trip-per-person").innerText()).replace(/[^\d.]/g, ""))).toBeGreaterThan(before);
 });

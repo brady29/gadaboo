@@ -32,7 +32,7 @@ With **Let Gadaboo set it up** ticked, a first route is on the trip within secon
 - flight estimates there, between cities and home, in your cabin;
 - a budget check, and tips when something doesn't fit.
 
-Everything is a first draft you can change. **Plan again** on the setup page makes a fresh plan on a new route, so nothing is lost. The plan is always on the trip's home page under **Set up by**.
+Everything is a first draft you can change. **Plan again** on the setup page makes a fresh plan on a new route, so nothing is lost. The plan stays on the trip's home page, under the route.
 
 ## 4. Invite the group
 
@@ -44,7 +44,7 @@ Open **Route**. Each stop is a card: drag to reorder, change nights and how you 
 
 **Checks** appear on the card they're about (visa days, an event you'd miss, a booking off its dates, getting home late), each with a one-click fix. **Add stop** suggests where a city fits and what it does to your bookings.
 
-Want to try another version? **New route** on the trip home, or duplicate one, then **Compare routes** side by side.
+Want to try another version? **New route**, in **All routes** on the trip home, or duplicate one, then **Compare routes** side by side.
 
 ## 6. Decide what to do together
 
@@ -66,7 +66,9 @@ Once you're spending, **Bookings → Expenses** tracks who paid what in any curr
 
 ## 9. On the trip
 
-On the trip home, **More for this trip** has **To-dos** (passports, passes, who still has to do what), the **Itinerary** (day by day, with a calendar feed and a printable copy) and **Today** (tonight's hotel, today's tickets and plans). **Save for offline**, also on the trip home, keeps the itinerary, bookings and expenses on your phone. **Ask about this trip** answers questions from the trip and can suggest changes for you to apply.
+The trip's **Home** changes as the trip gets closer. **Next up** lists up to three things for you to do now: a date to fix, the next thing to book, ideas to vote on, your to-dos, money to settle. In the last week your first ticket is at the top; on the road it's today's tickets with their references, today's plans and tonight's hotel; afterwards it's who pays whom.
+
+Below that are the **Itinerary** (day by day, with a calendar feed and a printable copy), **Today** (one whole day on a page), **To-dos** (passports, passes, who still has to do what), your bookings, **Expenses** and **Guides**. **Save for offline** keeps the itinerary, bookings and expenses on your phone: owners find it in **Trip settings** on Home until the last week, when it moves out in front. **Ask about this trip** answers questions from the trip and can suggest changes for you to apply.
 
 ## Words you'll see
 

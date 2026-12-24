@@ -8,19 +8,21 @@ export const contentType = "image/png";
 
 /** The picture a chat app shows beside a Gadaboo link: the welcome page's first screen, its words and its photo. */
 export default async function OpengraphImage() {
-  const photo = await readFile(join(process.cwd(), "public/photos/lisbon-funicular.jpg"), "base64");
+  const photo = await readFile(join(process.cwd(), "public/photos/glenfinnan-train.jpg"), "base64");
   return new ImageResponse(
     (
-      <div style={{ width: "100%", height: "100%", display: "flex", background: "#ffc71f", color: "#0a0a0a" }}>
-        <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", width: 600, padding: "52px 40px 52px 56px" }}>
-          <div style={{ display: "flex", fontSize: 40, fontWeight: 700 }}>Gadaboo</div>
-          <div style={{ display: "flex", fontSize: 92, fontWeight: 700, lineHeight: 0.98, letterSpacing: -4 }}>Plan a group trip together.</div>
-          <div style={{ display: "flex", fontSize: 32 }}>Free for the whole group.</div>
+      <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", background: "#ffc71f", color: "#0a0a0a" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", padding: "28px 40px 0", fontSize: 32, fontWeight: 700 }}>
+          <div style={{ display: "flex" }}>Gadaboo</div>
+          <div style={{ display: "flex", fontWeight: 400 }}>Free for the whole group</div>
         </div>
-        <div style={{ display: "flex", position: "relative", width: 600, height: 630, overflow: "hidden" }}>
-          {/* 1024 by 683, scaled to the full height and slid along to the car. */}
-          <img src={`data:image/jpeg;base64,${photo}`} alt="" width={945} height={630} style={{ position: "absolute", left: -250, top: 0 }} />
-          <div style={{ display: "flex", position: "absolute", right: 0, bottom: 0, background: "#0a0a0a", color: "#ffffff", fontSize: 16, padding: "6px 10px" }}>Photo: Andrey Belenko, CC BY 2.0</div>
+        <div style={{ display: "flex", padding: "14px 40px 26px", fontSize: 96, fontWeight: 700, lineHeight: 1, letterSpacing: -4, whiteSpace: "nowrap" }}>Plan a group trip together</div>
+        <div style={{ display: "flex", position: "relative", width: 1200, flexGrow: 1, overflow: "hidden" }}>
+          {/* 1200 by 898, slid up so the engine and its steam fill the space under the headline. */}
+          <img src={`data:image/jpeg;base64,${photo}`} alt="" width={1200} height={898} style={{ position: "absolute", left: 0, bottom: -20 }} />
+          <div style={{ display: "flex", position: "absolute", left: 0, bottom: 0, background: "#0a0a0a", color: "#ffffff", fontSize: 16, padding: "6px 10px" }}>
+            Photo: Daniel Kraft, CC BY-SA 3.0
+          </div>
         </div>
       </div>
     ),

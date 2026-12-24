@@ -706,7 +706,7 @@ function PublicBar({ guess = false }: { guess?: boolean }) {
   const link = `whitespace-nowrap underline-offset-4 hover:underline ${home ? "text-[#0a0a0a]" : "text-amber"}`;
   return (
     <header className={`${home ? "bg-[#ffc71f]" : "bg-board"} ${guess ? "auth-guess" : ""}`}>
-      <div className="mx-auto flex h-[3.25rem] max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+      <div className={`mx-auto flex h-[3.25rem] items-center justify-between gap-3 px-4 sm:px-6 ${home ? "max-w-[96rem]" : "max-w-6xl"}`}>
         <Link href="/" className={`flex items-center text-2xl max-[389px]:text-lg ${home ? "text-[#0a0a0a]" : "text-amber"}`}>
           <Wordmark />
         </Link>

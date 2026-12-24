@@ -211,7 +211,7 @@ html:not([data-auth="maybe"]) .auth-maybe-only {
 
 /* Titles and the logo in Overpass, a sans drawn from highway signs, over Public Sans text. */
 :root {
-  --ff-display-weight: 800;
+  --ff-display-weight: 700;
   --ff-display-tracking: -0.025em;
 }
 /* The name as the logo: the title face, set like a title. */

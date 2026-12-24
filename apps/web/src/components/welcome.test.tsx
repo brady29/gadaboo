@@ -62,13 +62,13 @@ describe("the welcome page", () => {
 
   it("opens on what Gadaboo does and what it costs, with one button and one photo", () => {
     page();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Plan a group trip together.");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Plan a group trip together");
     expect(screen.getByTestId("welcome-price").textContent).toMatch(/Free for the whole group/);
     const hero = within(screen.getByRole("region", { name: "Gadaboo" }));
     expect(hero.getAllByRole("button")).toHaveLength(1);
     expect(hero.getAllByRole("img")).toHaveLength(1);
     // The photo's licence asks for its author by name.
-    expect(hero.getByRole("link", { name: "Andrey Belenko" })).toBeTruthy();
+    expect(hero.getByRole("link", { name: "Daniel Kraft" })).toBeTruthy();
     expect(screen.queryByTestId("welcome-sign-up")).toBeNull();
   });
 

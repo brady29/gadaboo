@@ -108,7 +108,7 @@ const euros = (cents: number) => `€${formatMoney(Math.abs(cents), "EUR", { cod
 const reducedMotion = () => typeof window !== "undefined" && (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false);
 
 function Avatar({ id, size = "md", vote }: { id: PersonId; size?: "sm" | "md"; vote?: Vote }) {
-  const dim = size === "sm" ? "h-6 w-6 text-[10px]" : "h-8 w-8 text-xs";
+  const dim = size === "sm" ? "h-6 w-6 text-[11px]" : "h-8 w-8 text-xs";
   return (
     <span
       className={`relative inline-flex ${dim} shrink-0 items-center justify-center rounded-full border-2 bg-card font-semibold text-ink`}
@@ -118,7 +118,7 @@ function Avatar({ id, size = "md", vote }: { id: PersonId; size?: "sm" | "md"; v
       {NAME[id][0]}
       {vote ? (
         <span
-          className={`absolute -bottom-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full text-[9px] leading-none text-white ${vote > 0 ? "bg-ok" : "bg-err"}`}
+          className={`absolute -bottom-1.5 -right-1.5 flex h-3.5 w-3.5 items-center justify-center rounded-full text-[9px] leading-none text-white ${vote > 0 ? "bg-ok" : "bg-err"}`}
           aria-hidden
         >
           {vote > 0 ? "+" : "−"}
@@ -140,13 +140,19 @@ function useReorderMotion(order: string) {
         const was = tops.current.get(el.dataset.row!);
         const now = next.get(el.dataset.row!)!;
         if (was === undefined || Math.abs(was - now) < 1) continue;
-        el.animate([{ transform: `translateY(${was - now}px)` }, { transform: "translateY(0)" }], { duration: 420, easing: "cubic-bezier(0.2, 0.8, 0.3, 1)" });
+        el.animate([{ transform: `translateY(${was - now}px)` }, { transform: "translateY(0)" }], { duration: 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
       }
     }
     tops.current = next;
   }, [order]);
   return list;
 }
+
+/** A vote button: yellow once pressed, outlined to suit the black plan board or the page under it. */
+const voteButton = (pressed: boolean, onBoard: boolean) =>
+  `flex h-10 w-10 items-center justify-center rounded-lg border transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.97] ${
+    pressed ? "border-[#ffc71f] bg-[#ffc71f] text-[#0a0a0a]" : onBoard ? "border-white/30 text-white hover:border-white" : "border-line text-ink-soft hover:border-ink hover:text-ink"
+  }`;
 
 function VotePanel({ onSay }: { onSay: (text: string) => void }) {
   const [mine, setMine] = useState<Record<string, Vote>>({});
@@ -172,20 +178,20 @@ function VotePanel({ onSay }: { onSay: (text: string) => void }) {
               key={idea.id}
               data-row={idea.id}
               data-testid={`idea-${idea.id}`}
-              className={`flex items-center gap-3 sm:gap-5 ${onPlan ? "border-b border-line py-5 first:pt-0" : "py-3"} ${rank === PLAN_SIZE ? "mt-3" : ""}`}
+              className={`flex items-center gap-3 px-4 sm:gap-5 sm:px-6 ${onPlan ? `bg-[#1c1c1c] py-5 text-white ${rank === 0 ? "rounded-t-xl" : "border-t border-white/15"} ${rank === PLAN_SIZE - 1 ? "rounded-b-xl" : ""}` : `py-4 ${rank === PLAN_SIZE ? "mt-4" : "border-t border-line"}`}`}
             >
               <span className="min-w-0 flex-1">
-                {rank === 0 || rank === PLAN_SIZE ? <span className="mb-3 block text-sm font-semibold text-ink-soft">{rank ? "Not on the plan yet" : "On the plan"}</span> : null}
-                <span className={onPlan ? "title block text-2xl leading-[1.05] text-ink sm:text-4xl" : "block text-base font-semibold leading-snug text-ink"}>{idea.title}</span>
-                <span className="mt-1.5 flex items-center gap-1" aria-label={`${idea.ups} for, ${idea.downs} against`}>
+                {rank === 0 || rank === PLAN_SIZE ? <span className={`mb-3 block text-sm font-medium ${rank ? "text-ink-soft" : "text-[#ffc71f]"}`}>{rank ? "Not on the plan yet" : "On the plan"}</span> : null}
+                <span className={onPlan ? "title block text-2xl leading-[1.05] sm:text-4xl" : "block text-base font-semibold leading-snug text-ink"}>{idea.title}</span>
+                <span className="mt-2 flex items-center gap-2" aria-label={`${idea.ups} for, ${idea.downs} against`}>
                   {(Object.entries(idea.votes) as [PersonId, Vote][]).map(([who, v]) => (
                     <Avatar key={who} id={who} size="sm" vote={v} />
                   ))}
                   {idea.mine ? <Avatar id="you" size="sm" vote={idea.mine} /> : null}
                 </span>
               </span>
-              <span className="w-8 shrink-0 text-center font-mono text-sm font-semibold tabular-nums text-ink" aria-hidden>
-                {idea.score > 0 ? `+${idea.score}` : idea.score}
+              <span className="w-8 shrink-0 text-center font-mono text-sm font-medium tabular-nums" aria-hidden>
+                {idea.score > 0 ? `+${idea.score}` : idea.score < 0 ? `−${-idea.score}` : 0}
               </span>
               <span className="flex shrink-0 flex-col gap-1 sm:flex-row">
                 <button
@@ -193,7 +199,7 @@ function VotePanel({ onSay }: { onSay: (text: string) => void }) {
                   aria-pressed={idea.mine === 1}
                   aria-label={`Vote for ${idea.title}`}
                   onClick={() => vote(idea.id, 1)}
-                  className={`flex h-9 w-9 items-center justify-center rounded-lg border transition-[color,background-color,border-color,transform] active:scale-90 ${idea.mine === 1 ? "border-ok bg-ok text-on-ok" : "border-line text-ink-soft hover:border-ok hover:text-ok"}`}
+                  className={voteButton(idea.mine === 1, onPlan)}
                 >
                   <ThumbUpIcon />
                 </button>
@@ -202,7 +208,7 @@ function VotePanel({ onSay }: { onSay: (text: string) => void }) {
                   aria-pressed={idea.mine === -1}
                   aria-label={`Vote against ${idea.title}`}
                   onClick={() => vote(idea.id, -1)}
-                  className={`flex h-9 w-9 items-center justify-center rounded-lg border transition-[color,background-color,border-color,transform] active:scale-90 ${idea.mine === -1 ? "border-err bg-err text-on-err" : "border-line text-ink-soft hover:border-err hover:text-err"}`}
+                  className={voteButton(idea.mine === -1, onPlan)}
                 >
                   <ThumbDownIcon />
                 </button>
@@ -251,7 +257,7 @@ function SplitPanel({ onSay }: { onSay: (text: string) => void }) {
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-8">
       <div>
         <form onSubmit={add} className="space-y-3" aria-label="Add an expense">
-          <div className="flex flex-wrap gap-1.5" aria-label="Fill in an example">
+          <div className="flex flex-wrap gap-2" aria-label="Fill in an example">
             {SUGGESTIONS.map((s) => (
               <button
                 key={s.what}
@@ -261,7 +267,7 @@ function SplitPanel({ onSay }: { onSay: (text: string) => void }) {
                   setAmount(s.amount);
                   setError(null);
                 }}
-                className="rounded-full border border-line px-2.5 py-1 text-xs font-medium text-ink-soft transition-colors hover:border-ink-faint hover:text-ink"
+                className="rounded-lg border border-line px-3 py-1.5 text-xs font-medium text-ink-soft transition-colors hover:border-ink-faint hover:text-ink"
               >
                 {s.what} · €{s.amount}
               </button>
@@ -283,14 +289,14 @@ function SplitPanel({ onSay }: { onSay: (text: string) => void }) {
           </div>
           <fieldset>
             <legend className="mb-1 text-xs font-semibold text-ink-soft">Paid by</legend>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {PEOPLE.map((p) => (
                 <button
                   key={p.id}
                   type="button"
                   aria-pressed={paidBy === p.id}
                   onClick={() => setPaidBy(p.id)}
-                  className={`flex items-center gap-1.5 rounded-full border py-0.5 pl-0.5 pr-2.5 text-xs font-semibold transition-colors ${paidBy === p.id ? "border-ink bg-ink text-paper" : "border-line text-ink-soft hover:border-ink-faint"}`}
+                  className={`flex items-center gap-1.5 rounded-lg border py-1 pl-1 pr-3 text-xs font-semibold transition-colors ${paidBy === p.id ? "border-ink bg-ink text-paper" : "border-line text-ink-soft hover:border-ink-faint"}`}
                 >
                   <Avatar id={p.id} size="sm" />
                   {p.name}
@@ -300,8 +306,8 @@ function SplitPanel({ onSay }: { onSay: (text: string) => void }) {
           </fieldset>
           <fieldset>
             <legend className="mb-1 text-xs font-semibold text-ink-soft">Split between</legend>
-            <div className="flex flex-wrap gap-1.5">
-              <label className="flex cursor-pointer items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-xs font-semibold text-ink-soft has-checked:border-ink-faint has-checked:text-ink">
+            <div className="flex flex-wrap gap-2">
+              <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-xs font-semibold text-ink-soft has-checked:border-ink-faint has-checked:text-ink">
                 <input
                   type="checkbox"
                   checked={between.length === EVERYONE.length}
@@ -311,7 +317,7 @@ function SplitPanel({ onSay }: { onSay: (text: string) => void }) {
                 Whole group
               </label>
               {PEOPLE.map((p) => (
-                <label key={p.id} className="flex cursor-pointer items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-xs font-medium text-ink-soft has-checked:border-ink-faint has-checked:text-ink">
+                <label key={p.id} className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-xs font-medium text-ink-soft has-checked:border-ink-faint has-checked:text-ink">
                   <input type="checkbox" checked={between.includes(p.id)} onChange={() => toggle(p.id)} className="accent-ink" />
                   {p.name}
                 </label>
@@ -367,18 +373,18 @@ function SplitPanel({ onSay }: { onSay: (text: string) => void }) {
           <ul className="mt-3 space-y-2.5">
             {PEOPLE.map((p) => {
               const n = net[p.id];
-              const w = (Math.abs(n) / biggest) * 50;
+              const w = Math.abs(n) / biggest;
               return (
                 <li key={p.id} className="grid grid-cols-[5rem_minmax(0,1fr)_6.5rem] items-center gap-2 text-sm">
                   <span className="flex items-center gap-2 font-semibold text-ink">
                     <Avatar id={p.id} size="sm" />
                     {p.name}
                   </span>
-                  <span className="relative h-2 rounded-full bg-paper-2" aria-hidden>
+                  <span className="relative h-2 overflow-hidden rounded bg-paper-2" aria-hidden>
                     <span className="absolute inset-y-0 left-1/2 w-px bg-line" />
                     <span
-                      className={`absolute inset-y-0 rounded-full transition-[left,width] duration-500 ${n >= 0 ? "bg-ok" : "bg-err"}`}
-                      style={{ left: n >= 0 ? "50%" : `${50 - w}%`, width: `${w}%` }}
+                      className={`absolute inset-y-0 w-1/2 transition-transform duration-300 ${n >= 0 ? "left-1/2 origin-left bg-ok" : "left-0 origin-right bg-err"}`}
+                      style={{ transform: `scaleX(${w})` }}
                     />
                   </span>
                   <span className={`text-right font-mono text-xs font-semibold tabular-nums ${n > 0 ? "text-ok" : n < 0 ? "text-err" : "text-ink-faint"}`}>
@@ -447,15 +453,15 @@ export function TryIt({ startLabel, onStart }: { startLabel: string; onStart: ()
   };
 
   return (
-    <section id="try-it" aria-labelledby={`${base}-title`} className="mx-auto w-full max-w-6xl scroll-mt-6 px-4 pt-16 sm:px-6 sm:pt-24">
-      <h2 id={`${base}-title`} className="title max-w-3xl text-4xl leading-[0.96] text-ink sm:text-6xl">
-        Try it: a weekend in Lisbon.
+    <section id="try-it" aria-labelledby={`${base}-title`} className="mx-auto grid w-full max-w-[96rem] scroll-mt-6 px-4 pt-16 sm:px-6 sm:pt-24 xl:grid-cols-[minmax(0,5fr)_minmax(0,8fr)] xl:grid-rows-[auto_1fr] xl:gap-x-16">
+      <div>
+      <h2 id={`${base}-title`} className="title text-4xl leading-none text-ink sm:text-6xl">
+        Try it on a weekend in Lisbon
       </h2>
       <p className="mt-4 max-w-xl text-base text-ink-soft">Maya, Jonah and Priya are made up. Your votes and costs change their plan, and nothing is saved.</p>
 
-      <div className="mt-8">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-ink">
-          <div role="tablist" aria-label="What to try" className="flex">
+        <div className="mt-8 flex flex-wrap items-center justify-between gap-3 xl:flex-col xl:items-start xl:gap-5">
+          <div role="tablist" aria-label="What to try" className="flex gap-1 rounded-xl bg-paper-2 p-1">
             {TABS.map((t, i) => (
               <button
                 key={t.id}
@@ -469,13 +475,13 @@ export function TryIt({ startLabel, onStart }: { startLabel: string; onStart: ()
                 tabIndex={tab === t.id ? 0 : -1}
                 onClick={() => setTab(t.id)}
                 onKeyDown={(e) => onKey(e, i)}
-                className={`px-4 py-2.5 text-base font-bold transition-colors ${tab === t.id ? "bg-ink text-paper" : "text-ink-soft hover:text-ink"}`}
+                className={`h-10 rounded-lg px-4 text-base font-semibold transition-colors ${tab === t.id ? "bg-ink text-paper" : "text-ink-soft hover:text-ink"}`}
               >
                 {t.label}
               </button>
             ))}
           </div>
-          <div className="mb-2 flex items-center gap-3">
+          <div className="flex items-center gap-3">
             <span className="flex -space-x-1.5" aria-label="The group: you, Maya, Jonah and Priya">
               {PEOPLE.map((p) => (
                 <Avatar key={p.id} id={p.id} size="sm" />
@@ -493,6 +499,8 @@ export function TryIt({ startLabel, onStart }: { startLabel: string; onStart: ()
             </button>
           </div>
         </div>
+      </div>
+      <div className="xl:col-start-2 xl:row-span-2 xl:row-start-1">
         {TABS.map((t) => (
           <div
             key={`${t.id}-${round}`}
@@ -500,7 +508,7 @@ export function TryIt({ startLabel, onStart }: { startLabel: string; onStart: ()
             id={`${base}-panel-${t.id}`}
             aria-labelledby={`${base}-tab-${t.id}`}
             hidden={tab !== t.id}
-            className="pt-7"
+            className="pt-6 xl:pt-0"
           >
             {t.id === "vote" ? <VotePanel onSay={setSaid} /> : <SplitPanel onSay={setSaid} />}
           </div>
@@ -510,7 +518,7 @@ export function TryIt({ startLabel, onStart }: { startLabel: string; onStart: ()
         {said}
       </p>
 
-      <Button type="button" variant="primary" className="mt-8 h-14 px-7 !text-lg font-bold" onClick={onStart}>
+      <Button type="button" variant="primary" className="mt-8 h-14 justify-self-start self-start px-7 !text-lg font-semibold" onClick={onStart}>
         {startLabel}
       </Button>
     </section>

@@ -1,8 +1,10 @@
 import type { GalleryItem, GalleryLength } from "@gadaboo/contracts";
-import type { Metadata } from "next";
 import Link from "next/link";
 import { Photo } from "@/components/photo";
 import { BoardHeader } from "@/components/shell";
+import { publicMetadata } from "@/lib/public/metadata";
+import { POPULAR_PAGE } from "@/lib/public/pages";
+import { PublicFooter } from "@/components/public/footer";
 import { GALLERY_LENGTH_LABEL, copiedTimes, galleryFilter, galleryHref, tripLength } from "@/lib/share-format";
 import { fetchGallery } from "@/lib/share-server";
 
@@ -11,10 +13,7 @@ import { fetchGallery } from "@/lib/share-server";
  * Open to everyone, signed in or not. Filters are plain links, so the page works without JavaScript.
  */
 
-export const metadata: Metadata = {
-  title: "Popular trips",
-  description: "Trips people planned on Gadaboo and shared. Open one and copy it into your own trip.",
-};
+export const metadata = publicMetadata({ ...POPULAR_PAGE, markdown: false });
 
 type Props = { searchParams: Promise<{ country?: string | string[]; length?: string | string[] }> };
 
@@ -29,6 +28,7 @@ function Card({ item }: { item: GalleryItem }) {
         <Photo cover={item.cover} aspect="16/9" alt="" credit={false} sizes="(min-width: 1024px) 360px, (min-width: 640px) 50vw, 100vw" />
         <div className="space-y-1 px-4 py-3">
           <h2 className="truncate font-semibold">{item.title}</h2>
+          {item.byGadaboo ? <p className="text-xs font-medium text-accent-text" data-testid="by-gadaboo">Sample trip by Gadaboo</p> : null}
           <p className="font-mono text-[11px] text-ink-soft">{tripLength({ days: item.days, cityCount: item.cities.length })}</p>
           <p className="truncate text-xs text-ink-soft">{item.cities.join(" → ")}</p>
           {copied ? <p className="text-xs font-medium text-accent">{copied}</p> : null}
@@ -45,7 +45,7 @@ export default async function PopularTripsPage({ searchParams }: Props) {
 
   return (
     <>
-      <BoardHeader title="Popular trips" doc="Popular trips" width="max-w-5xl" meta={<span className="text-amber-soft/80">Shared by the people who planned them. Copy one and make it yours.</span>} />
+      <BoardHeader title="Popular trips" doc="Popular trips" width="max-w-5xl" meta={<span className="text-amber-soft/80">Sample trips by Gadaboo, and trips people shared. Copy one and make it yours.</span>} />
       <main className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:px-6" data-testid="gallery">
         <nav className="space-y-2" aria-label="Filter trips">
           <div className="flex flex-wrap gap-1.5">
@@ -86,6 +86,7 @@ export default async function PopularTripsPage({ searchParams }: Props) {
           </ul>
         )}
       </main>
+      <PublicFooter width="max-w-5xl" />
     </>
   );
 }

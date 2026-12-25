@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { DEFAULT_BUDGET_STYLE, dailyEstimateCad, entryKindLabel, longDate, priceLevel, type BudgetStyle, type EntryKind } from "@gadaboo/rules";
 import { kmBetween } from "../home-airports";
+import { slugify } from "./slug";
 import type { DemoCity, DemoPick } from "../city-demo";
 
 /*
@@ -44,6 +45,8 @@ export interface VisaRule {
   passport: string;
   note: string;
   arrivalForm?: string | null;
+  entriesUntil?: string | null;
+  untilNote?: string | null;
   sourceUrl?: string | null;
   checkedOn?: string | null;
 }
@@ -90,22 +93,6 @@ export interface Place {
   lon: number;
   writtenOn: string;
   picks: SeedPick[];
-}
-
-/** "São Paulo" → "sao-paulo", "Naha (Okinawa)" → "naha-okinawa", "Tromsø" → "tromso". */
-export function slugify(name: string): string {
-  return name
-    .replace(/[øØ]/g, "o")
-    .replace(/[æÆ]/g, "ae")
-    .replace(/[łŁ]/g, "l")
-    .replace(/ß/g, "ss")
-    .replace(/ı/g, "i")
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/['’]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
 }
 
 /** One address per city: its name, with the country added where two cities share it, and the code if that isn't enough. */
@@ -300,7 +287,7 @@ export function entryFacts(iso: string): EntryFacts | null {
   const c = seedCountries().get(iso);
   const v = c?.visaRule;
   if (!c || !v?.sourceUrl || !v.checkedOn || v.passport !== "CA") return null;
-  return { iso, country: c.name, label: entryKindLabel(v.kind), days: v.visaFreeDays ?? null, note: v.note, arrivalForm: v.arrivalForm ?? null, sourceUrl: v.sourceUrl, checkedOn: v.checkedOn };
+  return { iso, country: c.name, label: entryKindLabel(v.kind), days: v.visaFreeDays ?? null, note: [v.note, v.entriesUntil ? `This rule covers entries until ${longDate(v.entriesUntil)}.` : "", v.untilNote ?? ""].filter(Boolean).join(" "), arrivalForm: v.arrivalForm ?? null, sourceUrl: v.sourceUrl, checkedOn: v.checkedOn };
 }
 
 // --- the words shared by the page, its metadata and its Markdown ----------------------------------------------
@@ -322,8 +309,6 @@ export function pickFacts(p: SeedPick): string {
   return [p.dayTrip ? "Day trip" : `About ${durationLabel(p.durationMin)}`, p.bestTime === "any" ? null : `best in the ${p.bestTime === "night" ? "late evening" : p.bestTime}`, PRICE_WORDS[p.priceLevel]].filter(Boolean).join(" · ");
 }
 
-export const checkedOn = (iso: string) => longDate(iso);
-
 // --- the homepage demo --------------------------------------------------------------------------------------
 
 export const demoCities = (): DemoCity[] => allPlaces().map((p) => ({ code: p.code, name: p.name, country: p.countryName, iso: p.countryIso, slug: p.slug, lat: p.lat, lon: p.lon }));
@@ -341,3 +326,41 @@ export const demoPicks = (p: Place): DemoPick[] =>
     lon: x.lon,
     ...(x.dayTrip ? { dayTrip: true } : {}),
   }));
+
+// --- the page as Markdown -----------------------------------------------------------------------------------
+
+export const PICKS_LABEL = "Picked and written by AI for Gadaboo's starter list; check details before you go.";
+export const COST_NOTE = "Canadian dollars per person per day, a stay being one person's share of a room for two. Rough figures from Gadaboo's own model and World Bank price levels, not quotes.";
+
+export const placeCredits = [
+  "Ideas and their descriptions: Gadaboo's starter list (MIT), with map pins checked against [Overture Maps places](https://overturemaps.org/) (CDLA-Permissive-2.0) where the place was found.",
+  "Cities: [GeoNames](https://www.geonames.org/) (CC BY 4.0). Airports: [OurAirports](https://ourairports.com/data/) (public domain). Price levels: [World Bank Open Data](https://data.worldbank.org/) (CC BY 4.0).",
+];
+
+export function placeMarkdown(p: Place): string {
+  const areas = areasOf(p.code);
+  const { rows, assumed } = dayCosts(p);
+  const entry = entryFacts(p.countryIso);
+  const ways = linksTo(p.code);
+  const ports = airportsOf(p.code);
+  return [
+    `# ${p.name}, ${p.countryName}: ideas for a group trip`,
+    placeDescription(p),
+    `*${PICKS_LABEL} Written ${longDate(p.writtenOn)}.*`,
+    ...picksByGroup(p.picks).map((g) => `## ${g.title}\n\n${g.picks.map((x) => `- **${x.title}**: ${x.summary} (${pickFacts(x)})`).join("\n")}`),
+    ...(areas.length ? [`## Where to stay\n\nSuggestions for the group to vote on.\n\n${areas.map((a) => `- **${a.name}**: ${a.vibes.join(", ")}${a.note ? `. ${a.note}` : ""}`).join("\n")}`] : []),
+    `## What a day costs\n\n${COST_NOTE}${assumed ? " This country's price level is a guess." : ""}\n\n| Style | Stay | Food | Activities | Around town | Total |\n|---|---|---|---|---|---|\n${rows.map((r) => `| ${r.label} | $${r.stay} | $${r.food} | $${r.activities} | $${r.local} | $${r.total} |`).join("\n")}`,
+    `## Getting there\n\n${[
+      ...(ports.length ? [`- Airports: ${ports.map((a) => `${a.name} (${a.code})`).join(", ")}`] : ["- No airport of its own in our list: look at the nearest big city."]),
+      ...ways.map((w) => `- [${w.name}](${placePath(w.slug)}): ${(MODE_LABEL[w.mode] ?? w.mode).toLowerCase()}, about ${durationLabel(w.minutes)} (estimate from ${longDate(w.asOf)}, check before booking)`),
+    ].join("\n")}`,
+    ...(entry ? [`## Entry for Canadian passports\n\n${entry.label}. ${entry.note}${entry.arrivalForm ? ` Arrival form: ${entry.arrivalForm}` : ""} [Government of Canada page](${entry.sourceUrl}), checked ${longDate(entry.checkedOn)}. Rules change and differ by passport, so check yours.`] : []),
+    `## Nearby\n\n${nearbyPlaces(p).map((n) => `- [${n.place.name}](${placePath(n.place.slug)}), ${n.km} km in a straight line`).join("\n")}`,
+    `## Sources\n\n${placeCredits.map((c) => `- ${c}`).join("\n")}`,
+  ].join("\n\n");
+}
+
+export const PLACES_TITLE = "Places for a group trip";
+export const placesDescription = () => `Ideas, neighbourhoods and rough daily costs for ${allPlaces().length} cities in ${placesByCountry().length} countries and territories, to start a group trip from.`;
+export const placesMarkdown = () =>
+  [`# ${PLACES_TITLE}`, placesDescription(), `*${PICKS_LABEL}*`, ...placesByCountry().map((c) => `## ${c.name}\n\n${c.places.map((p) => `- [${p.name}](${placePath(p.slug)})`).join("\n")}`)].join("\n\n");

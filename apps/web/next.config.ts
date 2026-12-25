@@ -10,6 +10,10 @@ const config: NextConfig = {
   // The left menu's account button sits in the bottom-left corner. End-to-end runs against the dev server
   // (NEXT_DIST_DIR=.next-e2e) hide it: in the bottom-right corner it covers the chat's Send button.
   devIndicators: process.env.NEXT_DIST_DIR === ".next-e2e" ? false : { position: "bottom-right" },
+  // Every public page has a Markdown copy at its address with .md on the end (app/md).
+  async rewrites() {
+    return [{ source: "/:page*.md", destination: "/md/:page*" }];
+  },
   // Hardening headers on every page. No CSP yet: Clerk, MapLibre's workers and Sentry need a carefully tuned one.
   async headers() {
     return [

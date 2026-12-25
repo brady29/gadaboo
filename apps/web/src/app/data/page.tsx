@@ -9,6 +9,9 @@ import { EnrichmentStats } from "@/components/data-enrichment";
 import { DataStay } from "@/components/data-stay";
 import { BoardHeader, BoardStat } from "@/components/shell";
 import { Panel, Tag } from "@/components/static";
+import { PublicFooter } from "@/components/public/footer";
+import { publicMetadata } from "@/lib/public/metadata";
+import { DATA_PAGE } from "@/lib/public/pages";
 import { fetchPublic } from "@/lib/public-api";
 
 /**
@@ -17,6 +20,7 @@ import { fetchPublic } from "@/lib/public-api";
  * usage panels below stream in as their reads finish. Rendered per request, from reads cached for five minutes.
  */
 export const dynamic = "force-dynamic";
+export const metadata = publicMetadata({ ...DATA_PAGE, markdown: false });
 
 /** A panel's place while its read is on the way. */
 function Pending({ title }: { title: string }) {
@@ -323,6 +327,7 @@ export default async function DataPage() {
           </>
         )}
       </main>
+      <PublicFooter width="max-w-6xl" />
     </>
   );
 }

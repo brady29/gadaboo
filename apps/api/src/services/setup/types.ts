@@ -1,5 +1,5 @@
 import type { PlannerKind, TripSetupAnswers } from "@gadaboo/contracts";
-import type { BudgetStyle, MustDo } from "@gadaboo/rules";
+import type { BudgetStyle, MustDo, TripShape } from "@gadaboo/rules";
 import { z } from "zod/v4";
 
 /** The quiz answers as saved on the trip: the quiz, plus the must-dos from the first step. */
@@ -16,6 +16,8 @@ export interface HomePlace {
 /** Everything a planner knows about the trip before it starts. */
 export interface PlannerInput {
   tripName: string;
+  /** A stay keeps one city, whatever the plan names (fitRoute), so a planner has to choose just the one. */
+  shape: TripShape;
   startDate: string;
   latestReturn: string | null;
   /** Nights between the start and the home-by date; null when there is no home-by date. */

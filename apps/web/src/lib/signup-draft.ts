@@ -1,11 +1,11 @@
 import type { City } from "@gadaboo/contracts";
-import { addDays } from "@gadaboo/rules";
+import { addDays, type TripShape } from "@gadaboo/rules";
 import { storage } from "./api";
 import type { HomePlace } from "./home-airports";
 
 /*
- * What someone told the welcome page on the way to an account: where they are based, where the group wants to go,
- * when, and how many are going. It is kept on this device while they sign up (making an account can leave the page
+ * What someone told the welcome page on the way to an account: where they are based, where the group wants to go (and
+ * whether that is one stop or several), when, and how many are going. It is kept on this device while they sign up (making an account can leave the page
  * and come back), and the new-trip form opens with it filled in. Nothing is sent anywhere until the trip is made.
  */
 
@@ -16,9 +16,14 @@ export interface DraftHome {
   city: City;
 }
 
+/** The kinds of trip the welcome page offers: one stop, or several. */
+export type SignupShape = Exclude<TripShape, "day">;
+
 export interface SignupDraft {
   home: DraftHome | null;
   places: HomePlace[];
+  /** One stop or multi-city, once someone has said; null leaves it to the places picked (draftShape). */
+  shape: SignupShape | null;
   /** ISO dates, or "" when not answered. */
   startDate: string;
   latestReturn: string;
@@ -28,7 +33,7 @@ export interface SignupDraft {
   savedAt: number;
 }
 
-export const EMPTY_DRAFT: SignupDraft = { home: null, places: [], startDate: "", latestReturn: "", travellers: null, savedAt: 0 };
+export const EMPTY_DRAFT: SignupDraft = { home: null, places: [], shape: null, startDate: "", latestReturn: "", travellers: null, savedAt: 0 };
 
 // Storage keys keep the app's first name on purpose (see the rename notes): the data on people's devices stays put.
 const KEY = "trippr.signup-draft";
@@ -67,9 +72,14 @@ export function parseDraft(raw: string | null, now = Date.now()): SignupDraft | 
   const startDate = typeof v.startDate === "string" && ISO_DATE.test(v.startDate) ? v.startDate : "";
   const latestReturn = typeof v.latestReturn === "string" && ISO_DATE.test(v.latestReturn) ? v.latestReturn : "";
   const travellers = typeof v.travellers === "number" && Number.isInteger(v.travellers) && v.travellers >= 1 && v.travellers <= MAX_TRAVELLERS ? v.travellers : null;
-  const draft: SignupDraft = { home, places: Array.isArray(v.places) ? v.places.filter(isPlace).slice(0, MAX_PLACES) : [], startDate, latestReturn, travellers, savedAt };
+  const shape = v.shape === "stay" || v.shape === "tour" ? v.shape : null;
+  const places = Array.isArray(v.places) ? v.places.filter(isPlace).slice(0, shape === "stay" ? 1 : MAX_PLACES) : [];
+  const draft: SignupDraft = { home, places, shape, startDate, latestReturn, travellers, savedAt };
   return hasAnswers(draft) ? draft : null;
 }
+
+/** One stop or multi-city: what they said, else one stop for a single city and multi-city for anything more. */
+export const draftShape = (d: Pick<SignupDraft, "places" | "shape">): SignupShape => d.shape ?? (d.places.length === 1 && d.places[0]!.kind === "city" ? "stay" : "tour");
 
 export const loadDraft = (): SignupDraft | null => parseDraft(storage.get(KEY));
 

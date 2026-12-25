@@ -9,10 +9,13 @@ type Repos = Pick<Repositories, "routes" | "trips" | "votes">;
 
 /**
  * The day draft on a stored route: reads the group's votes, asks the rules for days, and writes them. Who voted what
- * stays in here; what comes out has counts, reasons and the names of members with nothing in the plan yet.
+ * stays in here; what comes out has counts, reasons and how many members have nothing in the plan yet.
  */
 export function createDayDrafts(repos: Repos) {
-  const toIdea = (i: DraftIdeaRow, plan: ActivityRef | undefined): DraftIdea => {
+  const toIdea = (i: DraftIdeaRow, plan: ActivityRef | undefined, days: number): DraftIdea => {
+    // What a person chose, whatever an earlier draft made of it. A day the stop no longer has is no day.
+    const own = plan?.own ?? plan;
+    const day = own?.day != null && own.day <= days ? own.day : null;
     const yes = i.votes.filter((v) => v.value > 0);
     return {
       id: i.id,
@@ -32,7 +35,7 @@ export function createDayDrafts(repos: Repos) {
       vetoed: i.votes.some((v) => v.value < 0 && v.strong),
       fans: yes.map((v) => v.userId),
       mustFans: yes.filter((v) => v.strong).map((v) => v.userId),
-      plan: plan ? { day: plan.day ?? null, startTime: plan.startTime ?? null, durationMin: plan.durationMin ?? null, drafted: plan.drafted ?? null } : null,
+      plan: plan ? { day, startTime: own?.startTime ?? null, durationMin: own?.durationMin ?? null, drafted: plan.drafted === "added" ? "added" : null } : null,
     };
   };
 
@@ -58,7 +61,7 @@ export function createDayDrafts(repos: Repos) {
         arriveMode: s.arriveMode,
         legsIn: s.legs,
         legsOut: view.stops[n + 1]?.legs ?? view.homeLegs,
-        ideas: (byCity.get(s.city.code) ?? []).map((i) => toIdea(i, planned.get(i.id))),
+        ideas: (byCity.get(s.city.code) ?? []).map((i) => toIdea(i, planned.get(i.id), Math.max(1, s.nights))),
       };
     });
     return { view, stops };
@@ -75,7 +78,7 @@ export function createDayDrafts(repos: Repos) {
     }
   }
 
-  async function preview(routeId: string, options: DraftOptions = {}): Promise<{ draft: DayDraftView; view: RouteView } | null> {
+  async function preview(routeId: string, options: DraftOptions = {}, userId: string | null = null): Promise<{ draft: DayDraftView; view: RouteView } | null> {
     const found = await read(routeId);
     if (!found) return null;
     const { view, stops } = found;
@@ -92,7 +95,7 @@ export function createDayDrafts(repos: Repos) {
         pace,
         stops: days,
         elsewhere: elsewhere.map((i) => ({ activityId: i.id, title: i.title, ups: i.ups, cityName: i.cityName, reason: "no_stop", message: `The route doesn't stop in ${i.cityName}.` })),
-        unlucky: members.filter((m) => stuck.has(m.id)).map((m) => ({ id: m.id, name: m.name })),
+        unlucky: { you: userId != null && stuck.has(userId), others: members.filter((m) => stuck.has(m.id) && m.id !== userId).length },
         drafted: view.stops.some((s) => s.planned.some((p) => p.drafted)),
       },
     };
@@ -102,14 +105,15 @@ export function createDayDrafts(repos: Repos) {
     preview,
 
     /** Writes the draft if the route is still at `version`; otherwise the usual version conflict. */
-    async apply(routeId: string, version: number, options: DraftOptions = {}): Promise<DayDraftView | null> {
-      const found = await preview(routeId, options);
+    async apply(routeId: string, version: number, options: DraftOptions = {}, userId: string | null = null): Promise<DayDraftView | null> {
+      const found = await preview(routeId, options, userId);
       if (!found) return null;
       const { draft, view } = found;
       if (draft.version !== version) throw versionConflict(draft.version);
+      const was = new Map(view.stops.flatMap((s) => s.planned.map((p) => [`${s.id} ${p.id}`, { drafted: p.drafted ?? null, day: p.day ?? null, startTime: p.startTime ?? null }] as const)));
       const items = draft.stops.flatMap((s) =>
         s.days.flatMap((d) =>
-          d.items.flatMap((i) => (i.mark ? [{ stopId: s.stopId, activityId: i.activityId, day: d.stopDay, startTime: i.startTime, durationMin: i.durationMin, mark: i.mark }] : [])),
+          d.items.flatMap((i) => (i.mark ? [{ stopId: s.stopId, activityId: i.activityId, day: d.stopDay, startTime: i.startTime, durationMin: i.durationMin, mark: i.mark, was: was.get(`${s.stopId} ${i.activityId}`) ?? null }] : [])),
         ),
       );
       const kept = new Set(items.map((i) => `${i.stopId} ${i.activityId}`));
@@ -125,13 +129,14 @@ export function createDayDrafts(repos: Repos) {
       if (!found) return null;
       const out: RainSwapView[] = [];
       for (const [n, stop] of found.stops.entries()) {
-        const planned = stop.ideas.filter((i) => i.plan);
+        const now = new Map(found.view.stops[n]!.planned.map((p) => [p.id, p]));
+        const planned = stop.ideas.flatMap((i) => (now.has(i.id) ? [{ ...i, day: now.get(i.id)!.day ?? null, startTime: now.get(i.id)!.startTime ?? null }] : []));
         const others = stop.ideas.filter((i) => !i.plan);
         const offered = new Set<string>();
-        for (const day of new Set(planned.flatMap((i) => (i.plan!.day ? [i.plan!.day] : [])))) {
+        for (const day of new Set(planned.flatMap((i) => (i.day ? [i.day] : [])))) {
           if (day > Math.max(1, stop.nights)) continue;
           const date = addDays(found.view.stops[n]!.arrive, day - 1);
-          const items = planned.filter((i) => i.plan!.day === day).map((i) => ({ ...i, startTime: i.plan!.startTime }));
+          const items = planned.filter((i) => i.day === day);
           // A different place for each day, so a wet week isn't the same museum every time.
           const swap = rainSwap({ date, sun: sunTimes(stop.lat, stop.lon, date, stop.tz), items }, others.filter((i) => !offered.has(i.id)));
           if (!swap) continue;

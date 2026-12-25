@@ -25,8 +25,9 @@ export function createVoteRounds({ repos, drafts, notices, notify, log }: VoteRo
     if (!round?.endsAt) return false;
     const progress = await repos.votes.progress(tripId);
     const everyone = progress.length > 0 && progress.every((m) => m.done);
-    if (!everyone && round.endsAt > now.toISOString()) return false;
-    if (!(await repos.votes.claimRound(tripId, round.endsAt))) return false;
+    const early = round.endsAt > now.toISOString();
+    if (early && !everyone) return false;
+    if (!(await repos.votes.claimRound(tripId, round.endsAt, early))) return false;
 
     const routeId = await repos.trips.currentRouteId(tripId);
     let drafted = false;
@@ -40,6 +41,8 @@ export function createVoteRounds({ repos, drafts, notices, notify, log }: VoteRo
           drafted = true;
         } catch (err) {
           if (i === APPLY_TRIES - 1) log.warn({ err, tripId }, "vote round: couldn't draft the days");
+          // Someone else may be writing a draft: give them a moment.
+          else await new Promise((done) => setTimeout(done, 400));
         }
       }
     }

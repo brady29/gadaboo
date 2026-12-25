@@ -25,6 +25,8 @@ export function guestsRepository(db: GraphClient) {
       return rows.map((r) => ({ id: String(r.id), role: r.role, others: num(r.others) }));
     },
     moveVotes: (guestId: string, userId: string) => count("guests/move-votes", { guestId, userId }),
+    moveAnswers: (guestId: string, userId: string) => count("guests/move-answers", { guestId, userId }),
+    moveVoting: (guestId: string, userId: string) => count("guests/move-voting", { guestId, userId }),
     moveWrites: (guestId: string, userId: string) => count("guests/move-writes", { guestId, userId }),
     moveMade: (guestId: string, userId: string) => count("guests/move-made", { guestId, userId }),
     movePush: (guestId: string, userId: string) => count("guests/move-push", { guestId, userId }),

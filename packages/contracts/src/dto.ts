@@ -203,6 +203,8 @@ export interface ActivityRef {
   indoor?: boolean | null;
   /** The day draft put it here (or gave it its day or time) and nobody has changed it since. */
   drafted?: DraftMark | null;
+  /** With drafted "scheduled" or "timed": what the person had set, which comes back when the draft is taken off. */
+  own?: { day: number | null; startTime: string | null; durationMin: number | null };
 }
 
 export interface Activity extends ActivityRef {

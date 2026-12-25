@@ -6,11 +6,14 @@
 MATCH (a:Activity)-[:FOR]->(t:Trip {id: $tripId}), (a)-[:IN]->(c:City)-[:IN]->(k:Country)
 WHERE ($cityCode IS NULL OR c.code = $cityCode) AND ($activityId IS NULL OR a.id = $activityId)
   AND ($ids IS NULL OR a.id IN $ids) AND coalesce(a.hidden, false) = false
-OPTIONAL MATCH (:User)-[v:VOTED]->(a)
+OPTIONAL MATCH (vu:User)-[v:VOTED]->(a)
+// Must dos and vetoes are this trip's Members' alone: a place can be on several trips, and people leave.
+WITH t, a, c, k, vu, v
+OPTIONAL MATCH (vu)-[vm:MEMBER_OF]->(t)
 WITH t, a, c, k, sum(coalesce(v.value, 0)) AS votes, count(v) AS voters,
      sum(CASE WHEN v.value > 0 THEN 1 ELSE 0 END) AS ups, sum(CASE WHEN v.value < 0 THEN 1 ELSE 0 END) AS downs,
-     sum(CASE WHEN v.strong = true AND v.value > 0 THEN 1 ELSE 0 END) AS musts,
-     sum(CASE WHEN v.strong = true AND v.value < 0 THEN 1 ELSE 0 END) AS vetoes
+     sum(CASE WHEN vm IS NOT NULL AND v.strong = true AND v.value > 0 THEN 1 ELSE 0 END) AS musts,
+     sum(CASE WHEN vm IS NOT NULL AND v.strong = true AND v.value < 0 THEN 1 ELSE 0 END) AS vetoes
 OPTIONAL MATCH (:User {id: $userId})-[mv:VOTED]->(a)
 WITH t, a, c, k, votes, voters, ups, downs, musts, vetoes, coalesce(mv.value, 0) AS myVote, coalesce(mv.strong, false) AS myStrong
 OPTIONAL MATCH (a)-[:TAGGED]->(tg:Tag)

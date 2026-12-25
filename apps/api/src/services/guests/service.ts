@@ -8,7 +8,7 @@ type Log = { info(obj: unknown, msg?: string): void; warn(obj: unknown, msg?: st
 /**
  * Moves a guest's trips and everything they did to a real account (POST /auth/claim), then deletes the guest. It
  * follows the ledger merge (routes/expenses.ts): memberships (the higher role wins when both are on a trip), votes (the
- * account's own vote wins), comments, agent threads, change sets, who made what, to-dos, expenses and the taste quiz.
+ * account's own vote wins), poll answers, budget limits, comments, agent threads, change sets, who made what, to-dos, expenses and the taste quiz.
  * Each step is idempotent, so a claim cut short can simply be sent again.
  */
 export async function claimGuest(repos: Repositories, guestId: string, userId: string, log?: Log): Promise<ClaimResult> {
@@ -20,6 +20,8 @@ export async function claimGuest(repos: Repositories, guestId: string, userId: s
   let expenses = 0;
   for (const trip of trips) expenses += await movePersonInLedger(repos, trip.id, guestId, userId);
   const votes = await repos.guests.moveVotes(guestId, userId);
+  await repos.guests.moveAnswers(guestId, userId);
+  await repos.guests.moveVoting(guestId, userId);
   const comments = await repos.guests.moveWrites(guestId, userId);
   let threads = 0;
   for (const t of await repos.guests.threads(guestId)) {

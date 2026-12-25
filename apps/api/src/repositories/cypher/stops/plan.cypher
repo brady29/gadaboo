@@ -6,5 +6,5 @@ MERGE (s)-[p:PLANS]->(a)
 SET p.day = CASE WHEN $setDay THEN $day ELSE p.day END,
     p.startTime = CASE WHEN $setTime THEN $startTime ELSE p.startTime END,
     p.durationMin = CASE WHEN $setDuration THEN $durationMin ELSE p.durationMin END
-REMOVE p.drafted
+REMOVE p.drafted, p.ownDay, p.ownTime, p.ownMinutes
 RETURN a.id AS activityId

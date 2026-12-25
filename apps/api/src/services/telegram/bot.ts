@@ -131,7 +131,7 @@ export function createTelegramBot(ctx: Pick<AppContext, "repos" | "config" | "in
       return void (await answer("I don't know which trip member you are. In Gadaboo, open the trip's Inbox, then Telegram, and choose Message the bot. Then press again.", true));
     }
     const value = m[1] === "+" ? 1 : -1;
-    await repos.activities.vote(voter, activityId, value);
+    await repos.activities.vote(link.tripId, voter, activityId, value);
     ctx.notify(link.tripId, { kind: "activities" }, voter);
     const tally = await repos.votes.tally(link.tripId, activityId);
     await answer(value > 0 ? "Counted your yes." : "Counted your no.");

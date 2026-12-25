@@ -21,12 +21,12 @@ export const voteRemindBody = z.object({ memberId: z.string().min(1).max(100).nu
 
 export interface VotesView {
   tripId: string;
-  /** votes: how many ideas they have voted on, never which way. */
-  members: { id: string; name: string; votes: number; done: boolean }[];
+  /** started: they have voted on something. Not how much: a count that moves with an idea's would say who voted what. */
+  members: { id: string; name: string; started: boolean; done: boolean }[];
   round: { endsAt: string; startedBy: string | null } | null;
   /** When a deadline last turned the votes into days. */
   plannedAt: string | null;
-  mine: { done: boolean; veto: { activityId: string; title: string } | null };
+  mine: { votes: number; done: boolean; veto: { activityId: string; title: string } | null };
   canEdit: boolean;
 }
 
@@ -50,8 +50,8 @@ export interface DayDraftView {
   stops: StopDraft[];
   /** Liked ideas in cities this route doesn't stop in. */
   elsewhere: (LeftOut & { cityName: string })[];
-  /** Members none of whose favourites are in it. */
-  unlucky: { id: string; name: string }[];
+  /** Members none of whose favourites are in it: whether you are one, and how many others (names would give votes away). */
+  unlucky: { you: boolean; others: number };
   /** Whether the route already holds drafted plans that can be cleared. */
   drafted: boolean;
 }

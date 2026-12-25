@@ -25,6 +25,7 @@ const vote = (request: APIRequestContext, who: string, id: string, data: object)
 test.beforeAll(async ({ request }) => {
   await signIn(request, "Group Owner");
   await signIn(request, "Group Friend");
+  await signIn(request, "Group Cousin");
   const trip = await (await request.post(`${E2E_API_URL}/trips`, { headers: as("Group Owner"), data: { name: "Group test", startDate: "2027-05-10", latestReturn: "2027-05-14", travellers: 3 } })).json();
   tripId = trip.id;
   const detail = await (await request.get(`${E2E_API_URL}/trips/${tripId}`, { headers: as("Group Owner") })).json();
@@ -32,6 +33,7 @@ test.beforeAll(async ({ request }) => {
   const view = (await (await request.post(`${E2E_API_URL}/routes/${routeId}/stops`, { headers: as("Group Owner"), data: { cityCode: "TYO", nights: 4, version: 0 } })).json()) as RouteView;
   stopId = view.stops[0]!.id;
   await request.post(`${E2E_API_URL}/invites/${await invite(request, "viewer")}/accept`, { headers: as("Group Friend") });
+  await request.post(`${E2E_API_URL}/invites/${await invite(request, "viewer")}/accept`, { headers: as("Group Cousin") });
   // Ideas the group added, with pins, around the middle of Tokyo.
   const places: [string, string[], number, number][] = [
     ["Senso-ji", ["temples"], 35.7148, 139.7967],
@@ -56,13 +58,13 @@ test("Trip home shows who has voted, and a poll finds dates @phone", async ({ pa
   await vote(request, "Group Friend", ideas[0]!.id, { value: 1, strong: true });
   await open(page, "Group Owner", `/trips/${tripId}`);
   const group = page.getByTestId("decide-together");
-  await expect(group.getByTestId("voter").filter({ hasText: "Group Friend" })).toContainText("1 vote");
+  await expect(group.getByTestId("voter").filter({ hasText: "Group Friend" })).toContainText("Voting");
   await expect(group.getByRole("button", { name: "Remind Group Friend to vote" })).toBeVisible();
   const finish = group.getByRole("button", { name: "I've finished voting" });
   await finish.click();
-  await expect(group.getByTestId("votes-done")).toHaveText("1 of 2 finished");
+  await expect(group.getByTestId("votes-done")).toHaveText("1 of 3 finished");
   await group.getByRole("button", { name: "I want to vote more" }).click();
-  await expect(group.getByTestId("votes-done")).toHaveText("0 of 2 finished");
+  await expect(group.getByTestId("votes-done")).toHaveText("0 of 3 finished");
 
   await group.getByText("When is everyone free?").click();
   const dates = page.getByTestId("poll-dates");
@@ -70,7 +72,7 @@ test("Trip home shows who has voted, and a poll finds dates @phone", async ({ pa
   await dates.getByLabel("Home by").fill("2027-05-24");
   await dates.getByRole("button", { name: "Add these dates" }).click();
   const option = dates.getByTestId("poll-option");
-  await expect(option).toContainText("Waiting for Group Friend");
+  await expect(option).toContainText(/Waiting for .*Group Friend/);
   await expect(option.getByTestId("poll-counts")).toContainText("1 yes");
   if (process.env.SHOTS) await group.screenshot({ path: `${process.env.SHOTS}/decide.png` });
   await option.getByRole("button", { name: /^Remove/ }).click();
@@ -83,7 +85,7 @@ test("a private limit stays private until enough have answered", async ({ page }
   const box = page.getByTestId("budget-limit");
   await box.getByLabel("My limit (CAD)").fill("2600");
   await box.getByRole("button", { name: "Save" }).click();
-  await expect(box.getByTestId("group-limit")).toContainText("1 of 2 have answered");
+  await expect(box.getByTestId("group-limit")).toContainText("1 of 3 have answered");
 });
 
 test("a must do and the one veto are used from the feed", async ({ page, request }) => {
@@ -156,5 +158,5 @@ test("someone with the invite votes first and joins after @phone", async ({ page
   await page.getByRole("button", { name: "Join as viewer" }).click();
   await expect(page.getByTestId("welcome-card")).toBeVisible();
   const votes = await (await request.get(`${E2E_API_URL}/trips/${tripId}/votes`, { headers: as(name) })).json();
-  expect(votes.members.find((m: { name: string }) => m.name === name).votes).toBe(2);
+  expect(votes.mine.votes).toBe(2);
 });

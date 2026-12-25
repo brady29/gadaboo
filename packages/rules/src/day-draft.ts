@@ -451,7 +451,10 @@ export function draftStop(stop: DayDraftStop, options: DraftOptions = {}, served
     for (const d of days) {
       if (d.frame.kind === "away" || d.dayTrip) continue;
       if (late ? d.slots.some((s) => LATE.has(s.idea.category ?? "")) : !room(d, i, extra)) continue;
-      const fit = bestOf(d.slots, { idea: i, pinned: null }, d.frame, d.lunch, d.dinner);
+      // A time a person gave it without a day holds on whichever day it gets.
+      const pinned = timeByHand(i);
+      if (pinned != null && (pinned < d.frame.start || pinned + minutesFor(i) > d.frame.end)) continue;
+      const fit = bestOf(d.slots, { idea: i, pinned }, d.frame, d.lunch, d.dinner);
       if (!fit) continue;
       // Spread the trip out: a busier day has to save real travel to win.
       const score = fit.timeline.cost - d.timeline.cost + sightsOn(d) * 12;
@@ -479,7 +482,7 @@ export function draftStop(stop: DayDraftStop, options: DraftOptions = {}, served
   }
 
   // 4. The votes, best first, counting again after each: whoever has nothing in yet moves up.
-  const queue = new Set(wanted.filter((i) => !placed.has(i.id) && !isFood(i) && !isDayTrip(i)));
+  const queue = new Set(wanted.filter((i) => !placed.has(i.id) && (!isFood(i) || timeByHand(i) != null) && !isDayTrip(i)));
   while (queue.size) {
     let next: DraftIdea | null = null;
     for (const i of queue) if (!next || worth(i) > worth(next) || (worth(i) === worth(next) && i.id < next.id)) next = i;
@@ -524,7 +527,7 @@ export function draftStop(stop: DayDraftStop, options: DraftOptions = {}, served
       d.timeline = best.t;
     }
   }
-  const tables = new Set(wanted.filter((i) => !placed.has(i.id) && isFood(i)));
+  const tables = new Set(wanted.filter((i) => !placed.has(i.id) && isFood(i) && timeByHand(i) == null));
   while (tables.size) {
     let next: DraftIdea | null = null;
     for (const i of tables) if (!next || worth(i) > worth(next) || (worth(i) === worth(next) && i.id < next.id)) next = i;

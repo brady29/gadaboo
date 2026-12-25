@@ -139,7 +139,7 @@ export function activityRoutes(app: FastifyInstance, ctx: AppContext) {
     const { id } = ctx.parse(idParams, req.params);
     const { tripId } = await guards.activity(user, id, "viewer");
     const { value, strong } = ctx.parse(voteBody, req.body);
-    if (!(await repos.activities.vote(user.id, id, value, strong ?? null))) {
+    if (!(await repos.activities.vote(tripId, user.id, id, value, strong ?? null))) {
       throw badRequest(value > 0 ? `You have used your ${MUST_DOS_PER_CITY} must dos in this city. Take one back first.` : "You have used your one veto on this trip. Take it back first.");
     }
     ctx.notify(tripId, { kind: "activities" }, user.id);

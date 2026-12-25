@@ -298,7 +298,7 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
     // Votes made on the invite page before signing up. Only for ideas on this trip.
     if (votes.length) {
       const onTrip = await repos.votes.ideasOnTrip(invite.trip.id, votes.map((v) => v.activityId));
-      for (const v of votes) if (onTrip.has(v.activityId)) await repos.activities.vote(user.id, v.activityId, v.value);
+      for (const v of votes) if (onTrip.has(v.activityId)) await repos.activities.vote(invite.trip.id, user.id, v.activityId, v.value);
       ctx.notify(invite.trip.id, { kind: "activities" }, user.id);
     }
     return { tripId: invite.trip.id, role };

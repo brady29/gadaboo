@@ -1,7 +1,7 @@
 // A vote. $strong true makes it a must do ($value 1) or a veto ($value -1), false a plain vote, and null leaves it as it
 // was when the vote stays the same way. Of the strong ones each member has only $limit: must dos
 // count per city, the veto for the whole trip. No row back means they have used them all, and nothing is written.
-MATCH (u:User {id: $userId}), (a:Activity {id: $activityId})-[:FOR]->(t:Trip), (a)-[:IN]->(c:City)
+MATCH (u:User {id: $userId}), (a:Activity {id: $activityId})-[:FOR]->(t:Trip {id: $tripId}), (a)-[:IN]->(c:City)
 // Neo4j reads without locks: writing first locks u, so two votes of theirs at once see each other in the count below.
 SET u._lock = true
 REMOVE u._lock

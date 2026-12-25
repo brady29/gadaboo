@@ -63,7 +63,7 @@ function Votes({ tripId, view, meId, readOnly }: { tripId: string; view: VotesVi
               {m.name}
               {m.id === meId ? <span className="text-ink-faint"> (you)</span> : null}
             </span>
-            <span className="shrink-0 text-xs text-ink-soft">{m.votes === 0 ? "No votes yet" : `${m.votes} vote${m.votes === 1 ? "" : "s"}`}</span>
+            <span className="shrink-0 text-xs text-ink-soft">{m.id === meId && view.mine.votes ? `${view.mine.votes} vote${view.mine.votes === 1 ? "" : "s"}` : m.done ? "" : m.started ? "Voting" : "No votes yet"}</span>
             {m.done ? (
               <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-ok">
                 <CheckIcon className="h-3.5 w-3.5" /> Finished
@@ -282,8 +282,7 @@ function Limit({ tripId, trip, view, isOwner, readOnly }: { tripId: string; trip
   return (
     <div data-testid="budget-limit">
       <p className="text-sm text-ink-soft">
-        Say the most you can spend on the whole trip. Nobody else sees your number, not even the trip&apos;s owner.
-        {view.people === 2 ? " With two of you, the other person could work it out from the total." : ""}
+        Say the most you can spend on the whole trip. Nobody else sees your number, not even the trip&apos;s owner. The group's number shows once three people have answered.
       </p>
       {readOnly ? null : (
         <form
@@ -365,9 +364,9 @@ export function DecideTogether({ trip, hasStops }: { trip: TripDetail; hasStops:
       <Fold title="Where to go" note={note("place")} open={!hasStops || unanswered("place") > 0} testId="fold-place">
         <Poll tripId={tripId} trip={trip.trip} view={polls.data} poll="place" readOnly={readOnly} />
       </Fold>
-      <Fold title="What can each person spend?" note={limit.data.mine == null ? `${limit.data.answered} of ${limit.data.people} answered` : "You've answered"} open={false} testId="fold-budget">
+      {limit.data.people >= limit.data.needed ? <Fold title="What can each person spend?" note={limit.data.mine == null ? `${limit.data.answered} of ${limit.data.people} answered` : "You've answered"} open={false} testId="fold-budget">
         <Limit key={limit.data.mine ?? "none"} tripId={tripId} trip={trip.trip} view={limit.data} isOwner={trip.role === "owner"} readOnly={readOnly} />
-      </Fold>
+      </Fold> : null}
     </section>
   );
 }

@@ -21,6 +21,7 @@ const CAN: Record<Role, string> = {
 };
 const a = (role: Role) => (role === "viewer" ? "a" : "an");
 
+const FIRST_IDEAS = 3;
 type InviteVotes = Record<string, 1 | -1>;
 const votesKey = (token: string) => `gadaboo.invite-votes.${token}`;
 /** Votes made before joining, kept in this browser only: signing in leaves the page and comes back. */
@@ -44,6 +45,8 @@ function forgetVotes(token: string) {
 function TryVoting({ token }: { token: string }) {
   const ideas = useQuery({ queryKey: keys.inviteIdeas(token), queryFn: () => api<InviteIdea[]>(`/invites/${token}/ideas`), retry: false });
   const [votes, setVotes] = useState<InviteVotes>({});
+  // A few at first, so joining is still in reach below them on a phone.
+  const [all, setAll] = useState(false);
   useEffect(() => setVotes(readVotes(token)), [token]);
   const vote = (id: string, value: 1 | -1) => {
     const next = { ...votes };
@@ -69,7 +72,7 @@ function TryVoting({ token }: { token: string }) {
         </p>
       </div>
       <ul className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
-        {ideas.data.map((i) => (
+        {(all ? ideas.data : ideas.data.slice(0, FIRST_IDEAS)).map((i) => (
           <li key={i.id} className="overflow-hidden rounded-xl border border-line bg-card" data-testid="invite-idea">
             {i.cover ? <Photo cover={i.cover} aspect="16/9" alt="" sizes="(min-width: 420px) 280px, 100vw" /> : null}
             <div className="p-3">
@@ -88,6 +91,11 @@ function TryVoting({ token }: { token: string }) {
           </li>
         ))}
       </ul>
+      {!all && ideas.data.length > FIRST_IDEAS ? (
+        <Button size="sm" onClick={() => setAll(true)}>
+          {ideas.data.length - FIRST_IDEAS} more idea{ideas.data.length === FIRST_IDEAS + 1 ? "" : "s"}
+        </Button>
+      ) : null}
     </section>
   );
 }

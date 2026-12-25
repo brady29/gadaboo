@@ -13,4 +13,5 @@ WITH s, st
 UNWIND st.plans AS plan
 MATCH (a:Activity {id: plan.activityId})
 CREATE (s)-[pl:PLANS]->(a)
-SET pl.day = plan.day, pl.startTime = plan.startTime, pl.durationMin = plan.durationMin, pl.drafted = plan.drafted
+SET pl.day = plan.day, pl.startTime = plan.startTime, pl.durationMin = plan.durationMin, pl.drafted = plan.drafted,
+    pl.ownDay = plan.ownDay, pl.ownTime = plan.ownTime, pl.ownMinutes = plan.ownMinutes

@@ -1,6 +1,8 @@
 import type { ActivityPage, BudgetLimitView, DayDraftResult, DayDraftView, InviteIdea, LibraryActivity, PollsView, RainSwapView, RouteView, TripDetail, VotesView } from "@gadaboo/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { LiveHub } from "../src/live";
 import { createRepositories } from "../src/repositories";
+import { createDayDrafts } from "../src/services/day-draft";
 import { createFlightPrices } from "../src/services/flights/service";
 import { runReminders } from "../src/services/reminders/service";
 import { client, signIn, startHarness, type Harness } from "./harness";
@@ -149,6 +151,55 @@ describe("the day draft", () => {
     await editor.api.put(`/stops/${moved.stop}/plans/${encodeURIComponent(moved.p.id)}`, { planned: false });
   });
 
+  it("gives back the time and length a person had set, and leaves alone what they changed meanwhile", async () => {
+    const start = await route();
+    const spare = (await draft()).stops.flatMap((s) => s.days.flatMap((d) => d.items.filter((i) => i.mark === "added" && i.role === "sight").map((i) => ({ stop: s.stopId, id: i.activityId }))));
+    const [timed, gone] = spare as [{ stop: string; id: string }, { stop: string; id: string }];
+    const path = (x: { stop: string; id: string }) => `/stops/${x.stop}/plans/${encodeURIComponent(x.id)}`;
+    await editor.api.put(path(timed), { startTime: "15:00", durationMin: 50 });
+    await editor.api.put(path(gone), {});
+    const repos = createRepositories(h.db);
+    const drafts = createDayDrafts(repos);
+
+    // Someone takes an idea off between the draft being worked out and written: it stays off.
+    const load = repos.routes.writeDraft;
+    const racing = createDayDrafts({
+      ...repos,
+      routes: {
+        ...repos.routes,
+        writeDraft: async (...args: Parameters<typeof load>) => {
+          await repos.routes.unplan(gone.stop, gone.id);
+          return load(...args);
+        },
+      },
+    });
+    await racing.apply(MAIN, (await route()).route.version);
+    const planned = async () => (await route()).stops.flatMap((s) => s.planned.map((p) => ({ stop: s.id, ...p })));
+    expect((await planned()).some((p) => p.id === gone.id)).toBe(false);
+    expect((await planned()).find((p) => p.id === timed.id)).toMatchObject({ startTime: "15:00", drafted: "scheduled" });
+    // Again, now from the drafted state, then off.
+    await drafts.apply(MAIN, (await route()).route.version);
+    await owner.api.del(`/routes/${MAIN}/day-draft`);
+    const back = (await planned()).find((p) => p.id === timed.id)!;
+    expect([back.day ?? null, back.startTime, back.durationMin, back.drafted]).toEqual([null, "15:00", 50, undefined]);
+    await editor.api.del(path(timed));
+    expect((await route()).stops.map((s) => s.planned.map((p) => p.id).sort())).toEqual(start.stops.map((s) => s.planned.map((p) => p.id).sort()));
+  });
+
+  it("lets one draft at a time in", async () => {
+    const version = (await route()).route.version;
+    const tries = await Promise.all([1, 2, 3].map(() => owner.api.put<DayDraftResult>(`/routes/${MAIN}/day-draft`, { version })));
+    expect(tries.map((t) => t.status).sort()).toEqual([200, 409, 409]);
+    // Held by a writer: nobody else reads half of it and writes on top, or clears it.
+    await h.db.query("MATCH (r:Route {id: $id}) SET r.draftUntil = $until, r.draftBy = 'someone'", { id: MAIN, until: new Date(Date.now() + 60_000).toISOString() });
+    const now = (await route()).route.version;
+    expect((await owner.api.put(`/routes/${MAIN}/day-draft`, { version: now })).status).toBe(409);
+    expect((await owner.api.del(`/routes/${MAIN}/day-draft`)).status).toBe(409);
+    // One that never finished lets go in the end.
+    await h.db.query("MATCH (r:Route {id: $id}) SET r.draftUntil = '2020-01-01T00:00:00.000Z'", { id: MAIN });
+    expect((await owner.api.del(`/routes/${MAIN}/day-draft`)).status).toBe(200);
+  });
+
   it("lets viewers look but not write, and nobody else in", async () => {
     const version = (await route()).route.version;
     expect((await viewer.api.get(`/routes/${MAIN}/day-draft`)).status).toBe(200);
@@ -174,8 +225,8 @@ describe("the day draft", () => {
 describe("voting deadlines", () => {
   it("shows who has voted and nudges the rest once a day", async () => {
     const view = (await owner.api.get<VotesView>(`/trips/${TRIP}/votes`)).body;
-    expect(view.members.find((m) => m.name === "Vote Viewer")!.votes).toBeGreaterThan(2);
-    expect(view.members.find((m) => m.name === "Vote Owner")!.votes).toBe(0);
+    expect(view.members.find((m) => m.name === "Vote Viewer")!.started).toBe(true);
+    expect(view.members.find((m) => m.name === "Vote Owner")).toEqual({ id: owner.id, name: "Vote Owner", started: false, done: false });
     expect((await viewer.api.post(`/trips/${TRIP}/votes/remind`, {})).status).toBe(403);
     await editor.api.put(`/trips/${TRIP}/votes/done`, { done: true });
     const first = (await owner.api.post(`/trips/${TRIP}/votes/remind`, {})).body;
@@ -254,8 +305,36 @@ describe("group polls", () => {
     const option = (await editor.api.post<PollsView>(`/trips/${TRIP}/polls`, { poll: "place", cityCode: code })).body.options[0]!;
     const view = (await viewer.api.put<PollsView>(`/poll-options/${option.id}/answer`, { answer: "no" })).body.options[0]!;
     expect(view).toMatchObject({ no: 1, cant: [], waiting: [] });
-    expect((await editor.api.post(`/poll-options/${option.id}/choose`)).body.routeId).toBe(MAIN);
-    expect((await route()).stops.map((s) => s.city.code)).toContain(code);
+    // Two editors at once add it once.
+    const chosen = await Promise.all([editor, owner].map((who) => who.api.post(`/poll-options/${option.id}/choose`)));
+    expect(chosen.map((c) => c.body.routeId)).toEqual([MAIN, MAIN]);
+    expect((await route()).stops.filter((s) => s.city.code === code)).toHaveLength(1);
+  });
+});
+
+describe("what a vote gives away", () => {
+  it("names nobody in live updates about votes and ideas, except to the person themselves", () => {
+    const hub = new LiveHub();
+    const seen: Record<string, unknown[]> = { a: [], b: [] };
+    for (const id of ["a", "b"]) hub.connect("t", { id, name: id }, { write: (chunk) => void (chunk.startsWith("event: change") && seen[id]!.push(JSON.parse(chunk.split("data: ")[1]!))), end() {} });
+    hub.publish("t", { kind: "activities" }, "a");
+    hub.publish("t", { kind: "votes" }, "a");
+    hub.publish("t", { kind: "todos" }, "a");
+    expect(seen.a!.map((c) => (c as { by: string }).by)).toEqual(["a", "a", "a"]);
+    expect(seen.b!.map((c) => (c as { by: string }).by)).toEqual(["system", "system", "a"]);
+    hub.closeAll();
+  });
+
+  it("counts a place on two trips for each trip's own members", async () => {
+    const other = (await outsider.api.post("/trips", { name: "Another trip", startDate: "2027-05-10" })).body as { id: string };
+    const shared = (await inCity("TYO")).find((a) => !a.vetoed && !a.musts)!;
+    await h.db.query("MATCH (a:Activity {id: $id}), (t:Trip {id: $trip}) CREATE (a)-[:FOR]->(t)", { id: shared.id, trip: other.id });
+    const repos = createRepositories(h.db);
+    expect(await repos.activities.vote(other.id, outsider.id, shared.id, -1, true)).toBe(true);
+    expect((await repos.activities.get(TRIP, owner.id, shared.id))?.vetoed ?? false).toBe(false);
+    expect((await repos.activities.get(other.id, outsider.id, shared.id))?.vetoed).toBe(true);
+    await h.db.query("MATCH (a:Activity {id: $id})-[f:FOR]->(:Trip {id: $trip}) DELETE f", { id: shared.id, trip: other.id });
+    await repos.activities.vote(TRIP, outsider.id, shared.id, 0);
   });
 });
 

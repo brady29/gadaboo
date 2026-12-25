@@ -24,9 +24,10 @@ import { z } from "zod";
 import type { AppContext } from "../app";
 import type { AuthUser } from "../auth";
 import { namesFor } from "../demo";
-import { badRequest, forbidden, notFound } from "../errors";
+import { badRequest, forbidden, notFound, versionConflict } from "../errors";
 import { createDayDrafts } from "../services/day-draft";
 import { buildRouteView } from "../services/route-view";
+import { MemberActionError } from "../services/members";
 import { createVoteRounds } from "../services/vote-rounds";
 
 const idParams = z.object({ id: z.string().min(1) });
@@ -55,11 +56,11 @@ export function voteRoutes(app: FastifyInstance, ctx: AppContext) {
       tripId,
       members: namesFor(
         user,
-        members.map((m) => ({ id: m.id, name: m.name, votes: by.get(m.id)?.votes ?? 0, done: by.get(m.id)?.done ?? false })),
+        members.map((m) => ({ id: m.id, name: m.name, started: (by.get(m.id)?.votes ?? 0) > 0, done: by.get(m.id)?.done ?? false })),
       ),
       round: round?.endsAt ? { endsAt: round.endsAt, startedBy: round.startedByName ? namesFor(user, [{ name: round.startedByName }])[0]!.name : null } : null,
       plannedAt: round?.plannedAt ?? null,
-      mine: { done: by.get(user.id)?.done ?? false, veto },
+      mine: { votes: by.get(user.id)?.votes ?? 0, done: by.get(user.id)?.done ?? false, veto },
       canEdit: hasRole(role, "editor"),
     };
   }
@@ -154,9 +155,9 @@ export function voteRoutes(app: FastifyInstance, ctx: AppContext) {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     await guards.route(user, id, "viewer");
-    const found = await drafts.preview(id, optionsOf(ctx.parse(dayDraftQuery, req.query)));
+    const found = await drafts.preview(id, optionsOf(ctx.parse(dayDraftQuery, req.query)), user.id);
     if (!found) throw notFound("Route");
-    return { ...found.draft, unlucky: namesFor(user, found.draft.unlucky) };
+    return found.draft;
   });
 
   app.put("/routes/:id/day-draft", async (req): Promise<DayDraftResult> => {
@@ -164,7 +165,7 @@ export function voteRoutes(app: FastifyInstance, ctx: AppContext) {
     const { id } = ctx.parse(idParams, req.params);
     const { role, tripId } = await guards.route(user, id, "editor");
     const body = ctx.parse(dayDraftBody, req.body);
-    const draft = await drafts.apply(id, body.version, optionsOf(body));
+    const draft = await drafts.apply(id, body.version, optionsOf(body), user.id);
     if (!draft) throw notFound("Route");
     ctx.notify(tripId, { kind: "route", routeId: id }, user.id);
     return { draft, view: await routeView(id, role) };
@@ -175,7 +176,7 @@ export function voteRoutes(app: FastifyInstance, ctx: AppContext) {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const { role, tripId } = await guards.route(user, id, "editor");
-    await repos.routes.clearDraft(id);
+    if ((await repos.routes.clearDraft(id)) == null) throw versionConflict();
     ctx.notify(tripId, { kind: "route", routeId: id }, user.id);
     return routeView(id, role);
   });
@@ -287,30 +288,37 @@ export function voteRoutes(app: FastifyInstance, ctx: AppContext) {
     const routeId = await repos.trips.currentRouteId(option.tripId);
     if (!routeId) throw notFound("Route");
     const as = await ctx.members.as({ id: user.id, name: user.name ?? null, isDemo: user.isDemo });
-    const view = await as.route(routeId);
-    if (!view.stops.some((s) => s.city.code === option.cityCode)) {
+    // Added at the version the check was made on: two editors choosing at once must not both add it.
+    for (let attempt = 0; ; attempt++) {
+      const view = await as.route(routeId);
+      if (view.stops.some((s) => s.city.code === option.cityCode)) break;
       const trip = view.trip;
       // The first stop takes the trip's nights when it has an end, so there is something to plan on straight away.
       const nights = !view.stops.length && trip.latestReturn ? Math.min(60, Math.max(0, daysBetween(trip.startDate, trip.latestReturn))) : 3;
-      await as.addStop(routeId, { cityCode: option.cityCode!, nights }, "latest");
+      try {
+        await as.addStop(routeId, { cityCode: option.cityCode!, nights }, { version: view.route.version });
+        break;
+      } catch (e) {
+        if (attempt >= 3 || !(e instanceof MemberActionError) || e.kind !== "conflict") throw e;
+      }
     }
     return { tripId: option.tripId, routeId };
   });
 
   // --- what each person can spend ----------------------------------------------------------------------
 
-  /** The group's number shows from three answers, or from two when there are only two: fewer would say whose it is. */
+  /** The group's number shows from three answers, always rounded: with two, each could work out the other's. */
   async function budgetView(tripId: string, user: AuthUser): Promise<BudgetLimitView> {
     const rows = await repos.votes.budgets(tripId);
     const amounts = rows.flatMap((r) => (r.amount != null ? [r.amount] : []));
-    const needed = Math.min(3, Math.max(2, rows.length));
+    const needed = 3;
     const lowest = Math.min(...amounts);
     return {
       mine: rows.find((r) => r.id === user.id)?.amount ?? null,
       answered: amounts.length,
       people: rows.length,
       needed,
-      groupLimitCad: amounts.length >= needed ? (lowest >= 100 ? Math.floor(lowest / 50) * 50 : lowest) : null,
+      groupLimitCad: amounts.length >= needed ? Math.floor(lowest / 50) * 50 : null,
     };
   }
 

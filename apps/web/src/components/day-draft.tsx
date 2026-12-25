@@ -101,9 +101,12 @@ export function DayDraftPanel({ tripId, route, canEdit, onClose }: { tripId: str
         </div>
       ) : d ? (
         <>
-          {d.unlucky.length ? (
+          {d.unlucky.you || d.unlucky.others ? (
             <p className="mx-4 mb-3 rounded-lg bg-warn/10 px-3 py-2 text-sm" data-testid="unlucky">
-              {d.unlucky.map((m) => m.name).join(" and ")} {d.unlucky.length === 1 ? "has" : "have"} none of their favourites in this plan yet. A must do vote ({MUST_DOS_PER_CITY} in each city) moves an idea to the front.
+              {d.unlucky.you
+                ? `None of your favourites are in this plan yet${d.unlucky.others ? `, nor are those of ${d.unlucky.others} other${d.unlucky.others === 1 ? "" : "s"}` : ""}.`
+                : `${d.unlucky.others} of you ${d.unlucky.others === 1 ? "has" : "have"} none of their favourites in this plan yet.`}{" "}
+              A must do vote ({MUST_DOS_PER_CITY} in each city) moves an idea to the front.
             </p>
           ) : null}
           {total === 0 ? (

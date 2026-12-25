@@ -386,13 +386,13 @@ export function activitiesRepository(db: GraphClient) {
     },
 
     /** False when `strong` was asked for and the member has used all their must dos in that city, or their veto. */
-    async vote(userId: string, activityId: string, value: -1 | 0 | 1, strong: boolean | null = null): Promise<boolean> {
+    async vote(tripId: string, userId: string, activityId: string, value: -1 | 0 | 1, strong: boolean | null = null): Promise<boolean> {
       if (value === 0) {
         await db.query(q("activities/unvote"), { userId, activityId });
         return true;
       }
       const limit = value > 0 ? MUST_DOS_PER_CITY : VETOES_PER_TRIP;
-      const rows = await db.query<{ id: string }>(q("activities/vote"), { userId, activityId, value, strong, limit, now: nowIso() });
+      const rows = await db.query<{ id: string }>(q("activities/vote"), { tripId, userId, activityId, value, strong, limit, now: nowIso() });
       return rows.length > 0;
     },
 

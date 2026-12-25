@@ -617,8 +617,10 @@ other local tokens.
 - **Trips started before sign-up.** Answering the last question on the welcome page makes a guest account, the trip
   and its plan in the background, and the new account claims them (`apps/web/src/lib/early-trip.ts`). So everyone who
   gets that far counts as a guest: against `AI_GUESTS_PER_IP`, the guests' share of the AI budget, and the cleanup
-  below if they never sign up. Over a limit, or with guests off, nothing is started early and the trip is made after
-  sign-up. A plan still running when its guest is claimed carries on as the new account (`Trip.claimedFrom` and
+  below if they never sign up. With guests off, or over `AI_GUESTS_PER_IP`, nothing is started early and the trip is made
+  after sign-up. Over the guests' AI limits the trip is made but not planned (the page sends `modelOnly`, so the API
+  refuses instead of using the rules), and the setup page plans it on the new account's own allowance.
+  A plan still running when its guest is claimed carries on as the new account (`Trip.claimedFrom` and
   `Trip.claimedBy`).
 - **Cleanup.** The daily reminders job (section 5) deletes guests not seen for 30 days, with the trips only they
   are on; the run's summary counts them as `guestsDeleted`. The web's banner warns from day 20. A dry run

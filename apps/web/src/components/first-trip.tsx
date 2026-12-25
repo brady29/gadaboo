@@ -6,13 +6,13 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, type ReactNode } from "react";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { localToday } from "@/lib/local-date";
 import { signupTripDraft, tripBody, type NewTripBody } from "@/lib/new-trip";
 import { keys, refreshAfter } from "@/lib/query-keys";
 import { autoPlanDates, claimDraft, clearDraft, draftTripName, saveDraft, type SignupDraft } from "@/lib/signup-draft";
-import { holdEarlyTrip, type EarlyTrip } from "@/lib/early-trip";
+import { claimEarlyTrip, claimIsGone, holdEarlyTrip, type EarlyTrip } from "@/lib/early-trip";
 import { Button, ButtonLink, Spinner } from "./ui";
 
 /** The name to greet someone by: their first name, or nothing when the account has only a placeholder. */
@@ -169,7 +169,8 @@ function StartingCard({ title, children }: { title: string; children: ReactNode 
 /**
  * The trip that was started while they made the account (lib/early-trip): moves it to them and opens it, with its plan
  * under way. A guest who goes on without an account is already its owner. When it can't be moved for good (the guest's
- * session has expired, say), `onGone` makes the trip from the answers instead; with no connection it can be tried again.
+ * session has expired, say), `onGone` makes the trip from the answers instead; anything else (no connection, too many
+ * requests) can be tried again.
  */
 export function EarlyTripLanding({ early, onGone }: { early: EarlyTrip; onGone: () => void }) {
   const router = useRouter();
@@ -178,7 +179,7 @@ export function EarlyTripLanding({ early, onGone }: { early: EarlyTrip; onGone: 
   const started = useRef(false);
   const claim = useMutation({
     mutationFn: async () => {
-      if (!me?.guest) await api("/auth/claim", { method: "POST", body: { guestToken: early.token } });
+      if (!me?.guest) await claimEarlyTrip(early);
     },
     onSuccess: () => {
       holdEarlyTrip(null);
@@ -187,9 +188,10 @@ export function EarlyTripLanding({ early, onGone }: { early: EarlyTrip; onGone: 
       refreshAfter(qc, { kind: "tripList" });
     },
     onError: (error) => {
-      if (error instanceof ApiError && error.status >= 400 && error.status < 500) return onGone();
-      // Kept for the next visit, should they leave now.
-      holdEarlyTrip(early);
+      // Otherwise it stays held, for Try again or the next visit.
+      if (!claimIsGone(error)) return;
+      holdEarlyTrip(null);
+      onGone();
     },
   });
   const { mutate } = claim;
@@ -204,7 +206,7 @@ export function EarlyTripLanding({ early, onGone }: { early: EarlyTrip; onGone: 
       <p>I started on the route while you signed up.</p>
       {claim.isError ? (
         <>
-          <p role="alert">I couldn&apos;t open it just now. Check your connection and try again.</p>
+          <p role="alert">I couldn&apos;t open it just now. Check your connection and try again in a minute.</p>
           <Button variant="primary" onClick={() => mutate()}>
             Try again
           </Button>

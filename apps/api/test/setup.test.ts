@@ -550,7 +550,7 @@ describe("trip setup once the AI allowance is used", () => {
   const fake = createScriptedAdapter();
 
   beforeAll(async () => {
-    h = await startHarness({ modelAdapter: fake, env: { PLANNER_MODEL: "gemini-test", AI_MEMBER_SETUPS: "1" } });
+    h = await startHarness({ modelAdapter: fake, env: { PLANNER_MODEL: "gemini-test", AI_MEMBER_SETUPS: "1", AI_GUEST_SETUPS: "0" } });
     owner = await signIn(h.app, "Allowance Owner");
   });
   afterAll(async () => {
@@ -585,6 +585,32 @@ describe("trip setup once the AI allowance is used", () => {
     // No draft either: the rules' plan is the plan.
     const [row] = await h.db.query<{ draft: string | null }>("MATCH (t:Trip {id: $tripId}) RETURN t.setupDraft AS draft", { tripId });
     expect(row!.draft ?? null).toBeNull();
+  });
+
+  it("refuses a trip started before sign-up, so the new account gets the AI plan its guest couldn't", async () => {
+    const started = (await h.app.inject({ method: "POST", url: "/auth/guest", payload: {} })).json() as { token: string };
+    const asGuest = client(h.app, started.token);
+    const tripId = (await asGuest.post<{ id: string }>("/trips", quiz)).body.id;
+    const asked = fake.requests("planner").length;
+    // Guests get none today (AI_GUEST_SETUPS). Asked for the model only, it refuses and leaves the trip as it was.
+    const early = await asGuest.post<{ error: { code: string } }>(`/trips/${tripId}/setup`, { modelOnly: true });
+    expect(early.status).toBe(429);
+    expect(early.body.error.code).toBe("ai_limit");
+    expect((await asGuest.get<TripSetupStatus>(`/trips/${tripId}/setup`)).body.state).toBe("ready");
+    expect(fake.requests("planner")).toHaveLength(asked);
+
+    const ana = await signIn(h.app, "Signs up over the guest limit");
+    expect((await ana.api.post("/auth/claim", { guestToken: started.token })).status).toBe(200);
+    fake.script("planner", [{ answer: { summary: "Tokyo.", cities: [{ cityCode: "TYO", nights: 14, why: "The big city." }], stays: [], ideas: [], tips: [] } }]);
+    const planned = await ana.api.post<TripSetupResult>(`/trips/${tripId}/setup`);
+    expect(planned.status).toBe(200);
+    expect(planned.body.planner).toBe("gemini");
+
+    // Without the flag (a guest who goes on without an account), the rules still plan it.
+    const other = (await h.app.inject({ method: "POST", url: "/auth/guest", payload: {} })).json() as { token: string };
+    const stays = client(h.app, other.token);
+    const second = (await stays.post<{ id: string }>("/trips", quiz)).body.id;
+    expect((await stays.post<TripSetupResult>(`/trips/${second}/setup`)).body.planner).toBe("rules");
   });
 });
 

@@ -21,7 +21,7 @@ import { PlusIcon } from "@/components/icons";
 import { TasteNudge } from "@/components/taste-quiz";
 import { EarlyTripLanding, FirstTripAutoPlan, FirstTripWelcome } from "@/components/first-trip";
 import { tripTile } from "@/lib/routes";
-import { takeEarlyTrip, type EarlyTrip } from "@/lib/early-trip";
+import { readyEarlyTrip, type EarlyTrip } from "@/lib/early-trip";
 import { refreshAfter } from "@/lib/query-keys";
 import { canAutoPlan, loadDraft, type SignupDraft } from "@/lib/signup-draft";
 
@@ -353,7 +353,7 @@ function Trips() {
   useEffect(() => {
     if (looked.current || !me || isDemo) return;
     looked.current = true;
-    void takeEarlyTrip().then(setEarly);
+    void readyEarlyTrip().then(setEarly);
   }, [me, isDemo]);
   const earlyGone = useCallback(() => setEarly(null), []);
   // Otherwise what they answered there waits on this device.

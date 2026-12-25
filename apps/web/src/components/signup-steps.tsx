@@ -395,7 +395,8 @@ export function suggestedDates(today: string): { startDate: string; latestReturn
 /** "When?": the day the trip starts and the day everyone has to be home. Both can wait. */
 export function WhenFields({ id, startDate, latestReturn, onChange }: { id: string; startDate: string; latestReturn: string; onChange: (dates: { startDate?: string; latestReturn?: string }) => void }) {
   const today = useLocalToday();
-  const backwards = Boolean(startDate && latestReturn && latestReturn <= startDate);
+  const backwards = Boolean(startDate && latestReturn && latestReturn < startDate);
+  const dayTrip = Boolean(startDate && latestReturn === startDate);
   // Autofill: with neither date answered, the step opens with a guess in both, said to be one. Once, when the step
   // opens and today's date is known (it isn't while the page hydrates).
   const [guessed, setGuessed] = useState(false);
@@ -428,8 +429,10 @@ export function WhenFields({ id, startDate, latestReturn, onChange }: { id: stri
       </div>
       <p className={`mt-3 text-sm ${backwards ? "text-[#ff8a7a]" : "text-[#a3a3a3]"}`} role={backwards ? "alert" : undefined} data-testid="when-note">
         {backwards
-          ? "Home by has to be after the day you leave."
-          : guessed
+          ? "Home by can't be before the day you leave."
+          : dayTrip
+            ? "A day trip: out and back the same day."
+            : guessed
             ? "Filled in with a guess: two weeks, a couple of months out. Change either, or clear them and Gadaboo pencils in a start and a length. You can change both on the trip."
             : "A rough guess is fine, and you can leave either one empty: Gadaboo pencils in a start about two months out and suggests a length. You can change both on the trip."}
       </p>

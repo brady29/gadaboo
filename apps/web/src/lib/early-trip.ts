@@ -25,6 +25,8 @@ const KEY = "gadaboo.early-trip";
 const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 /** How long to wait, once they have an account, for a start still on its way. */
 const SETTLE_MS = 8_000;
+/** How long planning has to be refused in: a refusal is quick, and a plan that was taken on answers in a minute. */
+const REFUSED_MS = 1_500;
 
 const answersOf = (draft: SignupDraft) => JSON.stringify({ ...draft, savedAt: 0 });
 
@@ -48,7 +50,8 @@ let given = 0;
 
 /**
  * Makes the trip and starts planning it, as a guest. With the same answers as last time it leaves that trip be; with
- * new ones it replaces it. Resolves to whether a trip is now being planned; it never throws.
+ * new ones it replaces it. Resolves to whether a trip is now being planned; it never throws. A trip whose planning is
+ * refused is still kept: its setup page plans it once it is the account's, on the account's own allowance.
  */
 export function startEarlyTrip(draft: SignupDraft, newGuest: () => Promise<string>): Promise<boolean> {
   const mine = given;
@@ -69,14 +72,27 @@ export function startEarlyTrip(draft: SignupDraft, newGuest: () => Promise<strin
       }
       holdEarlyTrip({ token, tripId: id, answers, savedAt: Date.now() });
       // Planning takes a minute and goes on without this page; the trip's own page shows how it is going.
-      void api(`/trips/${id}/setup`, { method: "POST", token, body: {} }).catch(() => undefined);
-      return true;
+      // Only by the AI planner (`modelOnly`): a guest over the limit would get the rules' plan, and the account wouldn't.
+      return await planning(api(`/trips/${id}/setup`, { method: "POST", token, body: { modelOnly: true } }));
     } catch {
       return false;
     }
   });
   queue = run;
   return run;
+}
+
+/** Whether the setup request was taken on: false when it is refused within a moment. */
+async function planning(setup: Promise<unknown>): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const going = new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(true), REFUSED_MS)));
+  const answered = setup.then(
+    () => true,
+    () => false,
+  );
+  const ok = await Promise.race([answered, going]);
+  clearTimeout(timer);
+  return ok;
 }
 
 /** Deletes a trip that was started early. One already gone is fine. */
@@ -100,17 +116,24 @@ export async function settleEarlyTrip(ms = SETTLE_MS): Promise<void> {
   }
 }
 
-/**
- * Takes the early trip off this device and hands it over, or null when there is none. Under a lock every tab shares
- * (as claimDraft does), so of two open tabs only one goes on with it.
- */
-export async function takeEarlyTrip(): Promise<EarlyTrip | null> {
+/** The trip that was started early, once any start still on its way has settled; null when there is none. It stays held. */
+export async function readyEarlyTrip(): Promise<EarlyTrip | null> {
   await settleEarlyTrip();
-  const take = () => {
-    const held = heldEarlyTrip();
-    holdEarlyTrip(null);
-    return held;
+  return heldEarlyTrip();
+}
+
+/**
+ * Moves the early trip to the account that is signed in. It stays held, with the answers, until the API says it has
+ * moved (the caller then forgets both), so leaving half way opens the same trip next time and never makes a second one.
+ * Claiming again is harmless; tabs take turns, under a lock they share.
+ */
+export async function claimEarlyTrip(early: EarlyTrip): Promise<void> {
+  const claim = async () => {
+    await api("/auth/claim", { method: "POST", body: { guestToken: early.token } });
   };
   const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
-  return locks ? locks.request(`${KEY}.claim`, take) : take();
+  await (locks ? locks.request(`${KEY}.claim`, claim) : claim());
 }
+
+/** Whether a failed claim is final: the guest's session has expired or isn't one. Anything else can be tried again. */
+export const claimIsGone = (error: unknown) => error instanceof ApiError && [400, 403, 404].includes(error.status);

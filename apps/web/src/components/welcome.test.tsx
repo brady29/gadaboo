@@ -134,6 +134,13 @@ describe("the welcome page", () => {
     // Leaving after the guessed return moves the guess along, so it never stands in the way.
     fireEvent.change(screen.getByLabelText("Leaving on"), { target: { value: "2099-05-01" } });
     expect((screen.getByLabelText("Home by") as HTMLInputElement).value).toBe("2099-05-15");
+    // Home the same day is a day trip, not a mistake; home before leaving is one.
+    fireEvent.change(screen.getByLabelText("Home by"), { target: { value: "2099-05-01" } });
+    expect(screen.getByTestId("when-note").textContent).toMatch(/^A day trip/);
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Home by"), { target: { value: "2099-04-30" } });
+    expect(screen.getByRole("alert").textContent).toMatch(/can't be before/);
+    fireEvent.change(screen.getByLabelText("Home by"), { target: { value: "2099-05-15" } });
     next();
     expect(screen.getByTestId("group-size").textContent).toBe("2");
     next();

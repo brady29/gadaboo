@@ -5,7 +5,7 @@ import { EMPTY_DRAFT, type SignupDraft } from "./signup-draft";
 
 const api = vi.hoisted(() => vi.fn());
 vi.mock("./api", async (real) => ({ ...(await real<typeof import("./api")>()), api }));
-const { heldEarlyTrip, settleEarlyTrip, startEarlyTrip, takeEarlyTrip } = await import("./early-trip");
+const { claimEarlyTrip, claimIsGone, heldEarlyTrip, readyEarlyTrip, settleEarlyTrip, startEarlyTrip } = await import("./early-trip");
 
 const draft: SignupDraft = { ...EMPTY_DRAFT, places: [{ kind: "country", country: { iso: "JP", name: "Japan", cities: 20 } }], travellers: 3 };
 const calls = () => api.mock.calls.map(([path, o]) => `${o?.method ?? "GET"} ${path} ${o?.token}`);
@@ -25,9 +25,9 @@ describe("starting the trip before there is an account", () => {
   it("makes it as a guest, starts the planning, and keeps it for after sign-up", async () => {
     expect(await startEarlyTrip(draft, guest)).toBe(true);
     expect(calls()).toEqual(["POST /trips guest-token", "POST /trips/t1/setup guest-token"]);
-    expect(await takeEarlyTrip()).toMatchObject({ token: "guest-token", tripId: "t1" });
-    // Taken once.
-    expect(await takeEarlyTrip()).toBeNull();
+    // The AI planner or nothing: a guest over the limit mustn't settle for the rules' plan.
+    expect(api.mock.calls[1]![1].body).toEqual({ modelOnly: true });
+    expect(await readyEarlyTrip()).toMatchObject({ token: "guest-token", tripId: "t1" });
   });
 
   it("leaves it be when the answers are the same, and replaces it, as the same guest, when they change", async () => {
@@ -52,20 +52,44 @@ describe("starting the trip before there is an account", () => {
   it("fails quietly, keeping nothing, so the trip is made after sign-up instead", async () => {
     guest.mockRejectedValueOnce(new Error("Too many guests"));
     expect(await startEarlyTrip(draft, guest)).toBe(false);
-    expect(await takeEarlyTrip()).toBeNull();
-    // Planning that can't start doesn't lose the trip: its setup page starts it.
+    expect(await readyEarlyTrip()).toBeNull();
+    // Planning that is refused doesn't lose the trip (its setup page starts it), and isn't said to be under way.
     api.mockImplementation(async (path: string) => {
       if (path === "/trips") return { id: "t1" };
-      throw new Error("offline");
+      throw new ApiError(429, "ai_busy", "Gadaboo is busy, sign in to keep going.");
     });
-    expect(await startEarlyTrip(draft, guest)).toBe(true);
+    expect(await startEarlyTrip(draft, guest)).toBe(false);
+    expect(await readyEarlyTrip()).toMatchObject({ tripId: "t1" });
+  });
+
+  it("doesn't wait for the plan, only long enough to hear a refusal", async () => {
+    vi.useFakeTimers();
+    api.mockImplementation((path: string) => (path === "/trips" ? Promise.resolve({ id: "t1" }) : new Promise(() => {})));
+    const start = startEarlyTrip(draft, guest);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(await start).toBe(true);
+  });
+
+  it("stays held while it is claimed, so leaving half way opens the same trip next time", async () => {
+    await startEarlyTrip(draft, guest);
+    const early = (await readyEarlyTrip())!;
+    api.mockImplementationOnce(() => new Promise(() => {}));
+    void claimEarlyTrip(early);
+    await vi.waitFor(() => expect(api).toHaveBeenLastCalledWith("/auth/claim", { method: "POST", body: { guestToken: "guest-token" } }));
+    expect(await readyEarlyTrip()).toEqual(early);
+  });
+
+  it("is only gone for good when the guest is, not when the claim is turned away for now", () => {
+    for (const status of [400, 403, 404]) expect(claimIsGone(new ApiError(status, "x", "x"))).toBe(true);
+    for (const status of [401, 408, 429, 500, 503]) expect(claimIsGone(new ApiError(status, "x", "x"))).toBe(false);
+    expect(claimIsGone(new TypeError("Failed to fetch"))).toBe(false);
   });
 
   it("is waited for by someone quicker than it", async () => {
     let go = (_: { id: string }) => {};
     api.mockImplementationOnce(() => new Promise((r) => (go = r)));
     void startEarlyTrip(draft, guest);
-    const taken = takeEarlyTrip();
+    const taken = readyEarlyTrip();
     await vi.waitFor(() => expect(api).toHaveBeenCalled());
     go({ id: "slow" });
     expect(await taken).toMatchObject({ tripId: "slow" });

@@ -35,15 +35,15 @@ The order of a kind's own checks and its version check differs by kind, and stay
 and Member actions try again only on a conflict, so a 409 must not turn into a 400.
 
 The kinds moved one group at a time: Routes, Stops and nights, then Legs, Stays and plans. All 14 are in the module.
-Member actions still reach it through the endpoints. Calling it directly is the next step.
+Member actions call it directly for their Route writes, and use the endpoints for the rest.
 
 Making, copying and deleting a whole Route are not Route writes, and stay outside the module.
 
 ## Consequences
 
 - URLs, bodies, answers and status codes stay the same.
-- A Member action is safe today because it goes through the route a browser calls. Now the module carries the checks
-  itself, so a direct call is as safe. `test/route-edits.test.ts` sends one write of each kind down the HTTP path and
+- A Member action used to be safe because it went through the route a browser calls. Now the module carries the checks
+  itself, so its direct call is as safe. `test/route-edits.test.ts` sends one write of each kind down the HTTP path and
   the direct path, and proves that both refuse a viewer, a stranger and, for a kind that takes one, a stale version
   with the same status, code and message.
 - `test/route-writes-unit.test.ts` reads the source. It fails when anything outside the module calls a Route write on
@@ -51,5 +51,5 @@ Making, copying and deleting a whole Route are not Route writes, and stay outsid
 - `test/route-view-parity.test.ts` holds the Preview to the server's answer on both paths.
 - A new kind of Route write needs its own case in the module and in `route-edits.test.ts` and
   `route-view-parity.test.ts`. A new write on the repository goes in the list in `route-writes-unit.test.ts`.
-- Member actions will keep calling the API in-process for Ideas, Areas, hotels, expenses and Trip settings. Those are
+- Member actions keep calling the API in-process for Ideas, Areas, hotels, expenses and Trip settings. Those are
   not Route edits.

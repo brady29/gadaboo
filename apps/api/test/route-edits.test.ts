@@ -1,10 +1,12 @@
 import { requestFor, type HubRef, type PlanBody, type RouteView, type RouteWrite, type StayBody } from "@gadaboo/contracts";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { DEMO_USER_ID } from "../src/demo";
 import type { AppError } from "../src/errors";
 import { cypher } from "../src/repositories/queries";
 import type { BookingProvider } from "../src/services/booking/provider";
 import { createBookingSettler } from "../src/services/booking/service";
-import { signIn, startHarness, type Harness, type Response } from "./harness";
+import type { Member, MemberActionError, MemberSession } from "../src/services/members";
+import { client, signIn, startHarness, type Harness, type Response } from "./harness";
 import { routeKit, sendEdit } from "./route-kit";
 
 /** The module that makes Route writes, called directly and through its endpoints. */
@@ -630,6 +632,55 @@ describe("route edits: plans", () => {
         expect(plannedAt(await route(), stopId, walk)?.day).toBe(write.kind === "plan" ? 1 : undefined);
       }
     }
+  });
+});
+
+describe("route edits: a Member action", () => {
+  let asOwner: MemberSession;
+  beforeAll(async () => {
+    asOwner = await h.members.as({ id: owner.id, name: "Edits Owner" });
+    // The demo account is a viewer on the demo Trip once someone opens the demo. Here it is an editor on this one, so
+    // only its being the demo account can refuse it.
+    expect((await client(h.app).post("/auth/demo")).status).toBe(200);
+    await h.db.query("MATCH (u:User {id: $userId}), (t:Trip {id: $tripId}) MERGE (u)-[m:MEMBER_OF]->(t) SET m.role = 'editor'", { userId: DEMO_USER_ID, tripId: TRIP });
+  });
+
+  /** Counts the in-process requests `work` makes. */
+  async function requestsDuring<T>(work: () => Promise<T>): Promise<{ result: T; requests: number }> {
+    const inject = vi.spyOn(h.app, "inject");
+    try {
+      const result = await work();
+      return { result, requests: inject.mock.calls.length };
+    } finally {
+      inject.mockRestore();
+    }
+  }
+
+  it("a Member action makes no in-process request for a Route write", async () => {
+    const before = await route();
+    const { result, requests } = await requestsDuring(async () => {
+      const view = await asOwner.route(MAIN);
+      return asOwner.setNights(view.stops[0]!.id, 2, "latest");
+    });
+    expect(requests).toBe(0);
+    expect(result.version).toBe(before.route.version + 1);
+    expect((await route()).stops[0]!.nights).toBe(2);
+  });
+
+  it.each<[string, () => Member, string]>([
+    ["a viewer", () => ({ id: viewer.id, name: "Edits Viewer" }), "This needs the editor role on the trip"],
+    ["the demo account", () => ({ id: DEMO_USER_ID, name: "Demo viewer" }), "The demo account is read-only"],
+    ["an editor marked as the demo", () => ({ id: editor.id, name: "Edits Editor", isDemo: true }), "The demo account is read-only"],
+  ])("refuses %s as forbidden, with no in-process request, and writes nothing", async (_who, who, message) => {
+    const before = await route();
+    const session = await h.members.as(who());
+    const heard = listen(TRIP);
+    const { result, requests } = await requestsDuring(() => refusal(session.setNights(before.stops[0]!.id, 9, "latest")));
+    heard.stop();
+    expect(result as MemberActionError | null).toMatchObject({ name: "MemberActionError", kind: "forbidden", status: 403, message });
+    expect(requests).toBe(0);
+    expect(await route()).toEqual(before);
+    expect(heard.changes).toEqual([]);
   });
 });
 

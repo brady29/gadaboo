@@ -30,7 +30,7 @@ For Neo4j: `docker compose --profile neo4j up -d neo4j`, then set `DB_DIALECT=ne
 
 - **Two databases.** Every query runs on FalkorDB and Neo4j. Change `db/schema/falkordb.cypher` and `db/schema/neo4j.cypher` together. Where the syntax has to differ, use `name.falkordb.cypher` and `name.neo4j.cypher`.
 - **Lock before you check.** Neo4j reads without locks, so a query that checks a value and then writes must write to that node first. Copy the pattern in `cypher/expenses/update.cypher`.
-- **Access is checked in the API route**, through `ctx.guards` or a query that returns the member's role. Most write queries match by id alone, so a new route needs its own role check.
+- **Access is checked in the API route**, through `ctx.guards` or a query that returns the member's role, and Route writes are checked in `services/route-edits`. Most write queries match by id alone, so a new route needs its own role check.
 - **AI features ask the Model** (`apps/api/src/ai`), never a provider's SDK directly (ADR 0001).
 - **Pipeline goldens** in `pipelines/tests/fixtures/expected/` are generated, and the API, web and contracts tests read them. Use the `update-goldens` skill; don't edit them by hand.
 - **`apps/web/next-env.d.ts`** is rewritten by the dev server. Restore it before committing.

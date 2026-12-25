@@ -123,7 +123,7 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
           draft.stops.map((s) => s.cityCode),
           { date: body.startDate, travellers, cabin: body.styleFlight ?? 1 },
         );
-        // Laid out as the owner through the app's own routes; a conflict is an error, not a half-drafted route.
+        // Laid out as the owner through Member actions; a conflict is an error, not a half-drafted route.
         const owner = await ctx.members.as({ id: user.id, name: user.name ?? null, isDemo: user.isDemo });
         const laid = await owner.layOut(
           routeId,

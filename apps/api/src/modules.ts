@@ -195,8 +195,9 @@ export function createModules(base: AppBase, options: ModuleOptions = {}): AppMo
   });
   // The one module that checks and makes Route writes. The endpoints that edit a Route are adapters over it.
   const routeEdits = createRouteEdits({ ...base, ideas, media });
-  // Changes made as a Member through this API's own routes: the inbox, the assistant and trip setup write only through these.
-  const members = createMemberActions({ ...base, places });
+  // Changes made as a Member: Route writes through `routeEdits`, the rest through this API's own routes. The inbox, the
+  // assistant and trip setup write only through these.
+  const members = createMemberActions({ ...base, places, routeEdits });
   const flights = createFlightPrices({ config, repos, ...options.flightPrices });
 
   const inboxReader = options.inboxReader ?? (model ? createModelReader(model) : basicReader);

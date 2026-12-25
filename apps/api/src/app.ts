@@ -153,7 +153,7 @@ export interface AppContext {
   places: Places;
   /** Checks and makes every Route write, and builds the Route view a Member sees. */
   routeEdits: RouteEdits;
-  /** Member actions: changes made as a Member through this API's own routes (the inbox and the assistant use it). */
+  /** Member actions: changes made as a Member, under that Member's own rules (the inbox and the assistant use it). */
   members: MemberActions;
   /** Semantic search over a trip's activities. */
   search: Search;

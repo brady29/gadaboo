@@ -15,8 +15,11 @@ const files = readdirSync(SRC, { recursive: true, encoding: "utf8" })
   .sort();
 const filesMatching = (pattern: RegExp, among: string[]) => among.filter((path) => pattern.test(readFileSync(join(SRC, path), "utf8")));
 
-/** Every call that changes a Route. `create`, `duplicate` and `delete` make and remove whole Routes, so they aren't here. */
-const WRITES = /\.routes\.(patch|addStop|reorder|setNights|patchStop|deleteStop|addLeg|addHomeLeg|patchLeg|setLegHub|reseqLegs|deleteLeg|setStay|demoteOtherStays|deleteStay|plan|unplan)\(/;
+/**
+ * Every call that changes a Route, also one split across lines. `create`, `duplicate` and `delete` make and remove
+ * whole Routes, so they aren't here.
+ */
+const WRITES = /\.\s*routes\s*\.\s*(patch|addStop|reorder|setNights|patchStop|deleteStop|addLeg|addHomeLeg|patchLeg|setLegHub|reseqLegs|deleteLeg|setStay|demoteOtherStays|deleteStay|plan|unplan)\s*\(/;
 
 describe("who writes a Route", () => {
   it("only the route-edits module writes a Route", () => {
@@ -26,6 +29,6 @@ describe("who writes a Route", () => {
   });
 
   it("only the booking settler records a write with no role check", () => {
-    expect(filesMatching(/routeEdits\.record\(/, files)).toEqual(["services/booking/service.ts"]);
+    expect(filesMatching(/routeEdits\s*\.\s*record\s*\(/, files)).toEqual(["services/booking/service.ts"]);
   });
 });

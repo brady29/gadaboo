@@ -1,4 +1,3 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import type {
   ActivityRef,
   CityGuide,
@@ -149,29 +148,7 @@ export function routesRepository(db: GraphClient) {
     return row ? num(row.version) : null;
   }
 
-  /** Where `creating` hears which Stop or Leg its work wrote. */
-  const made = new AsyncLocalStorage<{ id: string | null }>();
-
-  /** A guarded write that creates a Stop or Leg; its id is only told once it is written. */
-  async function guardedCreate(name: string, id: string, params: Record<string, unknown>): Promise<number | null> {
-    const version = await guarded(name, params);
-    const told = made.getStore();
-    if (told && version !== null) told.id = id;
-    return version;
-  }
-
   return {
-    /**
-     * Runs `work` (in-process requests included), which adds one Stop or Leg, and says which. The route read back
-     * after the write can't tell: it may already hold what another Member added.
-     */
-    async creating<T>(work: () => Promise<T>): Promise<{ result: T; id: string }> {
-      const told: { id: string | null } = { id: null };
-      const result = await made.run(told, work);
-      if (!told.id) throw new Error("nothing was added to the route");
-      return { result, id: told.id };
-    },
-
     async load(routeId: string): Promise<StoredRoute | null> {
       const [meta] = await db.query<RawMeta>(q("routes/meta"), { routeId }, read);
       if (!meta) return null;
@@ -415,11 +392,11 @@ export function routesRepository(db: GraphClient) {
     // --- legs and stays: route-structure writes, guarded by the route version ---
 
     addLeg: (stopId: string, version: number, leg: LegInput, arriveMode: string) =>
-      guardedCreate("legs/add", leg.id, { stopId, version, ...leg, arriveMode, now: nowIso(), today: nowIso().slice(0, 10) }),
+      guarded("legs/add", { stopId, version, ...leg, arriveMode, now: nowIso(), today: nowIso().slice(0, 10) }),
 
     /** A ticket home after the last stop. */
     addHomeLeg: (routeId: string, version: number, leg: LegInput) =>
-      guardedCreate("legs/add-home", leg.id, { routeId, version, ...leg, now: nowIso(), today: nowIso().slice(0, 10) }),
+      guarded("legs/add-home", { routeId, version, ...leg, now: nowIso(), today: nowIso().slice(0, 10) }),
 
     /** `home` picks the query for a ticket home, which hangs off the route rather than a stop. */
     patchLeg: (legId: string, version: number, params: Record<string, unknown>, home = false) =>
@@ -477,7 +454,7 @@ export function routesRepository(db: GraphClient) {
       stop: { id: string; cityCode: string; nights: number; arriveMode: string; order: number },
       orders: { id: string; order: number }[],
     ) =>
-      guardedCreate("stops/add", stop.id, {
+      guarded("stops/add", {
         routeId,
         version,
         stopId: stop.id,

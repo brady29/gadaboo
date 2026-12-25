@@ -156,7 +156,11 @@ test("the menu sorts the pages into dropdowns and remembers which are open", asy
   await expect(menu.getByRole("link", { name: "Map", exact: true })).toBeVisible();
   await expect(menu.getByRole("link", { name: "Gadaboo Taste", exact: true })).toBeVisible();
   await expect(menu.getByRole("link", { name: "Booked", exact: true })).toHaveCount(0);
+  // Today is there only while the trip is on (pinned in on-the-road.spec.ts); to-dos sit under Getting ready.
   for (const gone of ["Today", "Itinerary", "To-dos", "Swipe ideas"]) await expect(menu.getByRole("link", { name: gone, exact: true })).toHaveCount(0);
+  await menu.getByRole("button", { name: "Getting ready", exact: true }).click();
+  for (const there of ["To-dos", "Packing", "Documents"]) await expect(menu.getByRole("link", { name: there, exact: true })).toBeVisible();
+  await menu.getByRole("button", { name: "Getting ready", exact: true }).click();
 
   await menu.getByRole("button", { name: "Bookings", exact: true }).click();
   await expect(menu.getByRole("link", { name: "Booked", exact: true })).toBeVisible();

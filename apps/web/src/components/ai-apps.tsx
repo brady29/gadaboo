@@ -1,8 +1,9 @@
 "use client";
 
+import { endpoints } from "@gadaboo/contracts";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import { useToast } from "./toast";
 import { Button, Panel } from "./ui";
 
@@ -22,12 +23,12 @@ export function AiApps() {
   const [made, setMade] = useState<AiAppToken | null>(null);
   const fail = (e: unknown) => toast(e instanceof Error ? e.message : "That didn't work", "error");
   const create = useMutation({
-    mutationFn: () => api<AiAppToken>("/me/ai-apps", { method: "POST", body: app.trim() ? { app: app.trim() } : {} }),
+    mutationFn: () => call(endpoints.mcp.addApp, { body: app.trim() ? { app: app.trim() } : {} }),
     onSuccess: setMade,
     onError: fail,
   });
   const revoke = useMutation({
-    mutationFn: () => api<void>("/me/ai-apps", { method: "DELETE" }),
+    mutationFn: () => call(endpoints.mcp.removeApps),
     onSuccess: () => {
       setMade(null);
       toast("Every AI app is disconnected", "ok");

@@ -1,6 +1,6 @@
 "use client";
 
-import type { Invite, Member, Role, TripDetail } from "@gadaboo/contracts";
+import { endpoints, type Invite, type Role, type TripDetail } from "@gadaboo/contracts";
 import { shortDate } from "@gadaboo/rules";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
@@ -10,7 +10,7 @@ import { CheckIcon, CopyIcon } from "@/components/icons";
 import { SwapIcon, usePulse } from "@/components/motion";
 import { useToast } from "@/components/toast";
 import { Button, ErrorNote, Input, Panel, Select, Tag } from "@/components/ui";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import { useAuth } from "@/lib/auth";
 import { refreshAfter } from "@/lib/query-keys";
 
@@ -18,7 +18,7 @@ function InviteFriends({ tripId }: { tripId: string }) {
   const [role, setRole] = useState<"editor" | "viewer">("editor");
   const [invite, setInvite] = useState<Invite | null>(null);
   const create = useMutation({
-    mutationFn: () => api<Invite>(`/trips/${tripId}/invites`, { method: "POST", body: { role } }),
+    mutationFn: () => call(endpoints.trips.invite, { params: { id: tripId }, body: { role } }),
     onSuccess: setInvite,
   });
   return (
@@ -102,12 +102,12 @@ export function TravellersPanel({ trip }: { trip: TripDetail }) {
 
   const setRole = useMutation({
     mutationFn: ({ userId, role }: { userId: string; role: Role }) =>
-      api<Member[]>(`/trips/${tripId}/members/${userId}`, { method: "PUT", body: { role } }),
+      call(endpoints.trips.setMemberRole, { params: { id: tripId, userId }, body: { role } }),
     onSuccess: () => refreshAfter(qc, { kind: "members", tripId }),
     onError,
   });
   const remove = useMutation({
-    mutationFn: (userId: string) => api<Member[]>(`/trips/${tripId}/members/${userId}`, { method: "DELETE" }),
+    mutationFn: (userId: string) => call(endpoints.trips.removeMember, { params: { id: tripId, userId } }),
     onSuccess: (_data, userId) => {
       if (userId === me?.id) {
         // You left: only the list is refreshed. Asking for the trip again from this page would just be refused.

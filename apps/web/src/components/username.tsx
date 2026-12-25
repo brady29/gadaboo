@@ -1,11 +1,11 @@
 "use client";
 
-import { normalUsername, usernameProblem, type Me, type UsernameCheck } from "@gadaboo/contracts";
+import { endpoints, normalUsername, usernameProblem } from "@gadaboo/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useToast } from "@/components/toast";
 import { Button, Input, Label } from "@/components/ui";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import { useAuth } from "@/lib/auth";
 import { keys } from "@/lib/query-keys";
 
@@ -33,13 +33,15 @@ export function UsernameForm({ domain, onDone }: { domain: string; onDone?: () =
   const unchanged = name === (me?.username ?? "");
   const check = useQuery({
     queryKey: keys.username(settled),
-    queryFn: () => api<UsernameCheck>(`/usernames/${encodeURIComponent(settled)}`),
+    queryFn: () => call(endpoints.auth.username, { params: { name: settled } }),
     enabled: Boolean(settled) && !usernameProblem(settled) && settled !== me?.username,
     staleTime: 10_000,
   });
   const save = useMutation({
-    mutationFn: () => api<Me>("/me", { method: "PATCH", body: { username: name } }),
+    mutationFn: () => call(endpoints.auth.updateMe, { body: { username: name } }),
     onSuccess: (user) => {
+      // The API refuses a username it can't set, so there is always an account here.
+      if (!user) return;
       updateMe(user);
       toast(`Your address is ${user.inboxAddress ?? `${user.username}@${domain}`}`, "ok");
       onDone?.();

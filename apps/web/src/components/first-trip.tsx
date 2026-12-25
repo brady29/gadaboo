@@ -1,12 +1,12 @@
 "use client";
 
-import { PLACEHOLDER_NAME, tripSetupBody, type TripDetail, type TripSetupStatus } from "@gadaboo/contracts";
+import { endpoints, PLACEHOLDER_NAME, tripSetupBody, type TripDetail, type TripSetupStatus } from "@gadaboo/contracts";
 import { shortDate } from "@gadaboo/rules";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import { useAuth } from "@/lib/auth";
 import { answersRequestId, makeFirstTrip } from "@/lib/first-trip-once";
 import { localToday } from "@/lib/local-date";
@@ -120,7 +120,7 @@ export function FirstTripAutoPlan({
   const create = useMutation({
     mutationFn: async (claimed: SignupDraft) => {
       const body = tripBody(signupTripDraft(claimed, localToday()));
-      const send = () => api<{ id: string; routeId: string }>("/trips", { method: "POST", body: { ...body, requestId: answersRequestId(claimed) } });
+      const send = () => call(endpoints.trips.create, { body: { ...body, requestId: answersRequestId(claimed) } });
       const result = await makeFirstTrip(claimed, send, { onlyIfWaiting: true });
       return { body, made: result.outcome === "made" ? result.trip : null };
     },

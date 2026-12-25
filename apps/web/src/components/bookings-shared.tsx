@@ -1,11 +1,11 @@
 "use client";
 
-import type { BookingsResult } from "@gadaboo/contracts";
+import { endpoints, type BookingsResult } from "@gadaboo/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { ButtonLink } from "./ui";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import { useAuth } from "@/lib/auth";
 import { routeHref } from "@/lib/routes";
 import { keys } from "@/lib/query-keys";
@@ -18,7 +18,7 @@ export function useBookings(tripId: string, routeId: string | null) {
   const ready = useAuth().status === "signedIn";
   return useQuery({
     queryKey: keys.bookings(tripId, routeId),
-    queryFn: () => api<BookingsResult>(`/trips/${tripId}/bookings${routeId ? `?routeId=${encodeURIComponent(routeId)}` : ""}`),
+    queryFn: () => call(endpoints.bookings.list, { params: { id: tripId }, query: { routeId: routeId || undefined } }),
     enabled: ready,
   });
 }

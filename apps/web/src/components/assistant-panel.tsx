@@ -7,17 +7,15 @@ import {
   assistantFocusIds,
   hasRefs,
   acceptAttribute,
+  endpoints,
   type AssistantBookingOffer,
   type AssistantChangeCard,
   type AssistantDiff,
-  type AssistantSettings,
   type AssistantProposal,
   type AssistantProposalStatus,
   type AssistantRefLabel,
   type AssistantThread,
   type AssistantTurn,
-  type ChatMessage,
-  type InboxItem,
 } from "@gadaboo/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -27,7 +25,7 @@ import { decideProposal, undoChangeSet, useAction } from "@/lib/assistant-action
 import { eventStream } from "@/lib/event-stream";
 import { afterEvent, changedThePlan, pendingAnswer, readEvent, withAnswer, type PendingAnswer } from "@/lib/pending-answer";
 import { routeHref } from "@/lib/routes";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import { useChatUnread } from "@/lib/chat";
 import { useAuth } from "@/lib/auth";
 import type { Clip } from "@/lib/audio-recorder";
@@ -337,7 +335,9 @@ function BookingOfferCard({ offer, tripId }: { offer: AssistantBookingOffer; tri
     setBusy(action);
     setError(null);
     try {
-      const item = await api<InboxItem>(`/inbox/${encodeURIComponent(offer.inboxItemId)}/${action === "save" ? "accept" : "dismiss"}`, { method: "POST" });
+      const item = await (action === "save"
+        ? call(endpoints.inbox.accept, { params: { id: offer.inboxItemId } })
+        : call(endpoints.inbox.dismiss, { params: { id: offer.inboxItemId } }));
       setState((s) => ({ ...s, status: item.status === "applied" ? "saved" : item.status === "dismissed" ? "dismissed" : item.status === "failed" ? "failed" : "open", note: item.note }));
       refreshAfter(qc, { kind: "changeSet", tripId });
       refreshAfter(qc, { kind: "inbox", tripId });
@@ -380,7 +380,7 @@ function SuggestionsForEditors({ turn, tripId, onNavigate, chat }: { turn: Assis
     setBusy(true);
     setError(null);
     try {
-      const message = await api<ChatMessage>(`/trips/${tripId}/chat/suggestions`, { method: "POST", body: { proposalIds: suggestions.map((p) => p.id) } });
+      const message = await call(endpoints.chat.suggest, { params: { id: tripId }, body: { proposalIds: suggestions.map((p) => p.id) } });
       qc.setQueryData<AssistantThread>(keys.assistantThread(tripId), (old) =>
         old ? { ...old, turns: old.turns.map((t) => (t.suggestions?.some((p) => p.id === suggestions[0]!.id) ? { ...t, suggestionsPosted: message.id } : t)) } : old,
       );
@@ -510,7 +510,7 @@ function AskFirstToggle({ tripId, askFirst }: { tripId: string; askFirst: boolea
     setBusy(true);
     setError(null);
     try {
-      const res = await api<AssistantSettings>(`/trips/${tripId}/assistant/settings`, { method: "PUT", body: { askFirst: !askFirst } });
+      const res = await call(endpoints.assistant.saveSettings, { params: { id: tripId }, body: { askFirst: !askFirst } });
       qc.setQueryData<AssistantThread>(keys.assistantThread(tripId), (old) => (old ? { ...old, askFirst: res.askFirst, directChanges: res.directChanges } : old));
     } catch (e) {
       setError(e);
@@ -612,7 +612,7 @@ export default function AssistantPanel({ tripId, onClose, initialDraft }: { trip
   const qc = useQueryClient();
   const thread = useQuery({
     queryKey: keys.assistantThread(tripId),
-    queryFn: () => api<AssistantThread>(`/trips/${tripId}/assistant`),
+    queryFn: () => call(endpoints.assistant.thread, { params: { id: tripId } }),
     enabled: ready,
   });
   const [draft, setDraft] = useState(initialDraft ?? "");
@@ -733,7 +733,7 @@ export default function AssistantPanel({ tripId, onClose, initialDraft }: { trip
     setClearing(true);
     setError(null);
     try {
-      await api(`/trips/${tripId}/assistant`, { method: "DELETE" });
+      await call(endpoints.assistant.clear, { params: { id: tripId } });
       qc.setQueryData<AssistantThread>(keys.assistantThread(tripId), (old) => (old ? { ...old, turns: [] } : old));
     } catch (e) {
       setError(e);

@@ -1,6 +1,6 @@
 "use client";
 
-import type { TripDetail } from "@gadaboo/contracts";
+import { endpoints, type TripDetail } from "@gadaboo/contracts";
 import { TRIP_SHAPES, TRIP_SHAPE_LABEL, tripShape, type TripShape } from "@gadaboo/rules";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
@@ -9,7 +9,7 @@ import { useConfirm } from "@/components/confirm";
 import { DownIcon } from "@/components/icons";
 import { useToast } from "@/components/toast";
 import { Button, Input } from "@/components/ui";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import { refreshAfter } from "@/lib/query-keys";
 
 /** Owner sets how many people are travelling; it drives every group budget. */
@@ -18,7 +18,7 @@ function GroupSize({ tripId, travellers }: { tripId: string; travellers: number 
   const toast = useToast();
   const [value, setValue] = useState(String(travellers));
   const save = useMutation({
-    mutationFn: (n: number) => api(`/trips/${tripId}`, { method: "PATCH", body: { travellers: n } }),
+    mutationFn: (n: number) => call(endpoints.trips.update, { params: { id: tripId }, body: { travellers: n } }),
     onSuccess: () => {
       refreshAfter(qc, { kind: "trip", tripId });
       toast("Group size saved", "ok");
@@ -63,7 +63,7 @@ function TripShapePicker({ trip }: { trip: TripDetail }) {
   const tripId = trip.trip.id;
   const shape = tripShape(trip.trip);
   const save = useMutation({
-    mutationFn: (next: TripShape) => api(`/trips/${tripId}`, { method: "PATCH", body: { shape: next } }),
+    mutationFn: (next: TripShape) => call(endpoints.trips.update, { params: { id: tripId }, body: { shape: next } }),
     onSuccess: () => refreshAfter(qc, { kind: "trip", tripId }),
     onError: (e) => toast(e instanceof Error ? e.message : "That didn't save", "error"),
   });
@@ -96,7 +96,7 @@ function HomeCity({ trip }: { trip: TripDetail }) {
   const toast = useToast();
   const tripId = trip.trip.id;
   const save = useMutation({
-    mutationFn: (code: string | null) => api(`/trips/${tripId}`, { method: "PATCH", body: { homeCityCode: code } }),
+    mutationFn: (code: string | null) => call(endpoints.trips.update, { params: { id: tripId }, body: { homeCityCode: code } }),
     onSuccess: () => {
       refreshAfter(qc, { kind: "trip", tripId });
       toast("Home city saved", "ok");
@@ -129,7 +129,7 @@ function useArchive(trip: TripDetail) {
   const qc = useQueryClient();
   const toast = useToast();
   return useMutation({
-    mutationFn: (archived: boolean) => api(`/trips/${trip.trip.id}`, { method: "PATCH", body: { archived } }),
+    mutationFn: (archived: boolean) => call(endpoints.trips.update, { params: { id: trip.trip.id }, body: { archived } }),
     onSuccess: (_data, archived) => {
       refreshAfter(qc, { kind: "trip", tripId: trip.trip.id });
       toast(archived ? `${trip.trip.name} is archived. It's under Archived on My trips.` : `${trip.trip.name} is back on My trips.`, "ok");

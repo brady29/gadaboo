@@ -1,12 +1,12 @@
 "use client";
 
-import type { GraphNode } from "@gadaboo/contracts";
+import { endpoints, type GraphNode } from "@gadaboo/contracts";
 import { isFixedDate, shortDate, whenLabel, type When } from "@gadaboo/rules";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { ThumbDownIcon, ThumbUpIcon, XIcon } from "@/components/icons";
 import { Tag } from "@/components/ui";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import type { GraphIndex } from "@/lib/graph";
 import { NODE_LABEL, primaryTag, TAG_LABEL } from "@/lib/graph-palette";
 import { NodeGlyph } from "./glyphs";
@@ -52,7 +52,7 @@ export function DetailsPanel({
 }) {
   const qc = useQueryClient();
   const vote = useMutation({
-    mutationFn: (value: -1 | 0 | 1) => api(`/activities/${node.id.replace(/^act:/, "")}/vote`, { method: "PUT", body: { value } }),
+    mutationFn: (value: -1 | 0 | 1) => call(endpoints.activities.vote, { params: { id: node.id.replace(/^act:/, "") }, body: { value } }),
     onSettled: () => refreshAfter(qc, { kind: "ideaTally" }),
   });
 

@@ -1,11 +1,11 @@
 "use client";
 
-import type { City, SeedResult } from "@gadaboo/contracts";
+import { endpoints, type SeedResult } from "@gadaboo/contracts";
 import { INTERESTS, INTEREST_LABEL, PACES, PACE_LABEL, STYLE_LABELS, STYLE_MAX_FOR, STYLE_MIN, flightClassFactor, shortDate, type BudgetMode, type StyleKey } from "@gadaboo/rules";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import { useAuth } from "@/lib/auth";
 import { answersRequestId, dropAnswers, makeFirstTrip, newRequestId, useTripMadeElsewhere } from "@/lib/first-trip-once";
 import { answeredTaste, useMyTaste } from "@/lib/taste-quiz";
@@ -35,7 +35,6 @@ import {
   withSignup,
   withTaste,
   withoutSignup,
-  type Country,
   type NewTripDraft,
   type Place,
 } from "@/lib/new-trip";
@@ -149,13 +148,13 @@ function PlaceSearch({ onPick, taken }: { onPick: (p: Place) => void; taken: (p:
   const text = q.trim();
   const countries = useQuery({
     queryKey: keys.countries(text.toLowerCase()),
-    queryFn: () => api<Country[]>(`/countries?q=${encodeURIComponent(text)}`),
+    queryFn: () => call(endpoints.trips.countries, { query: { q: text } }),
     enabled: text.length >= 2,
     staleTime: 5 * 60_000,
   });
   const cities = useQuery({
     queryKey: keys.cities(text),
-    queryFn: () => api<City[]>(`/cities?q=${encodeURIComponent(text)}&limit=8`),
+    queryFn: () => call(endpoints.meta.cities, { query: { q: text, limit: 8 } }),
     enabled: text.length >= 1,
     staleTime: 5 * 60_000,
   });
@@ -353,7 +352,7 @@ export function NewTripWizard({
   const create = useMutation({
     mutationFn: async () => {
       const body = { ...tripBody(draft), requestId: answers && !usedFor ? answersRequestId(answers) : requestId };
-      const send = () => api<{ id: string; routeId: string; setup?: string }>("/trips", { method: "POST", body });
+      const send = () => call(endpoints.trips.create, { body });
       const result = answers && !usedFor ? await makeFirstTrip(answers, send) : { outcome: "made" as const, trip: await send() };
       if (result.outcome !== "made") return null;
       const made = result.trip;

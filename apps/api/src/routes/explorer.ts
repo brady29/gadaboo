@@ -6,9 +6,7 @@ import {
   hubSearchQuery,
   patchAreaBody,
   patchHotelBody,
-  stayBody,
   tripQuery,
-  versionQuery,
   voteBody,
   type Area,
   type CreateLegBody,
@@ -17,38 +15,21 @@ import {
   type Hub,
   type LegPrivate,
   type PatchLegBody,
-  type Role,
   type RouteView,
+  type StayBody,
 } from "@gadaboo/contracts";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../app";
-import { badRequest, notFound, versionConflict } from "../errors";
+import { badRequest, notFound } from "../errors";
 import { buildGraph, graphEtag, neighbourhood } from "../services/graph";
-import { buildRouteView } from "../services/route-view";
-import { sent } from "./routes";
+import { sent } from "./sent";
 
 const idParams = z.object({ id: z.string().min(1) });
 const stayParams = z.object({ id: z.string().min(1), hotelId: z.string().min(1) });
 
 export function explorerRoutes(app: FastifyInstance, ctx: AppContext) {
   const { repos, guards } = ctx;
-
-  async function loadOrThrow(routeId: string) {
-    const stored = await repos.routes.load(routeId);
-    if (!stored) throw notFound("Route");
-    return stored;
-  }
-
-  /** Same contract as the other route-structure writes: 409 on a stale version, the full route on success. */
-  async function afterWrite(routeId: string, newVersion: number | null, role: Role, who: { tripId: string; by: string }) {
-    if (newVersion === null) throw versionConflict((await loadOrThrow(routeId)).route.version);
-    ctx.notify(who.tripId, { kind: "route", routeId }, who.by);
-    const built = buildRouteView(await loadOrThrow(routeId), role);
-    void ctx.ideas.ensure(who.tripId, built.stops.map((s) => s.city.code));
-    void ctx.media.ensureCityCovers(who.tripId, built.stops.map((s) => s.city));
-    return built;
-  }
 
   // --- graph ------------------------------------------------------------------
 
@@ -152,42 +133,15 @@ export function explorerRoutes(app: FastifyInstance, ctx: AppContext) {
   app.put("/stops/:id/stays/:hotelId", async (req): Promise<RouteView> => {
     const user = ctx.user(req);
     const { id, hotelId } = ctx.parse(stayParams, req.params);
-    const { role, routeId, tripId } = await guards.stop(user, id, "editor");
-    const hotelAccess = await guards.hotel(user, hotelId, "viewer");
-    if (hotelAccess.tripId !== tripId) throw notFound("Hotel");
-    const body = ctx.parse(stayBody, req.body);
-    const stored = await loadOrThrow(routeId);
-    if (stored.route.version !== body.version) throw versionConflict(stored.route.version);
-    const hotel = await repos.explorer.getHotel(tripId, user.id, hotelId);
-    const stop = stored.stops.find((s) => s.id === id)!;
-    if (!hotel) throw notFound("Hotel");
-    if (hotel.cityCode !== stop.city.code) throw badRequest(`${hotel.name} is in ${hotel.cityName}, not ${stop.city.name}`);
-    // A booking remembers the dates it was made for: the ones given, else the ones it already had, else the stop's.
-    // Those dates become anchors the route builder works around.
-    const dates = buildRouteView(stored, role).stops.find((s) => s.id === id)!;
-    const existing = stop.stays.find((s) => s.hotel.id === hotelId && s.status === "booked");
-    const arrive = body.arrive ?? existing?.arrive ?? dates.arrive;
-    const depart = body.depart ?? existing?.depart ?? dates.depart;
-    if (body.status === "booked" && arrive >= depart) throw badRequest("Check-out has to be after check-in");
-    const version = await repos.routes.setStay(id, hotelId, body.version, {
-      status: body.status,
-      rooms: body.rooms ?? null,
-      arrive: body.status === "booked" ? arrive : null,
-      depart: body.status === "booked" ? depart : null,
-      freeCancelUntil: body.status === "booked" ? (body.freeCancelUntil !== undefined ? (body.freeCancelUntil ?? null) : (existing?.freeCancelUntil ?? null)) : null,
-    });
-    if (version !== null && body.status !== "shortlist") await repos.routes.demoteOtherStays(id, hotelId);
-    return afterWrite(routeId, version, role, { tripId, by: user.id });
+    const body = sent<StayBody>(req);
+    return (await ctx.routeEdits.apply(user, { kind: "setStay", stopId: id, hotelId, body }, body.version)).view;
   });
 
   app.delete("/stops/:id/stays/:hotelId", async (req): Promise<RouteView> => {
     const user = ctx.user(req);
     const { id, hotelId } = ctx.parse(stayParams, req.params);
-    const { role, routeId, tripId } = await guards.stop(user, id, "editor");
-    const { version } = ctx.parse(versionQuery, req.query);
-    const stored = await loadOrThrow(routeId);
-    if (!stored.stops.find((s) => s.id === id)?.stays.some((s) => s.hotel.id === hotelId)) throw notFound("Stay");
-    return afterWrite(routeId, await repos.routes.deleteStay(id, hotelId, version), role, { tripId, by: user.id });
+    const { version } = req.query as { version?: number };
+    return (await ctx.routeEdits.apply(user, { kind: "removeStay", stopId: id, hotelId }, version)).view;
   });
 
   // --- areas ----------------------------------------------------------------

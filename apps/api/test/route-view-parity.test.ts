@@ -40,6 +40,8 @@ const MOVED: ReadonlySet<RouteWrite["kind"]> = new Set([
   "addHomeLeg",
   "patchLeg",
   "deleteLeg",
+  "setStay",
+  "removeStay",
 ]);
 
 let h: Harness;

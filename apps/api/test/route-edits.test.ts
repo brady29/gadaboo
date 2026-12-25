@@ -1,7 +1,9 @@
-import { requestFor, type HubRef, type RouteView, type RouteWrite } from "@gadaboo/contracts";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { requestFor, type HubRef, type RouteView, type RouteWrite, type StayBody } from "@gadaboo/contracts";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { AppError } from "../src/errors";
 import { cypher } from "../src/repositories/queries";
+import type { BookingProvider } from "../src/services/booking/provider";
+import { createBookingSettler } from "../src/services/booking/service";
 import { signIn, startHarness, type Harness, type Response } from "./harness";
 import { routeKit, sendEdit } from "./route-kit";
 
@@ -15,6 +17,10 @@ let owner: Awaited<ReturnType<typeof signIn>>;
 let editor: Awaited<ReturnType<typeof signIn>>;
 let viewer: Awaited<ReturnType<typeof signIn>>;
 let stranger: Awaited<ReturnType<typeof signIn>>;
+/** Two hotels in the first Stop's city, and one in the second Stop's. The first Stop has `inn` on its shortlist. */
+let inn: string;
+let lodge: string;
+let elsewhere: string;
 
 const { listen, landAfter } = routeKit(() => h);
 const route = async () => (await owner.api.get<RouteView>(`/routes/${MAIN}`)).body;
@@ -24,6 +30,18 @@ const nights = (stopId: string, n: number): RouteWrite => ({ kind: "setNights", 
 const airport = (id: string): HubRef => ({ kind: "airport", id });
 const flight = { mode: "flight", from: airport("WUH"), to: airport("PEK") } as const;
 const addStop = (cityCode: string): RouteWrite => ({ kind: "addStop", routeId: MAIN, body: { cityCode, nights: 1 } });
+
+const setStay = (stopId: string, hotelId: string, body: Omit<StayBody, "version">) => ({ kind: "setStay" as const, stopId, hotelId, body });
+const stayAt = (view: RouteView, stopId: string, hotelId: string) => view.stops.find((s) => s.id === stopId)!.stays.find((s) => s.hotel.id === hotelId);
+
+/** Adds a hotel to a Trip, in an Area of its own. */
+async function addHotel(by: Awaited<ReturnType<typeof signIn>>, tripId: string, cityCode: string, name: string) {
+  const area = await by.api.post<{ id: string }>("/areas", { tripId, cityCode, name: `${name} area` });
+  expect(area.status).toBe(201);
+  const hotel = await by.api.post<{ id: string }>("/hotels", { tripId, areaId: area.body.id, name });
+  expect(hotel.status).toBe(201);
+  return hotel.body.id;
+}
 
 /** A refusal's status, code, message and details, the same shape from the module and over HTTP. */
 const told = (e: AppError | null) => e && { status: e.status, code: e.code, message: e.message, details: e.details };
@@ -46,6 +64,12 @@ beforeAll(async () => {
   expect(there.status).toBe(201);
   const home = await sendEdit(owner.api, requestFor(at.version + 1, { kind: "addHomeLeg", routeId: MAIN, body: flight }));
   expect(home.status).toBe(201);
+  // Hotels for the writes that change a Stay, one of them on the first Stop's shortlist.
+  inn = await addHotel(owner, TRIP, stops[0]!.city.code, "Edits Inn");
+  lodge = await addHotel(owner, TRIP, stops[0]!.city.code, "Edits Lodge");
+  elsewhere = await addHotel(owner, TRIP, stops[1]!.city.code, "Edits Elsewhere");
+  const listed = await sendEdit(owner.api, requestFor(at.version + 2, setStay(stops[0]!.id, inn, { status: "shortlist" })));
+  expect(listed.status).toBe(200);
 });
 
 afterAll(async () => {
@@ -237,6 +261,230 @@ describe("route edits: Legs", () => {
   });
 });
 
+describe("route edits: Stays", () => {
+  it("refuses a hotel from another Trip as not found", async () => {
+    const before = await route();
+    const { version } = before.route;
+    const { id: stopId, city } = before.stops[0]!;
+    const missing = { status: 404, code: "not_found", message: "Hotel not found" };
+    // One on another Trip of the editor's own, and one on a Trip they aren't on.
+    for (const by of [editor, stranger]) {
+      const trip = await by.api.post<{ id: string }>("/trips", { name: "Edits other hotels", startDate: "2027-09-01" });
+      const hotelId = await addHotel(by, trip.body.id, city.code, "Edits Foreign");
+      const good = setStay(stopId, hotelId, { status: "chosen" });
+      // It is told before a bad body, and before a stale version.
+      const bad = setStay(stopId, hotelId, { status: "bought" } as unknown as StayBody);
+      for (const [write, at] of [[good, version], [bad, version], [good, version - 1]] as const) {
+        expect(told(await refusal(h.routeEdits.apply(editor, write, at)))).toMatchObject(missing);
+        expect(answered(await sendEdit(editor.api, requestFor(at, write)))).toMatchObject(missing);
+      }
+    }
+    expect(await route()).toEqual(before);
+  });
+
+  it("refuses a hotel in another city", async () => {
+    const before = await route();
+    const { version } = before.route;
+    const [first, second] = before.stops;
+    const write = setStay(first!.id, elsewhere, { status: "chosen" });
+    const e = told(await refusal(h.routeEdits.apply(editor, write, version)));
+    expect(e).toMatchObject({ status: 400, code: "bad_request", message: `Edits Elsewhere is in ${second!.city.name}, not ${first!.city.name}` });
+    expect(answered(await sendEdit(editor.api, requestFor(version, write)))).toEqual(e);
+    // A stale version is told first.
+    expect(told(await refusal(h.routeEdits.apply(editor, write, version - 1)))).toMatchObject({ status: 409, details: { currentVersion: version } });
+    expect(await route()).toEqual(before);
+  });
+
+  it("a booking keeps the dates it had, and refuses check-out on or before check-in", async () => {
+    const start = await route();
+    const stop = start.stops[0]!;
+    expect(stop.nights).toBeGreaterThan(0);
+    // A new booking takes the Stop's dates.
+    let { view } = await h.routeEdits.apply(editor, setStay(stop.id, inn, { status: "booked" }), start.route.version);
+    expect(stayAt(view, stop.id, inn)).toMatchObject({ status: "booked", arrive: stop.arrive, depart: stop.depart });
+    const own = { arrive: "2027-01-10", depart: "2027-01-12" };
+    ({ view } = await h.routeEdits.apply(editor, setStay(stop.id, inn, { status: "booked", ...own, freeCancelUntil: "2027-01-05" }), view.route.version));
+    ({ view } = await h.routeEdits.apply(editor, setStay(stop.id, inn, { status: "booked", rooms: 3 }), view.route.version));
+    expect(stayAt(view, stop.id, inn)).toMatchObject({ status: "booked", rooms: 3, ...own, freeCancelUntil: "2027-01-05" });
+
+    // Only one date is given, so it is held against the one the booking has.
+    for (const body of [{ arrive: own.depart }, { arrive: "2027-01-13" }, { depart: own.arrive }]) {
+      const write = setStay(stop.id, inn, { status: "booked", ...body });
+      const e = told(await refusal(h.routeEdits.apply(editor, write, view.route.version)));
+      expect(e).toMatchObject({ status: 400, code: "bad_request", message: "Check-out has to be after check-in" });
+      expect(answered(await sendEdit(editor.api, requestFor(view.route.version, write)))).toEqual(e);
+    }
+    expect(await route()).toEqual({ ...view, role: "owner" });
+  });
+
+  it("choosing one hotel sends the Stop's other chosen hotel back to the shortlist", async () => {
+    const before = await route();
+    const { id: stopId } = before.stops[0]!;
+    const first = await h.routeEdits.apply(editor, setStay(stopId, inn, { status: "chosen" }), before.route.version);
+    expect(stayAt(first.view, stopId, inn)?.status).toBe("chosen");
+    const second = await h.routeEdits.apply(editor, setStay(stopId, lodge, { status: "chosen" }), first.view.route.version);
+    expect(second.added).toBeNull();
+    expect([inn, lodge].map((id) => stayAt(second.view, stopId, id)?.status)).toEqual(["shortlist", "chosen"]);
+    // Putting a hotel on the shortlist leaves the chosen one alone.
+    const third = await h.routeEdits.apply(editor, setStay(stopId, inn, { status: "shortlist" }), second.view.route.version);
+    expect([inn, lodge].map((id) => stayAt(third.view, stopId, id)?.status)).toEqual(["shortlist", "chosen"]);
+  });
+
+  it("leaves the chosen hotel alone when someone else saves before another is chosen", async () => {
+    const before = await route();
+    const { version } = before.route;
+    const { id: stopId } = before.stops[0]!;
+    expect(stayAt(before, stopId, lodge)?.status).toBe("chosen");
+    const race = landAfter(
+      (query) => query === cypher("routes/meta", h.db.dialect),
+      () => h.routeEdits.apply(owner, { kind: "patchStop", stopId, body: { notes: "Saved before the Stay" } }, version),
+    );
+    const e = await refusal(h.routeEdits.apply(editor, setStay(stopId, inn, { status: "chosen" }), version)).finally(race.stop);
+    expect(race.landed()).toBe(true);
+    expect(told(e)).toMatchObject({ status: 409, code: "version_conflict", details: { currentVersion: version + 1 } });
+    expect((await route()).stops[0]!.stays).toEqual(before.stops[0]!.stays);
+  });
+
+  it("a missing Stay wins over a stale version on removeStay", async () => {
+    const before = await route();
+    const { version } = before.route;
+    const write: RouteWrite = { kind: "removeStay", stopId: before.stops[0]!.id, hotelId: elsewhere };
+    for (const at of [version, version - 1]) {
+      const e = told(await refusal(h.routeEdits.apply(editor, write, at)));
+      expect(e).toMatchObject({ status: 404, code: "not_found", message: "Stay not found" });
+      expect(answered(await sendEdit(editor.api, requestFor(at, write)))).toEqual(e);
+    }
+    // The schema is checked before either.
+    expect(told(await refusal(h.routeEdits.apply(editor, write)))).toMatchObject({ status: 400, message: "Invalid request" });
+    expect(await route()).toEqual(before);
+  });
+
+  it("publishes one change for each write, directly and over HTTP", async () => {
+    const { id: stopId } = (await route()).stops[1]!;
+    const writes: RouteWrite[] = [setStay(stopId, elsewhere, { status: "chosen" }), { kind: "removeStay", stopId, hotelId: elsewhere }];
+    for (const how of ["direct", "http"] as const) {
+      for (const write of writes) {
+        const { version } = (await route()).route;
+        const heard = listen(TRIP);
+        if (how === "direct") await h.routeEdits.apply(editor, write, version);
+        else expect((await sendEdit(editor.api, requestFor(version, write))).status).toBe(200);
+        heard.stop();
+        expect([how, write.kind, heard.changes]).toEqual([how, write.kind, [{ kind: "route", routeId: MAIN, by: editor.id }]]);
+        const after = await route();
+        expect(after.route.version).toBe(version + 1);
+        expect(stayAt(after, stopId, elsewhere)?.status).toBe(write.kind === "setStay" ? "chosen" : undefined);
+      }
+    }
+  });
+});
+
+describe("route edits: a paid booking", () => {
+  const dates = (view: RouteView, stopId: string, hotelId: string) => {
+    const stay = stayAt(view, stopId, hotelId);
+    return stay && { status: stay.status, rooms: stay.rooms ?? null, arrive: stay.arrive ?? null, depart: stay.depart ?? null, freeCancelUntil: stay.freeCancelUntil ?? null };
+  };
+
+  it("records a paid booking for a buyer who is now a viewer, with the booking's dates or none", async () => {
+    const start = await route();
+    const { id: stopId } = start.stops[0]!;
+    await h.routeEdits.apply(editor, setStay(stopId, inn, { status: "chosen" }), start.route.version);
+    const own = { arrive: "2027-01-10", depart: "2027-01-12" };
+    const none = { arrive: null, depart: null };
+    const cases: [string, string, Omit<StayBody, "version">, object][] = [
+      [lodge, inn, { status: "booked", rooms: 2 }, { rooms: 2, ...none, freeCancelUntil: null }],
+      [inn, lodge, { status: "booked", rooms: 1, ...own, freeCancelUntil: "2027-01-05" }, { rooms: 1, ...own, freeCancelUntil: "2027-01-05" }],
+      // One date, or dates the wrong way round, count as none, whatever the Stay had before.
+      [inn, lodge, { status: "booked", rooms: 1, arrive: own.arrive }, { rooms: 1, ...none, freeCancelUntil: null }],
+      [inn, lodge, { status: "booked", rooms: 1, arrive: own.depart, depart: own.arrive }, { rooms: 1, ...none, freeCancelUntil: null }],
+    ];
+    for (const [hotelId, other, body, kept] of cases) {
+      const { version } = (await route()).route;
+      const heard = listen(TRIP);
+      expect(await h.routeEdits.record(setStay(stopId, hotelId, body), viewer.id)).toBe("recorded");
+      heard.stop();
+      const after = await route();
+      expect(dates(after, stopId, hotelId)).toEqual({ status: "booked", ...kept });
+      expect(dates(after, stopId, other)).toMatchObject({ status: "shortlist", ...none });
+      expect(after.route.version).toBe(version + 1);
+      expect(heard.changes).toEqual([{ kind: "route", routeId: MAIN, by: "system" }]);
+    }
+  });
+
+  it("answers gone for a Stop that doesn't exist, and publishes nothing", async () => {
+    const before = await route();
+    const heard = listen(TRIP);
+    expect(await h.routeEdits.record(setStay("st-never-was", inn, { status: "booked" }), viewer.id)).toBe("gone");
+    heard.stop();
+    expect(heard.changes).toEqual([]);
+    expect(await route()).toEqual(before);
+  });
+
+  it("tries again when someone else saves first", async () => {
+    const before = await route();
+    const { version } = before.route;
+    const { id: stopId } = before.stops[0]!;
+    const race = landAfter(
+      (query) => query === cypher("routes/meta", h.db.dialect),
+      () => h.routeEdits.apply(owner, { kind: "patchStop", stopId, body: { notes: "Saved before the booking" } }, version),
+    );
+    expect(await h.routeEdits.record(setStay(stopId, lodge, { status: "booked", rooms: 4 }), viewer.id).finally(race.stop)).toBe("recorded");
+    expect(race.landed()).toBe(true);
+    const after = await route();
+    expect(after.route.version).toBe(version + 2);
+    expect(after.stops[0]!.notes).toBe("Saved before the booking");
+    expect(dates(after, stopId, lodge)).toMatchObject({ status: "booked", rooms: 4 });
+  });
+
+  it("gives up after 3 tries, and changes and publishes nothing", async () => {
+    const before = await route();
+    const { id: stopId } = before.stops[0]!;
+    const real = h.db.query.bind(h.db);
+    let tries = 0;
+    // Every try finds that the Route has moved on.
+    const spy = vi.spyOn(h.db, "query").mockImplementation(async (query, params, options) => {
+      if (query !== cypher("stays/set", h.db.dialect)) return (await real(query, params, options)) as never[];
+      tries += 1;
+      return [];
+    });
+    const heard = listen(TRIP);
+    const outcome = await h.routeEdits.record(setStay(stopId, inn, { status: "booked" }), viewer.id).finally(() => spy.mockRestore());
+    heard.stop();
+    expect([outcome, tries]).toEqual(["kept_changing", 3]);
+    expect(heard.changes).toEqual([]);
+    expect(await route()).toEqual(before);
+  });
+
+  it("is how a confirmed checkout books its Stay, which leaves the Route's live change to it", async () => {
+    const { id: stopId } = (await route()).stops[0]!;
+    const booking = { id: "bk-edits", tripId: TRIP, userId: viewer.id, provider: "demo", kind: "stay", status: "pending", stopId, routeId: MAIN, hotelId: inn, title: "Edits Inn", offerTitle: "Room", date: "2027-01-10", endDate: "2027-01-12", people: 3, amount: 100, currency: "CAD", freeCancelUntil: "2027-01-05" };
+    const settle = async (record: Harness["routeEdits"]["record"]) => {
+      const notify = vi.fn();
+      const warn = vi.fn();
+      const ctx = {
+        repos: { bookingRecords: { get: async () => booking, update: async () => {} } },
+        routeEdits: { record },
+        notices: { send: async () => ({ status: "sent" }) },
+        notify,
+        log: { warn },
+      };
+      const settler = createBookingSettler(ctx as unknown as Parameters<typeof createBookingSettler>[0], { id: "demo", name: "Demo Tours" } as BookingProvider);
+      const heard = listen(TRIP);
+      expect(await settler.apply({ type: "confirmed", bookingId: booking.id, sessionId: null, reference: "R1" } as Parameters<typeof settler.apply>[0])).toBe("applied");
+      heard.stop();
+      expect(notify.mock.calls).toEqual([[TRIP, { kind: "activities" }, "system"]]);
+      return { heard: heard.changes, warnings: warn.mock.calls };
+    };
+
+    expect(await settle(h.routeEdits.record)).toEqual({ heard: [{ kind: "route", routeId: MAIN, by: "system" }], warnings: [] });
+    expect(dates(await route(), stopId, inn)).toEqual({ status: "booked", rooms: 2, arrive: booking.date, depart: booking.endDate, freeCancelUntil: booking.freeCancelUntil });
+    expect(await settle(async () => "gone")).toEqual({ heard: [], warnings: [] });
+    expect(await settle(async () => "kept_changing")).toEqual({
+      heard: [],
+      warnings: [[{ bookingId: booking.id }, "booking: the route kept changing, so the stay wasn't marked booked"]],
+    });
+  });
+});
+
 describe("route edits: refusals", () => {
   it.each([
     ["a stranger", () => stranger, 404, "not_found"],
@@ -329,7 +577,8 @@ describe("route edits: refusals", () => {
     const badStop = { kind: "patchStop", stopId, body: { nights: "many" } } as unknown as RouteWrite;
     const badLeg = { kind: "patchLeg", legId: before.stops[0]!.legs[0]!.id, body: { mode: "rocket" } } as unknown as RouteWrite;
     const badHome = { kind: "patchLeg", legId: before.homeLegs[0]!.id, body: { mode: "rocket" } } as unknown as RouteWrite;
-    for (const [write, what] of [[bad, "Route"], [badStop, "Stop"], [badLeg, "Leg"], [badHome, "Leg"]] as const) {
+    const badStay = setStay(stopId, inn, { status: "bought" } as unknown as StayBody);
+    for (const [write, what] of [[bad, "Route"], [badStop, "Stop"], [badLeg, "Leg"], [badHome, "Leg"], [badStay, "Stop"]] as const) {
       const notFound = { status: 404, code: "not_found", message: `${what} not found` };
       expect(told(await refusal(h.routeEdits.apply(stranger, write)))).toMatchObject(notFound);
       expect(answered(await sendEdit(stranger.api, requestFor(before.route.version, write)))).toMatchObject(notFound);
@@ -349,6 +598,7 @@ describe("route edits: refusals", () => {
         ["POST", `/stops/${stopId}/legs`],
         ["POST", `/routes/${MAIN}/home-legs`],
         ["PATCH", `/legs/${before.stops[0]!.legs[0]!.id}`],
+        ["PUT", `/stops/${stopId}/stays/${inn}`],
       ] as const) {
         const res = await h.app.inject({ method, url, payload, headers: { authorization: `Bearer ${editor.token}`, "content-type": "application/json" } });
         expect([method, url, payload, res.statusCode, res.json().error.code, res.json().error.message]).toEqual([method, url, payload, 400, "bad_request", "Invalid request"]);
@@ -376,7 +626,12 @@ describe("route edits: refusals", () => {
     ["deleteLeg on a Leg home", (v) => ({ kind: "deleteLeg", legId: v.homeLegs[0]!.id })],
   ];
 
-  it.each([...STOP_KINDS, ...LEG_KINDS])("%s: HTTP and the module refuse a viewer and a stale version alike", async (_kind, make) => {
+  const STAY_KINDS: [RouteWrite["kind"], (view: RouteView) => RouteWrite][] = [
+    ["setStay", (v) => setStay(v.stops[0]!.id, lodge, { status: "chosen", rooms: 9 })],
+    ["removeStay", (v) => ({ kind: "removeStay", stopId: v.stops[0]!.id, hotelId: inn })],
+  ];
+
+  it.each([...STOP_KINDS, ...LEG_KINDS, ...STAY_KINDS])("%s: HTTP and the module refuse a viewer and a stale version alike", async (_kind, make) => {
     const before = await route();
     const { version } = before.route;
     const write = make(before);

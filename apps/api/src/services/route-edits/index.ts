@@ -1,7 +1,7 @@
 /**
  * The one place a Route write is checked and made (ADR 0006). The HTTP routes are adapters over it. Each kind's own
- * checks live beside it (`stops.ts`, `legs.ts`). This file holds what every write shares: who may make it, its
- * schema, the answer when someone else saved first, the live update and the Route view.
+ * checks live beside it (`stops.ts`, `legs.ts`, `stays.ts`). This file holds what every write shares: who may make it,
+ * its schema, the answer when someone else saved first, the live update and the Route view.
  */
 import { parseWrite, type Role, type RouteView, type RouteWrite } from "@gadaboo/contracts";
 import type { AppContext } from "../../app";
@@ -9,6 +9,7 @@ import { badRequest, forbidden, notFound, versionConflict } from "../../errors";
 import type { StoredRoute } from "../../repositories";
 import { buildRouteView } from "../route-view";
 import { createLegWrites } from "./legs";
+import { createStayWrites } from "./stays";
 import { createStopWrites } from "./stops";
 
 /** Who is making the write. An `AuthUser` fits. */
@@ -23,6 +24,9 @@ export interface Applied {
   added: string | null;
 }
 
+/** "gone": the Stop or its Route no longer exists. "kept_changing": all 3 tries lost to another save. */
+export type Recorded = "recorded" | "gone" | "kept_changing";
+
 export interface RouteEdits {
   /** The Route as this Member sees it. 404 for someone not on the Trip. */
   view(editor: Editor, routeId: string): Promise<RouteView>;
@@ -31,6 +35,12 @@ export interface RouteEdits {
    * write's body nor its version, so a caller can pass both as they came.
    */
   apply(editor: Editor, write: RouteWrite, version?: number): Promise<Applied>;
+  /**
+   * Records on the Route something that already happened outside Gadaboo (a paid booking). No role check: the money
+   * has moved, whatever the buyer's role is now. Made at the Route's current version, tried 3 times if it moved,
+   * published as "system".
+   */
+  record(write: Write<"setStay">, buyerId: string): Promise<Recorded>;
 }
 
 export type RouteEditsContext = Pick<AppContext, "repos" | "guards" | "notify" | "ideas" | "media">;
@@ -73,6 +83,7 @@ export function createRouteEdits(ctx: RouteEditsContext): RouteEdits {
 
   const stops = createStopWrites({ repos, load });
   const legs = createLegWrites({ repos, load });
+  const stays = createStayWrites({ repos, load });
 
   async function viewAs(role: Role, routeId: string): Promise<RouteView> {
     const built = buildRouteView(await load(routeId), role);
@@ -83,7 +94,10 @@ export function createRouteEdits(ctx: RouteEditsContext): RouteEdits {
     return built;
   }
 
-  /** Checks the role on what this kind of write changes, and finds the Route it is on. Other ids it carries don't count. */
+  /**
+   * Checks the role on what this kind of write changes, and finds the Route it is on. Other ids it carries don't count,
+   * except a Stay's hotel, which has to be on the same Trip.
+   */
   async function guard(editor: Editor, write: RouteWrite): Promise<WriteContext> {
     switch (write.kind) {
       case "patchRoute":
@@ -97,11 +111,16 @@ export function createRouteEdits(ctx: RouteEditsContext): RouteEdits {
       case "patchStop":
       case "deleteStop":
       case "addLeg":
-      case "setStay":
       case "removeStay":
       case "plan":
       case "unplan": {
         const { role, tripId, routeId } = await guards.stop(editor, write.stopId, "editor");
+        return { editor, role, tripId, routeId, stopId: write.stopId };
+      }
+      case "setStay": {
+        const { role, tripId, routeId } = await guards.stop(editor, write.stopId, "editor");
+        const hotel = await guards.hotel(editor, write.hotelId, "viewer");
+        if (hotel.tripId !== tripId) throw notFound("Hotel");
         return { editor, role, tripId, routeId, stopId: write.stopId };
       }
       case "patchLeg":
@@ -114,32 +133,38 @@ export function createRouteEdits(ctx: RouteEditsContext): RouteEdits {
 
   /** Runs the kind's own checks and its write. */
   async function make(write: RouteWrite, found: WriteContext, version: number | undefined): Promise<Written> {
-    // Planning an Idea takes no version.
-    if (write.kind === "plan" || write.kind === "unplan") throw new Error("not moved yet");
-    if (version === undefined) throw new Error(`${write.kind} needs a version, and its schema let it through without one`);
-    const at: VersionedContext = { ...found, version };
+    /** For every kind but `plan` and `unplan`, which take no version. */
+    const at = (): VersionedContext => {
+      if (version === undefined) throw new Error(`${write.kind} needs a version, and its schema let it through without one`);
+      return { ...found, version };
+    };
     switch (write.kind) {
       case "patchRoute":
-        return stops.patchRoute(write, at);
+        return stops.patchRoute(write, at());
       case "addStop":
-        return stops.addStop(write, at);
+        return stops.addStop(write, at());
       case "reorder":
-        return stops.reorder(write, at);
+        return stops.reorder(write, at());
       case "setNights":
-        return stops.setNights(write, at);
+        return stops.setNights(write, at());
       case "patchStop":
-        return stops.patchStop(write, at);
+        return stops.patchStop(write, at());
       case "deleteStop":
-        return stops.deleteStop(write, at);
+        return stops.deleteStop(write, at());
       case "addLeg":
-        return legs.addLeg(write, at);
+        return legs.addLeg(write, at());
       case "addHomeLeg":
-        return legs.addHomeLeg(write, at);
+        return legs.addHomeLeg(write, at());
       case "patchLeg":
-        return legs.patchLeg(write, at);
+        return legs.patchLeg(write, at());
       case "deleteLeg":
-        return legs.deleteLeg(write, at);
-      default:
+        return legs.deleteLeg(write, at());
+      case "setStay":
+        return stays.setStay(write, at());
+      case "removeStay":
+        return stays.removeStay(write, at());
+      case "plan":
+      case "unplan":
         throw new Error("not moved yet");
     }
   }
@@ -160,6 +185,23 @@ export function createRouteEdits(ctx: RouteEditsContext): RouteEdits {
       if (!saved) throw versionConflict((await load(routeId)).route.version);
       ctx.notify(tripId, { kind: "route", routeId }, editor.id);
       return { view: await viewAs(role, routeId), added: added ?? null };
+    },
+
+    async record(write, buyerId) {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        // Only to find the Route. The role it answers doesn't count.
+        const found = await repos.access.stopRole(write.stopId, buyerId);
+        if (!found?.routeId) return "gone";
+        const { tripId, routeId } = found;
+        const stored = await repos.routes.load(routeId);
+        if (!stored?.stops.some((s) => s.id === write.stopId)) return "gone";
+        const { saved } = await stays.recordStay(write, stored.route.version);
+        if (saved) {
+          ctx.notify(tripId, { kind: "route", routeId }, "system");
+          return "recorded";
+        }
+      }
+      return "kept_changing";
     },
   };
 }

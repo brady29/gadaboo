@@ -9,18 +9,16 @@ import {
   type SetNightsBody,
   type StopLibrary,
 } from "@gadaboo/contracts";
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../app";
 import { badRequest, notFound } from "../errors";
 import { routeToIcs, routeToText } from "../services/export";
 import { buildRouteView } from "../services/route-view";
+import { sent } from "./sent";
 
 const idParams = z.object({ id: z.string().min(1) });
 const planParams = z.object({ id: z.string().min(1), activityId: z.string().min(1) });
-
-/** The body as it came. `ctx.routeEdits.apply` checks it, after the role. */
-export const sent = <T>(req: FastifyRequest) => (req.body ?? {}) as T;
 
 export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
   const { repos, guards } = ctx;

@@ -38,8 +38,9 @@ export interface ChatRouteOptions {
 }
 
 /**
- * Trip chat (feature 7). Access is checked first. Then everything answers 404 unless CHAT=on, except
- * GET /trips/:id/chat/unread, which says whether chat is on so the web knows to show the tab.
+ * Trip chat (feature 7). Everything answers 404 unless CHAT=on, except GET /trips/:id/chat/unread, which says whether
+ * chat is on so the web knows to show the tab. The Trip's routes check the role before that. The /messages/:id routes
+ * check only sign-in before it, and the chat service checks their own rule (the author, an owner or an editor) after.
  */
 export function chatRoutes(app: FastifyInstance, ctx: AppContext, options: ChatRouteOptions) {
   // @gadaboo is the trip assistant, answering in the group.

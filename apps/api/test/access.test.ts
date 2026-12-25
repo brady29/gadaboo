@@ -15,8 +15,6 @@ import { sendEdit } from "./route-kit";
 const TRIP = "asia-2027";
 const MAIN = "route-main";
 
-/** Routes still to declare. Each later task lowers it, and it goes once every route declares its access. */
-const NOT_YET = 0;
 /** Routes that check by their own rule, and the test file that proves each refuses. */
 const OWN: Record<string, string> = {
   "POST /invites/:token/accept": "api.test.ts",
@@ -142,8 +140,8 @@ const send = (r: Guarded, who: Person | null) => request(r, who, { [r.from]: ids
 const roleBelow = (r: Guarded) => ({ viewer: null, editor: { name: "viewer", ...viewer }, owner: { name: "editor", ...editor } })[r.minimum];
 
 describe("the table of routes", () => {
-  it("no more than NOT_YET routes are undeclared", () => {
-    expect(h.app.routeTable.filter((r) => !r.access).length).toBeLessThanOrEqual(NOT_YET);
+  it("every route declares its access", () => {
+    expect(h.app.routeTable.filter((r) => !r.access).map((r) => `${r.method} ${r.url}`)).toEqual([]);
   });
 
   it("the routes only a setting turns on declare their access too", async () => {
@@ -296,12 +294,11 @@ describe("the hook, on routes made for this test", () => {
     // In a scope inside a scope, as the upload routes are.
     await app.register(async (outer) => {
       await outer.register(async (scope) => {
-        const add = (url: string, access?: Access, needsAccount = false) =>
-          scope.get(url, { config: { ...(access ? { access } : {}), needsAccount } }, async (req) => {
+        const add = (url: string, access: Access, needsAccount = false) =>
+          scope.get(url, { config: { access, needsAccount } }, async (req) => {
             ran.push(url);
             return { granted: req.granted ?? null };
           });
-        add("/made/undeclared");
         add("/made/public", "public");
         add("/made/user", "user");
         add("/made/own", { own: "a test" });
@@ -322,11 +319,10 @@ describe("the hook, on routes made for this test", () => {
     return { status: res.status, body: res.body, ran };
   };
 
-  it("runs nothing for a route that declares nothing, and lets anyone call a public one", async () => {
-    for (const url of ["/made/undeclared", "/made/public"]) {
-      expect(await get(url)).toEqual({ status: 200, body: { granted: null }, ran: [url] });
-      expect(await get(url, stranger.token)).toEqual({ status: 200, body: { granted: null }, ran: [url] });
-    }
+  it("lets anyone call a public route, signed in or not", async () => {
+    const url = "/made/public";
+    expect(await get(url)).toEqual({ status: 200, body: { granted: null }, ran: [url] });
+    expect(await get(url, stranger.token)).toEqual({ status: 200, body: { granted: null }, ran: [url] });
   });
 
   it("lets anyone signed in call a `user` or `own` route, and stops the rest before the handler", async () => {
@@ -376,12 +372,70 @@ describe("a route whose declaration is malformed", () => {
     await expect(app.ready().then(() => "registered")).rejects.toThrow("POST /made/bad/:id");
     await app.close().catch(() => {});
   });
+});
 
-  it("a route that declares nothing still registers", async () => {
-    const app = await buildApp({ config: h.config, db: h.db, logger: false, modelAdapter: null });
-    app.get("/made/none", async () => "ran");
-    app.get("/made/none-either", { config: { needsAccount: false } }, async () => "ran");
-    await app.ready();
-    await app.close();
+describe("a route that declares nothing", () => {
+  /** The app with more routes, started, since a plugin's error comes out when the app starts. */
+  const buildWith = async (extraRoutes: (app: FastifyInstance) => void) => {
+    const made = await startInstance(h, { extraRoutes });
+    try {
+      await made.app.ready();
+      return made;
+    } catch (error) {
+      await made.close().catch(() => {});
+      throw error;
+    }
+  };
+  /** Why the app didn't build, or "registered". */
+  const outcome = (extraRoutes: (app: FastifyInstance) => void) =>
+    buildWith(extraRoutes).then(
+      async (made) => {
+        await made.close();
+        return "registered";
+      },
+      (error: Error) => error.message,
+    );
+
+  it.each<[string, (app: FastifyInstance) => void, string]>([
+    ["a short form", (app) => app.get("/undeclared", async () => "x"), "GET /undeclared"],
+    ["a config that says something else", (app) => app.get("/undeclared", { config: { needsAccount: false } }, async () => "x"), "GET /undeclared"],
+    ["app.route with two methods", (app) => app.route({ method: ["PUT", "PATCH"], url: "/undeclared", handler: async () => "x" }), "PUT,PATCH /undeclared"],
+    [
+      "a scope inside a scope",
+      (app) =>
+        void app.register(async (outer) => {
+          await outer.register(async (scope) => void scope.post("/undeclared", async () => "x"));
+        }),
+      "POST /undeclared",
+    ],
+    // Only the CORS plugin's own catch-all may declare nothing.
+    ["another OPTIONS route", (app) => app.options("/something", async () => "x"), "OPTIONS /something"],
+    ["a catch-all for another method", (app) => app.get("*", async () => "x"), "GET *"],
+  ])("can't be registered: %s", async (_what, extraRoutes, route) => {
+    expect(await outcome(extraRoutes)).toBe(`${route} declares no access`);
+  });
+
+  it("registers once it declares its access", async () => {
+    const made = await buildWith((app) => app.get("/declared", { config: { access: "public" } }, async () => "x"));
+    try {
+      expect(made.app.routeTable).toContainEqual({ method: "GET", url: "/declared", access: "public" });
+      expect((await client(made.app).get("/declared")).text).toBe("x");
+    } finally {
+      await made.close();
+    }
+  });
+
+  it("the CORS plugin's catch-all still answers a preflight", async () => {
+    const made = await startInstance(h, { config: { WEB_ORIGIN: "https://gadaboo.test" } });
+    try {
+      const res = await made.app.inject({
+        method: "OPTIONS",
+        url: `/trips/${TRIP}/graph`,
+        headers: { origin: "https://gadaboo.test", "access-control-request-method": "GET" },
+      });
+      expect([res.statusCode, res.headers["access-control-allow-origin"]]).toEqual([204, "https://gadaboo.test"]);
+    } finally {
+      await made.close();
+    }
   });
 });

@@ -107,7 +107,7 @@ declare module "fastify" {
     demoMessage?: string;
     /** A guest can't call this route (any method): it answers `sign_up_needed`, and the web opens the sign-up sheet. */
     needsAccount?: boolean;
-    /** Who may call this route (access.ts). The app checks it before the handler. */
+    /** Who may call this route (access.ts). The app checks it before the handler, and won't register a route without it. */
     access?: Access;
   }
 }
@@ -204,6 +204,8 @@ export interface BuildOptions extends ModuleOptions {
   onError?: (error: unknown, context: { method: string; route: string }) => void;
   /** Hands the built context to tests, which call modules (member actions, the live hub) directly. */
   expose?: (ctx: AppContext) => void;
+  /** For tests only: adds routes once the app has its own. They declare their access like any other. */
+  extraRoutes?: (app: FastifyInstance) => void;
 }
 
 /** The header that marks a request this process made to itself (ctx.inject). */
@@ -215,6 +217,7 @@ export async function buildApp({
   logger = true,
   onError,
   expose,
+  extraRoutes,
   pushSender,
   mailer,
   nativePushSender,
@@ -241,12 +244,18 @@ export async function buildApp({
   // First, so a request's span wraps every other hook, the handler, the database and the AI (off without a tracer).
   traceRequests(app);
 
-  // Before any route, so the table has them all. A malformed declaration fails here, before the app can start.
+  // Before any route, so the table has them all. A route with no declaration, or a malformed one, fails here, before the
+  // app can start.
   const routeTable: RouteEntry[] = [];
   app.decorate("routeTable", routeTable);
   app.addHook("onRoute", ({ method, url, config: declared }) => {
-    if (declared?.access !== undefined) checkDeclared(declared.access, `${[method].flat().join(",")} ${url}`);
-    for (const m of [method].flat()) {
+    const methods = [method].flat();
+    const route = `${methods.join(",")} ${url}`;
+    // The one route let through is the catch-all @fastify/cors adds for preflights. The plugin answers those in its own
+    // hook, and the route's handler gives nothing away.
+    if (declared?.access !== undefined) checkDeclared(declared.access, route);
+    else if (route !== "OPTIONS *") throw new Error(`${route} declares no access`);
+    for (const m of methods) {
       if (m !== "HEAD" && m !== "OPTIONS") routeTable.push({ method: m, url, access: declared?.access });
     }
   });
@@ -382,7 +391,7 @@ export async function buildApp({
   // guest blocks, because that one stops early when there is no token.
   app.addHook("preHandler", async (req) => {
     const { access } = req.routeOptions.config;
-    if (!access) return;
+    if (!access) return; // A path with no route, or the CORS catch-all.
     const granted = await checkAccess(access, req, ctx.guards, ctx.user);
     if (granted) req.granted = granted;
   });
@@ -459,6 +468,7 @@ export async function buildApp({
     });
     nearbyRoutes(scope, ctx, { weatherFetch });
   });
+  extraRoutes?.(app);
 
   return app;
 }

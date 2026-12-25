@@ -181,11 +181,20 @@ export async function startHarness(
  */
 export async function startInstance(
   h: Harness,
-  options: { modelAdapter?: ModelAdapter; config?: Partial<Config> } = {},
+  options: { modelAdapter?: ModelAdapter; config?: Partial<Config>; extraRoutes?: (app: FastifyInstance) => void } = {},
 ): Promise<{ app: FastifyInstance; close(): Promise<void> }> {
   const config = { ...h.config, ...options.config };
   const db = await createGraphClient(config);
-  const app = await buildApp({ config, db, logger: false, modelAdapter: options.modelAdapter ?? null });
+  const app = await buildApp({
+    config,
+    db,
+    logger: false,
+    modelAdapter: options.modelAdapter ?? null,
+    ...(options.extraRoutes ? { extraRoutes: options.extraRoutes } : {}),
+  }).catch(async (error: unknown) => {
+    await db.close();
+    throw error;
+  });
   return {
     app,
     async close() {

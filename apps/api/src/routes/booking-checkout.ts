@@ -33,8 +33,9 @@ const bookingOff = () => new AppError(404, "not_found", "Booking inside Gadaboo 
  * the provider's page, and the provider's signed webhook settles the record: the stay or activity shows as booked with
  * its reference, and the member gets a booking_confirmed notice. Gadaboo never takes card details.
  *
- * With no provider (the default) nothing can be booked and the web keeps the affiliate links. Access is checked first.
- * Then offers and checkout answer 404, and so does the webhook.
+ * With no provider (the default) nothing can be booked and the web keeps the affiliate links. Offers, checkout and the
+ * webhook answer 404. The offers check the role before that. Checkout checks only sign-in before it, and its guards
+ * run after.
  */
 export function bookingCheckoutRoutes(app: FastifyInstance, ctx: AppContext) {
   const { repos, guards, config } = ctx;

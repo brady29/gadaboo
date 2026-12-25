@@ -13,13 +13,11 @@ const idParams = z.object({ id: z.string().min(1) });
  * Inside Airbnb aggregates (CC BY 4.0): no listing ids, host ids, names or links to individual listings exist in the graph.
  */
 export function stayRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { repos, guards } = ctx;
+  const { repos } = ctx;
 
   /** The Area's stay card: score with its parts, the sentence that explains it, snapshot date and a coverage note. */
-  app.get("/areas/:id/stay", async (req): Promise<AreaStay> => {
-    const user = ctx.user(req);
+  app.get("/areas/:id/stay", { config: { access: { area: "viewer" } } }, async (req): Promise<AreaStay> => {
     const { id } = ctx.parse(idParams, req.params);
-    await guards.area(user, id, "viewer");
     const area = await repos.stay.areaCard(id);
     if (!area) throw notFound("Area");
     const [load, market] = await Promise.all([repos.stay.latestLoad(), repos.stay.cityMarket(area.cityCode)]);
@@ -30,10 +28,7 @@ export function stayRoutes(app: FastifyInstance, ctx: AppContext) {
    * H3 cells for the "Stay prices" map layer: for a city, a viewport (bbox=minLon,minLat,maxLon,maxLat) or both. At most
    * `limit` cells (default 1500); `truncated` says when more matched.
    */
-  app.get("/trips/:id/stay/cells", async (req): Promise<StayCellsResponse> => {
-    const user = ctx.user(req);
-    const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "viewer");
+  app.get("/trips/:id/stay/cells", { config: { access: { trip: "viewer" } } }, async (req): Promise<StayCellsResponse> => {
     const query = ctx.parse(stayCellsQuery, req.query);
     const [markets, load] = await Promise.all([
       repos.stay.markets({ ...(query.city ? { city: query.city } : {}), ...(query.bbox ? { bbox: query.bbox } : {}), layer: query.layer }),
@@ -48,10 +43,8 @@ export function stayRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Open-data hotels (Overture, Foursquare, OpenStreetMap) inside the Area's radius, best first. Never priced, never booked. */
-  app.get("/areas/:id/hotel-suggestions", async (req): Promise<HotelSuggestionsResponse> => {
-    const user = ctx.user(req);
+  app.get("/areas/:id/hotel-suggestions", { config: { access: { area: "viewer" } } }, async (req): Promise<HotelSuggestionsResponse> => {
     const { id } = ctx.parse(idParams, req.params);
-    await guards.area(user, id, "viewer");
     const { limit } = ctx.parse(hotelSuggestionsQuery, req.query);
     const area = await repos.stay.areaCard(id);
     if (!area) throw notFound("Area");

@@ -111,6 +111,13 @@ describe("route edits: the view", () => {
     expect(seen).toEqual((await viewer.api.get<RouteView>(`/routes/${MAIN}`)).body);
     expect(told(await refusal(h.routeEdits.view(stranger, MAIN)))).toMatchObject({ status: 404, code: "not_found", message: "Route not found" });
   });
+
+  it("over HTTP, and as a file to download, is not found for a stranger", async () => {
+    for (const path of [`/routes/${MAIN}`, `/routes/${MAIN}/export.txt`, `/routes/${MAIN}/export.ics`]) {
+      expect((await viewer.api.get(path)).status).toBe(200);
+      expect(answered(await stranger.api.get(path))).toMatchObject({ status: 404, code: "not_found", message: "Route not found" });
+    }
+  });
 });
 
 describe("route edits: a write", () => {

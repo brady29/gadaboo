@@ -16,9 +16,31 @@ const TRIP = "asia-2027";
 const MAIN = "route-main";
 
 /** Routes still to declare. Each later task lowers it, and it goes once every route declares its access. */
-const NOT_YET = 206;
+const NOT_YET = 134;
 /** Routes that check by their own rule, and the test file that proves each refuses. */
-const OWN: Record<string, string> = {};
+const OWN: Record<string, string> = {
+  "POST /invites/:token/accept": "api.test.ts",
+  "DELETE /activities/:id/save": "map.test.ts",
+  "PUT /activities/:id/save": "map.test.ts",
+  // The Route edits module checks the role on these.
+  "GET /routes/:id": "route-edits.test.ts",
+  "GET /routes/:id/export.ics": "route-edits.test.ts",
+  "GET /routes/:id/export.txt": "route-edits.test.ts",
+  "DELETE /legs/:id": "route-edits.test.ts",
+  "DELETE /stops/:id": "route-edits.test.ts",
+  "DELETE /stops/:id/plans/:activityId": "route-edits.test.ts",
+  "DELETE /stops/:id/stays/:hotelId": "route-edits.test.ts",
+  "PATCH /legs/:id": "route-edits.test.ts",
+  "PATCH /routes/:id": "route-edits.test.ts",
+  "PATCH /stops/:id": "route-edits.test.ts",
+  "POST /routes/:id/home-legs": "route-edits.test.ts",
+  "POST /routes/:id/stops": "route-edits.test.ts",
+  "POST /stops/:id/legs": "route-edits.test.ts",
+  "PUT /routes/:id/nights": "route-edits.test.ts",
+  "PUT /routes/:id/order": "route-edits.test.ts",
+  "PUT /stops/:id/plans/:activityId": "route-edits.test.ts",
+  "PUT /stops/:id/stays/:hotelId": "route-edits.test.ts",
+};
 
 type Person = Awaited<ReturnType<typeof signIn>>;
 
@@ -180,6 +202,18 @@ describe("refusals", () => {
   it("a stranger who sends a bad body is told not found", async () => {
     expect((await stranger.api.post("/activities", { tripId: TRIP })).status).toBe(404);
     expect((await owner.api.post("/activities", { tripId: TRIP })).status).toBe(400);
+  });
+
+  it("a route guarded on two ids refuses someone who may see only the first", async () => {
+    const theirs = await stranger.api.post<{ id: string; routeId: string }>("/trips", { name: "Access elsewhere", startDate: "2027-09-01" });
+    expect(theirs.status).toBe(201);
+    const compare = async (a: string, b: string) => {
+      const res = await stranger.api.get(`/compare?a=${a}&b=${b}`);
+      return [res.status, res.body.error?.message];
+    };
+    expect(await compare(theirs.body.routeId, theirs.body.routeId)).toEqual([200, undefined]);
+    expect(await compare(theirs.body.routeId, MAIN)).toEqual([404, "Route not found"]);
+    expect(await compare(MAIN, theirs.body.routeId)).toEqual([404, "Route not found"]);
   });
 
   it("HEAD is refused like GET", async () => {

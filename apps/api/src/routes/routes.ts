@@ -19,7 +19,7 @@ const idParams = z.object({ id: z.string().min(1) });
 const planParams = z.object({ id: z.string().min(1), activityId: z.string().min(1) });
 
 export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { repos, guards } = ctx;
+  const { repos } = ctx;
 
   async function loadOrThrow(routeId: string) {
     const stored = await repos.routes.load(routeId);
@@ -28,34 +28,33 @@ export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
   }
 
   /** Stops, cities, planned activities, computed dates and checks. */
-  app.get("/routes/:id", async (req) => {
+  app.get("/routes/:id", { config: { access: { own: "route view" } } }, async (req) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     return ctx.routeEdits.view(user, id);
   });
 
   /** Rename, tags, isCurrent. */
-  app.patch("/routes/:id", async (req) => {
+  app.patch("/routes/:id", { config: { access: { own: "route write" } } }, async (req) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const body = sent<PatchRouteBody>(req);
     return (await ctx.routeEdits.apply(user, { kind: "patchRoute", routeId: id, body }, body.version)).view;
   });
 
-  app.delete("/routes/:id", async (req, reply) => {
+  app.delete("/routes/:id", { config: { access: { route: "owner" } } }, async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { tripId } = await guards.route(user, id, "owner");
+    const { tripId } = ctx.granted(req);
     await repos.routes.delete(id);
     ctx.notify(tripId, { kind: "trip" }, user.id);
     reply.status(204);
   });
 
   /** Query 2: each stop's shared city library, with planned flags and votes. */
-  app.get("/routes/:id/library", async (req): Promise<StopLibrary[]> => {
+  app.get("/routes/:id/library", { config: { access: { route: "viewer" } } }, async (req): Promise<StopLibrary[]> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.route(user, id, "viewer");
     const [stored, byStop] = await Promise.all([loadOrThrow(id), repos.routes.library(id, user.id)]);
     return stored.stops.map((s) => ({
       stopId: s.id,
@@ -65,7 +64,7 @@ export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Add a stop { cityCode, nights, position }. */
-  app.post("/routes/:id/stops", async (req, reply) => {
+  app.post("/routes/:id/stops", { config: { access: { own: "route write" } } }, async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const body = sent<AddStopBody>(req);
@@ -75,7 +74,7 @@ export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Reorder: { stopIds: [...], version }. */
-  app.put("/routes/:id/order", async (req) => {
+  app.put("/routes/:id/order", { config: { access: { own: "route write" } } }, async (req) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const { stopIds, version } = sent<ReorderBody>(req);
@@ -83,7 +82,7 @@ export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Nights for several stops at once: { nights: [{ stopId, nights }], version }. */
-  app.put("/routes/:id/nights", async (req) => {
+  app.put("/routes/:id/nights", { config: { access: { own: "route write" } } }, async (req) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const { nights, version } = sent<SetNightsBody>(req);
@@ -91,14 +90,14 @@ export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Nights, travel mode, travel note, notes. */
-  app.patch("/stops/:id", async (req) => {
+  app.patch("/stops/:id", { config: { access: { own: "route write" } } }, async (req) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const body = sent<PatchStopBody>(req);
     return (await ctx.routeEdits.apply(user, { kind: "patchStop", stopId: id, body }, body.version)).view;
   });
 
-  app.delete("/stops/:id", async (req) => {
+  app.delete("/stops/:id", { config: { access: { own: "route write" } } }, async (req) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const { version } = req.query as { version?: number };
@@ -106,13 +105,13 @@ export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Plan an activity at a stop. Idempotent, so it needs no version. */
-  app.put("/stops/:id/plans/:activityId", async (req) => {
+  app.put("/stops/:id/plans/:activityId", { config: { access: { own: "route write" } } }, async (req) => {
     const user = ctx.user(req);
     const { id, activityId } = ctx.parse(planParams, req.params);
     return (await ctx.routeEdits.apply(user, { kind: "plan", stopId: id, activityId, body: sent<PlanBody>(req) })).view;
   });
 
-  app.delete("/stops/:id/plans/:activityId", async (req) => {
+  app.delete("/stops/:id/plans/:activityId", { config: { access: { own: "route write" } } }, async (req) => {
     const user = ctx.user(req);
     const { id, activityId } = ctx.parse(planParams, req.params);
     return (await ctx.routeEdits.apply(user, { kind: "unplan", stopId: id, activityId })).view;
@@ -123,7 +122,7 @@ export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
   const filename = (v: RouteView, ext: string) =>
     `${`${v.trip.name}-${v.route.name}`.replace(/[^\w-]+/g, "-").toLowerCase()}.${ext}`;
 
-  app.get("/routes/:id/export.txt", async (req, reply) => {
+  app.get("/routes/:id/export.txt", { config: { access: { own: "route view" } } }, async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const v = await ctx.routeEdits.view(user, id);
@@ -133,7 +132,7 @@ export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
     return routeToText(v);
   });
 
-  app.get("/routes/:id/export.ics", async (req, reply) => {
+  app.get("/routes/:id/export.ics", { config: { access: { own: "route view" } } }, async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const v = await ctx.routeEdits.view(user, id);

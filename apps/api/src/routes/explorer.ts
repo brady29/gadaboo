@@ -59,10 +59,9 @@ export function explorerRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Expand one node: its one-hop neighbourhood in the trip graph (G5). */
-  app.get("/trips/:id/graph/nodes/:nodeId/neighbours", async (req): Promise<GraphJSON> => {
+  app.get("/trips/:id/graph/nodes/:nodeId/neighbours", { config: { access: { trip: "viewer" } } }, async (req): Promise<GraphJSON> => {
     const user = ctx.user(req);
     const { id, nodeId } = ctx.parse(z.object({ id: z.string().min(1), nodeId: z.string().min(1).max(120) }), req.params);
-    await guards.trip(user, id, "viewer");
     const { limit } = ctx.parse(z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) }), req.query);
     const graph = await buildGraph(repos, { tripId: id, userId: user.id, scope: "trip" });
     if (!graph) throw notFound("Trip");
@@ -74,15 +73,14 @@ export function explorerRoutes(app: FastifyInstance, ctx: AppContext) {
   // --- hubs -------------------------------------------------------------------
 
   /** Station and airport search for the leg form. */
-  app.get("/hubs", async (req): Promise<Hub[]> => {
-    ctx.user(req);
+  app.get("/hubs", { config: { access: "user" } }, async (req): Promise<Hub[]> => {
     const query = ctx.parse(hubSearchQuery, req.query);
     return repos.explorer.searchHubs(query);
   });
 
   // --- legs (route-structure writes) ---------------------------------------------
 
-  app.post("/stops/:id/legs", async (req, reply): Promise<RouteView> => {
+  app.post("/stops/:id/legs", { config: { access: { own: "route write" } } }, async (req, reply): Promise<RouteView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const body = sent<CreateLegBody>(req);
@@ -92,7 +90,7 @@ export function explorerRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** A ticket home after the last stop. A booked one fixes the home date. */
-  app.post("/routes/:id/home-legs", async (req, reply): Promise<RouteView> => {
+  app.post("/routes/:id/home-legs", { config: { access: { own: "route write" } } }, async (req, reply): Promise<RouteView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const body = sent<CreateLegBody>(req);
@@ -101,14 +99,14 @@ export function explorerRoutes(app: FastifyInstance, ctx: AppContext) {
     return view;
   });
 
-  app.patch("/legs/:id", async (req): Promise<RouteView> => {
+  app.patch("/legs/:id", { config: { access: { own: "route write" } } }, async (req): Promise<RouteView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const body = sent<PatchLegBody>(req);
     return (await ctx.routeEdits.apply(user, { kind: "patchLeg", legId: id, body }, body.version)).view;
   });
 
-  app.delete("/legs/:id", async (req): Promise<RouteView> => {
+  app.delete("/legs/:id", { config: { access: { own: "route write" } } }, async (req): Promise<RouteView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const { version } = req.query as { version?: number };
@@ -116,10 +114,8 @@ export function explorerRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Booking reference and seat: editors and the owner only. */
-  app.get("/legs/:id/private", async (req): Promise<LegPrivate> => {
-    const user = ctx.user(req);
+  app.get("/legs/:id/private", { config: { access: { leg: "editor" } } }, async (req): Promise<LegPrivate> => {
     const { id } = ctx.parse(idParams, req.params);
-    await guards.leg(user, id, "editor");
     const row = await repos.routes.legPrivate(id);
     if (!row) throw notFound("Leg");
     return row;
@@ -128,14 +124,14 @@ export function explorerRoutes(app: FastifyInstance, ctx: AppContext) {
   // --- stays (route-structure writes) ----------------------------------------
 
   /** Shortlist, choose or book a hotel for a stop. One chosen or booked hotel per stop. */
-  app.put("/stops/:id/stays/:hotelId", async (req): Promise<RouteView> => {
+  app.put("/stops/:id/stays/:hotelId", { config: { access: { own: "route write" } } }, async (req): Promise<RouteView> => {
     const user = ctx.user(req);
     const { id, hotelId } = ctx.parse(stayParams, req.params);
     const body = sent<StayBody>(req);
     return (await ctx.routeEdits.apply(user, { kind: "setStay", stopId: id, hotelId, body }, body.version)).view;
   });
 
-  app.delete("/stops/:id/stays/:hotelId", async (req): Promise<RouteView> => {
+  app.delete("/stops/:id/stays/:hotelId", { config: { access: { own: "route write" } } }, async (req): Promise<RouteView> => {
     const user = ctx.user(req);
     const { id, hotelId } = ctx.parse(stayParams, req.params);
     const { version } = req.query as { version?: number };
@@ -151,30 +147,30 @@ export function explorerRoutes(app: FastifyInstance, ctx: AppContext) {
     return repos.explorer.listAreas(tripId, user.id, { city: code });
   });
 
-  app.post("/areas", async (req, reply): Promise<Area> => {
+  app.post("/areas", { config: { access: { trip: "editor", from: "body.tripId" } } }, async (req, reply): Promise<Area> => {
     const user = ctx.user(req);
+    const { tripId } = ctx.granted(req);
     const body = ctx.parse(createAreaBody, req.body);
-    await guards.trip(user, body.tripId, "editor");
     if (!(await repos.cities.get(body.cityCode))) throw notFound(`City ${body.cityCode}`);
     const id = await repos.explorer.createArea(user.id, body);
-    ctx.notify(body.tripId, { kind: "activities" }, user.id);
+    ctx.notify(tripId, { kind: "activities" }, user.id);
     reply.status(201);
-    return (await repos.explorer.getArea(body.tripId, user.id, id))!;
+    return (await repos.explorer.getArea(tripId, user.id, id))!;
   });
 
-  app.patch("/areas/:id", async (req): Promise<Area> => {
+  app.patch("/areas/:id", { config: { access: { area: "editor" } } }, async (req): Promise<Area> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { tripId } = await guards.area(user, id, "editor");
+    const { tripId } = ctx.granted(req);
     await repos.explorer.patchArea(id, ctx.parse(patchAreaBody, req.body));
     ctx.notify(tripId, { kind: "activities" }, user.id);
     return (await repos.explorer.getArea(tripId, user.id, id))!;
   });
 
-  app.delete("/areas/:id", async (req, reply) => {
+  app.delete("/areas/:id", { config: { access: { area: "editor" } } }, async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { tripId } = await guards.area(user, id, "editor");
+    const { tripId } = ctx.granted(req);
     const area = await repos.explorer.getArea(tripId, user.id, id);
     if (area && area.hotelCount > 0) throw badRequest(`${area.name} still has hotels. Move or delete them first.`);
     await repos.explorer.deleteArea(id);
@@ -182,10 +178,10 @@ export function explorerRoutes(app: FastifyInstance, ctx: AppContext) {
     reply.status(204);
   });
 
-  app.put("/areas/:id/vote", async (req): Promise<Area> => {
+  app.put("/areas/:id/vote", { config: { access: { area: "viewer" } } }, async (req): Promise<Area> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { tripId } = await guards.area(user, id, "viewer");
+    const { tripId } = ctx.granted(req);
     const { value } = ctx.parse(voteBody, req.body);
     await repos.explorer.voteArea(user.id, id, value);
     ctx.notify(tripId, { kind: "activities" }, user.id);
@@ -194,30 +190,29 @@ export function explorerRoutes(app: FastifyInstance, ctx: AppContext) {
 
   // --- hotels -----------------------------------------------------------------
 
-  app.get("/trips/:id/hotels", async (req): Promise<Hotel[]> => {
+  app.get("/trips/:id/hotels", { config: { access: { trip: "viewer" } } }, async (req): Promise<Hotel[]> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "viewer");
     const { city } = ctx.parse(z.object({ city: cityCode.optional() }), req.query);
     return repos.explorer.listHotels(id, user.id, city ? { city } : {});
   });
 
-  app.post("/hotels", async (req, reply): Promise<Hotel> => {
+  app.post("/hotels", { config: { access: { trip: "editor", from: "body.tripId" } } }, async (req, reply): Promise<Hotel> => {
     const user = ctx.user(req);
+    const { tripId } = ctx.granted(req);
     const body = ctx.parse(createHotelBody, req.body);
-    await guards.trip(user, body.tripId, "editor");
     const area = await guards.area(user, body.areaId, "viewer");
-    if (area.tripId !== body.tripId) throw notFound("Area");
+    if (area.tripId !== tripId) throw notFound("Area");
     const id = await repos.explorer.createHotel(user.id, body);
-    ctx.notify(body.tripId, { kind: "activities" }, user.id);
+    ctx.notify(tripId, { kind: "activities" }, user.id);
     reply.status(201);
-    return (await repos.explorer.getHotel(body.tripId, user.id, id))!;
+    return (await repos.explorer.getHotel(tripId, user.id, id))!;
   });
 
-  app.patch("/hotels/:id", async (req): Promise<Hotel> => {
+  app.patch("/hotels/:id", { config: { access: { hotel: "editor" } } }, async (req): Promise<Hotel> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { tripId } = await guards.hotel(user, id, "editor");
+    const { tripId } = ctx.granted(req);
     const { areaId, ...body } = ctx.parse(patchHotelBody, req.body);
     if (areaId) {
       const [current, target] = await Promise.all([
@@ -234,20 +229,20 @@ export function explorerRoutes(app: FastifyInstance, ctx: AppContext) {
     return (await repos.explorer.getHotel(tripId, user.id, id))!;
   });
 
-  app.delete("/hotels/:id", async (req, reply) => {
+  app.delete("/hotels/:id", { config: { access: { hotel: "editor" } } }, async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { tripId } = await guards.hotel(user, id, "editor");
+    const { tripId } = ctx.granted(req);
     await repos.explorer.deleteHotel(id);
     // Removing a hotel also removes it from every stop that shortlisted or booked it.
     ctx.notify(tripId, { kind: "trip" }, user.id);
     reply.status(204);
   });
 
-  app.put("/hotels/:id/vote", async (req): Promise<Hotel> => {
+  app.put("/hotels/:id/vote", { config: { access: { hotel: "viewer" } } }, async (req): Promise<Hotel> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { tripId } = await guards.hotel(user, id, "viewer");
+    const { tripId } = ctx.granted(req);
     const { value } = ctx.parse(voteBody, req.body);
     await repos.explorer.voteHotel(user.id, id, value);
     ctx.notify(tripId, { kind: "activities" }, user.id);

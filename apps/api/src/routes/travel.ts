@@ -13,8 +13,7 @@ export function travelRoutes(app: FastifyInstance, ctx: AppContext) {
    * of a route's cities (rules: travelTimes): each city's facts and the
    * stored links among them. Used by "Suggest a better order".
    */
-  app.get("/travel-matrix", async (req): Promise<TravelMatrixResult> => {
-    ctx.user(req);
+  app.get("/travel-matrix", { config: { access: "user" } }, async (req): Promise<TravelMatrixResult> => {
     const { codes } = ctx.parse(travelMatrixQuery, req.query);
     const [places, links] = await Promise.all([repos.travel.places(codes), repos.travel.links(codes)]);
     return { places: places.map(toPlaceFacts), links };
@@ -25,8 +24,7 @@ export function travelRoutes(app: FastifyInstance, ctx: AppContext) {
    * as Evidence, otherwise the formula for flying, high-speed rail, trains, buses and a rental car, ranked by the
    * chosen priority. Flights are in the given Cabin.
    */
-  app.get("/travel-options", async (req): Promise<TravelOptionsResult> => {
-    ctx.user(req);
+  app.get("/travel-options", { config: { access: "user" } }, async (req): Promise<TravelOptionsResult> => {
     const q = ctx.parse(travelOptionsQuery, req.query);
     if (q.from === q.to) throw badRequest("Pick two different places");
     const places = await repos.travel.places([q.from, q.to]);

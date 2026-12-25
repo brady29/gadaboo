@@ -95,6 +95,8 @@ export async function startHarness(
     seedReader?: SeedReader;
     /** A fake mailer for the inbox's replies to personal-address emails; without one none are sent. */
     inboxMailer?: Mailer;
+    /** Hears unexpected errors, as Sentry does in production; without one nothing does. */
+    onError?: (error: unknown, context: { method: string; route: string }) => void;
   } = {},
 ): Promise<Harness> {
   const graph = `gadaboo_test_${randomBytes(4).toString("hex")}`;
@@ -151,6 +153,7 @@ export async function startHarness(
     ...(options.fetches ? { fetches: options.fetches } : {}),
     inboxMailer: options.inboxMailer ?? null,
     modelAdapter: options.modelAdapter ?? null,
+    ...(options.onError ? { onError: options.onError } : {}),
   });
   return {
     app,

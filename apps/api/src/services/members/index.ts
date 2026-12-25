@@ -56,7 +56,8 @@ const STATUS: Record<MemberActionKind, [number, ErrorCode]> = {
 
 /**
  * A Member action the API refused, with the API's own message. `gone`: the Route or Stop it was about no longer
- * exists. Server errors (5xx) are not MemberActionErrors: they are rethrown as they came.
+ * exists. Server errors (5xx) are not MemberActionErrors: they stay an AppError, and an unexpected error is reported
+ * and becomes one that says only "Something went wrong".
  */
 export class MemberActionError extends AppError {
   constructor(
@@ -268,12 +269,6 @@ function kindOf(status: number): MemberActionKind {
   return "invalid";
 }
 
-/** A refusal from `routeEdits` as a MemberActionError, as `send` makes one of an HTTP answer. Anything else as it is. */
-function refusedAs(e: unknown): unknown {
-  if (!(e instanceof AppError) || e.status >= 500) return e;
-  return new MemberActionError(kindOf(e.status), oneSentence(e.message, e.details), e.details);
-}
-
 const enc = encodeURIComponent;
 
 /** A refusal part way through a multi-write action, which mustn't be retried from the start. */
@@ -282,10 +277,23 @@ class Midway {
 }
 
 /** What member actions use of the app. */
-export type MemberActionsContext = Pick<AppContext, "auth" | "inject" | "repos" | "routeEdits" | "places" | "notify" | "live" | "log">;
+export type MemberActionsContext = Pick<AppContext, "auth" | "inject" | "repos" | "routeEdits" | "places" | "notify" | "live" | "log" | "reportError">;
 
 export function createMemberActions(ctx: MemberActionsContext) {
   const { repos } = ctx;
+
+  /**
+   * What a caller gets when `routeEdits` throws, the same as `send` makes of an HTTP answer. A refusal becomes a
+   * MemberActionError. An unexpected error is reported, and its own message goes no further.
+   */
+  function failure(e: unknown, route: string): AppError {
+    if (!(e instanceof AppError)) {
+      ctx.reportError(e, { method: "MEMBER", route });
+      return new AppError(500, "internal", "Something went wrong");
+    }
+    if (e.status >= 500) return e;
+    return new MemberActionError(kindOf(e.status), oneSentence(e.message, e.details), e.details);
+  }
 
   async function as(member: Member): Promise<MemberSession> {
     const editor: Editor = { id: member.id, isDemo: member.isDemo || member.id === DEMO_USER_ID };
@@ -312,7 +320,7 @@ export function createMemberActions(ctx: MemberActionsContext) {
       try {
         return await ctx.routeEdits.apply(editor, write, version);
       } catch (e) {
-        throw refusedAs(e);
+        throw failure(e, `route-write:${write.kind}`);
       }
     }
 
@@ -326,7 +334,7 @@ export function createMemberActions(ctx: MemberActionsContext) {
       try {
         return await ctx.routeEdits.view(editor, routeId);
       } catch (error) {
-        const e = refusedAs(error);
+        const e = failure(error, "route-view");
         if (e instanceof MemberActionError && e.kind === "not_found" && !(await repos.access.routeRole(routeId, member.id))) {
           throw new MemberActionError("gone", "That route was deleted.");
         }

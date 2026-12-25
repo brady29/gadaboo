@@ -1,7 +1,7 @@
-import { requestFor, type HubRef, type PlanBody, type RouteView, type RouteWrite, type StayBody } from "@gadaboo/contracts";
+import { requestFor, type HubRef, type PlanBody, type RouteView, type RouteWrite, type StayBody, type TripSetupStatus } from "@gadaboo/contracts";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { DEMO_USER_ID } from "../src/demo";
-import type { AppError } from "../src/errors";
+import { AppError } from "../src/errors";
 import { cypher } from "../src/repositories/queries";
 import type { BookingProvider } from "../src/services/booking/provider";
 import { createBookingSettler } from "../src/services/booking/service";
@@ -15,6 +15,8 @@ const TRIP = "asia-2027";
 const MAIN = "route-main";
 
 let h: Harness;
+/** Hears unexpected errors, as Sentry does in production. */
+const onError = vi.fn();
 let owner: Awaited<ReturnType<typeof signIn>>;
 let editor: Awaited<ReturnType<typeof signIn>>;
 let viewer: Awaited<ReturnType<typeof signIn>>;
@@ -68,7 +70,7 @@ const told = (e: AppError | null) => e && { status: e.status, code: e.code, mess
 const answered = (res: Response) => ({ status: res.status, code: res.body.error.code, message: res.body.error.message, details: res.body.error.details });
 
 beforeAll(async () => {
-  h = await startHarness();
+  h = await startHarness({ onError });
   owner = await signIn(h.app, "Edits Owner");
   editor = await signIn(h.app, "Edits Editor");
   viewer = await signIn(h.app, "Edits Viewer");
@@ -681,6 +683,59 @@ describe("route edits: a Member action", () => {
     expect(requests).toBe(0);
     expect(await route()).toEqual(before);
     expect(heard.changes).toEqual([]);
+  });
+});
+
+describe("route edits: a Member action the database fails", () => {
+  const boom = new Error("boom from the database");
+
+  /** Makes the database fail once, on the next query `name`, while `work` runs. */
+  async function failing<T>(name: string, work: () => Promise<T>): Promise<T> {
+    onError.mockClear();
+    const real = h.db.query.bind(h.db);
+    let failed = false;
+    const spy = vi.spyOn(h.db, "query").mockImplementation(async (query, params, options) => {
+      if (!failed && query === cypher(name, h.db.dialect)) {
+        failed = true;
+        throw boom;
+      }
+      return (await real(query, params, options)) as never[];
+    });
+    try {
+      return await work();
+    } finally {
+      spy.mockRestore();
+      expect(failed).toBe(true);
+    }
+  }
+
+  it.each<[string, string, string, (session: MemberSession, stopId: string) => Promise<unknown>]>([
+    ["a Route write", "stops/patch", "route-write:patchStop", (session, stopId) => session.setNights(stopId, 5, "latest")],
+    ["a Route view", "routes/load", "route-view", (session) => session.route(MAIN)],
+  ])("%s: reports the error, and tells the caller only that something went wrong", async (_what, query, where, work) => {
+    const before = await route();
+    const session = await h.members.as({ id: owner.id, name: "Edits Owner" });
+    const e = await failing(query, () => refusal(work(session, before.stops[0]!.id)));
+    expect(e).toBeInstanceOf(AppError);
+    expect(told(e)).toEqual({ status: 500, code: "internal", message: "Something went wrong", details: undefined });
+    expect(e!.message).not.toContain("boom");
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError.mock.calls[0]![0]).toBe(boom);
+    expect(onError.mock.calls[0]![1]).toEqual({ method: "MEMBER", route: where });
+    expect(await route()).toEqual(before);
+  });
+
+  it("Trip setup stores that something went wrong, never the database's own message", async () => {
+    const setup = { cityCodes: ["TYO"], countries: ["JP"], notes: "", interests: ["food"], pace: "balanced", plan: true };
+    const trip = await owner.api.post<{ id: string }>("/trips", { name: "Edits setup", startDate: "2027-05-01", latestReturn: "2027-05-15", travellers: 2, setup });
+    expect(trip.status).toBe(201);
+    const run = await failing("stops/add", () => owner.api.post(`/trips/${trip.body.id}/setup`));
+    expect(run.status).toBe(500);
+    const stored = await owner.api.get<TripSetupStatus>(`/trips/${trip.body.id}/setup`);
+    expect(stored.body.state).toBe("failed");
+    expect(stored.text).toContain("Something went wrong");
+    expect(run.text + stored.text).not.toContain("boom");
+    expect(onError).toHaveBeenCalledTimes(1);
   });
 });
 

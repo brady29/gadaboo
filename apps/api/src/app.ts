@@ -166,6 +166,8 @@ export interface AppContext {
   /** The Instagram bot; null unless INSTAGRAM_ACCESS_TOKEN, INSTAGRAM_APP_SECRET and INSTAGRAM_VERIFY_TOKEN are set. */
   instagram: InstagramBot | null;
   log: FastifyBaseLogger;
+  /** Logs and reports an unexpected error met outside a request, as the error handler does for one inside. */
+  reportError(error: unknown, context: { method: string; route: string }): void;
   /** Calls this API in-process (for member actions). In-process calls don't count against any rate limit. */
   inject(opts: InjectOptions): Promise<{ statusCode: number; json(): unknown; body: string }>;
   /** The signed-in caller; throws 401 when there is none. */
@@ -333,6 +335,10 @@ export async function buildApp({
       if (change.kind === "changeset") void ctx.chat.changeLine(tripId, change, by);
     },
     log: app.log,
+    reportError(error, context) {
+      app.log.error({ err: error }, "unhandled error");
+      onError?.(error, context);
+    },
     inject: (opts) => app.inject({ ...opts, headers: { ...opts.headers, [IN_PROCESS_HEADER]: inProcessKey.toString() } }),
     user(req) {
       if (!req.authUser) throw unauthorized();

@@ -29,7 +29,18 @@ import { sendEdit } from "./route-kit";
 const TRANSPORTS = ["over HTTP", "through the module"] as const;
 
 /** The kinds the module makes. The rest go over HTTP in both runs until they move. */
-const MOVED: ReadonlySet<RouteWrite["kind"]> = new Set(["patchRoute", "addStop", "reorder", "setNights", "patchStop", "deleteStop"]);
+const MOVED: ReadonlySet<RouteWrite["kind"]> = new Set([
+  "patchRoute",
+  "addStop",
+  "reorder",
+  "setNights",
+  "patchStop",
+  "deleteStop",
+  "addLeg",
+  "addHomeLeg",
+  "patchLeg",
+  "deleteLeg",
+]);
 
 let h: Harness;
 let editor: Awaited<ReturnType<typeof signIn>>;

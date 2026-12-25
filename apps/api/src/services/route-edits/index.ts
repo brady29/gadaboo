@@ -1,13 +1,14 @@
 /**
  * The one place a Route write is checked and made (ADR 0006). The HTTP routes are adapters over it. Each kind's own
- * checks live beside it (`stops.ts`). This file holds what every write shares: who may make it, its schema, the
- * answer when someone else saved first, the live update and the Route view.
+ * checks live beside it (`stops.ts`, `legs.ts`). This file holds what every write shares: who may make it, its
+ * schema, the answer when someone else saved first, the live update and the Route view.
  */
 import { parseWrite, type Role, type RouteView, type RouteWrite } from "@gadaboo/contracts";
 import type { AppContext } from "../../app";
 import { badRequest, forbidden, notFound, versionConflict } from "../../errors";
 import type { StoredRoute } from "../../repositories";
 import { buildRouteView } from "../route-view";
+import { createLegWrites } from "./legs";
 import { createStopWrites } from "./stops";
 
 /** Who is making the write. An `AuthUser` fits. */
@@ -71,6 +72,7 @@ export function createRouteEdits(ctx: RouteEditsContext): RouteEdits {
   }
 
   const stops = createStopWrites({ repos, load });
+  const legs = createLegWrites({ repos, load });
 
   async function viewAs(role: Role, routeId: string): Promise<RouteView> {
     const built = buildRouteView(await load(routeId), role);
@@ -129,6 +131,14 @@ export function createRouteEdits(ctx: RouteEditsContext): RouteEdits {
         return stops.patchStop(write, at);
       case "deleteStop":
         return stops.deleteStop(write, at);
+      case "addLeg":
+        return legs.addLeg(write, at);
+      case "addHomeLeg":
+        return legs.addHomeLeg(write, at);
+      case "patchLeg":
+        return legs.patchLeg(write, at);
+      case "deleteLeg":
+        return legs.deleteLeg(write, at);
       default:
         throw new Error("not moved yet");
     }

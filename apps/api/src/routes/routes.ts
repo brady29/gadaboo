@@ -20,7 +20,7 @@ const idParams = z.object({ id: z.string().min(1) });
 const planParams = z.object({ id: z.string().min(1), activityId: z.string().min(1) });
 
 /** The body as it came. `ctx.routeEdits.apply` checks it, after the role. */
-const sent = <T>(req: FastifyRequest) => (req.body ?? {}) as T;
+export const sent = <T>(req: FastifyRequest) => (req.body ?? {}) as T;
 
 export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
   const { repos, guards } = ctx;

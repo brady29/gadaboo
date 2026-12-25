@@ -2,22 +2,21 @@ import {
   cityCode,
   createAreaBody,
   createHotelBody,
-  createLegBody,
   graphQuery,
   hubSearchQuery,
   patchAreaBody,
   patchHotelBody,
-  patchLegBody,
   stayBody,
   tripQuery,
   versionQuery,
   voteBody,
   type Area,
+  type CreateLegBody,
   type GraphJSON,
   type Hotel,
   type Hub,
-  type HubRef,
   type LegPrivate,
+  type PatchLegBody,
   type Role,
   type RouteView,
 } from "@gadaboo/contracts";
@@ -25,10 +24,9 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../app";
 import { badRequest, notFound, versionConflict } from "../errors";
-import { newId } from "../ids";
-import { arriveModeFor } from "../repositories/routes";
 import { buildGraph, graphEtag, neighbourhood } from "../services/graph";
 import { buildRouteView } from "../services/route-view";
+import { sent } from "./routes";
 
 const idParams = z.object({ id: z.string().min(1) });
 const stayParams = z.object({ id: z.string().min(1), hotelId: z.string().min(1) });
@@ -50,15 +48,6 @@ export function explorerRoutes(app: FastifyInstance, ctx: AppContext) {
     void ctx.ideas.ensure(who.tripId, built.stops.map((s) => s.city.code));
     void ctx.media.ensureCityCovers(who.tripId, built.stops.map((s) => s.city));
     return built;
-  }
-
-  async function requireHubs(refs: HubRef[]): Promise<Map<string, Hub>> {
-    const hubs = await repos.explorer.getHubs(refs.map((r) => r.id));
-    for (const r of refs) {
-      const hub = hubs.get(r.id);
-      if (!hub || hub.kind !== r.kind) throw badRequest(`Unknown ${r.kind} "${r.id}"`);
-    }
-    return hubs;
   }
 
   // --- graph ------------------------------------------------------------------
@@ -117,48 +106,8 @@ export function explorerRoutes(app: FastifyInstance, ctx: AppContext) {
   app.post("/stops/:id/legs", async (req, reply): Promise<RouteView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role, routeId, tripId } = await guards.stop(user, id, "editor");
-    const body = ctx.parse(createLegBody, req.body);
-    const stored = await loadOrThrow(routeId);
-    if (stored.route.version !== body.version) throw versionConflict(stored.route.version);
-    const stop = stored.stops.find((s) => s.id === id)!;
-    await requireHubs([body.from, body.to]);
-
-    const existing = stop.legs;
-    const maxSeq = existing.reduce((m, l) => Math.max(m, l.seq), -1);
-    const seq = body.seq ?? maxSeq + 1;
-    const isLast = seq > maxSeq;
-    const legId = newId("lg");
-    const version = await repos.routes.addLeg(
-      id,
-      body.version,
-      {
-        id: legId,
-        seq,
-        mode: body.mode,
-        status: body.status,
-        from: body.from.id,
-        to: body.to.id,
-        operator: body.operator ?? null,
-        number: body.number ?? null,
-        departAt: body.departAt ?? null,
-        arriveAt: body.arriveAt ?? null,
-        durationMin: body.durationMin ?? null,
-        priceCad: body.priceCad ?? null,
-        bookingRef: body.bookingRef ?? null,
-        seat: body.seat ?? null,
-        freeCancelUntil: body.freeCancelUntil ?? null,
-      },
-      isLast ? arriveModeFor(body.mode) : stop.arriveMode,
-    );
-    if (version !== null && !isLast) {
-      // Inserting in the middle: shift the legs after it.
-      await repos.routes.reseqLegs(
-        id,
-        existing.filter((l) => l.seq >= seq).map((l) => ({ legId: l.id, seq: l.seq + 1 })),
-      );
-    }
-    const view = await afterWrite(routeId, version, role, { tripId, by: user.id });
+    const body = sent<CreateLegBody>(req);
+    const { view } = await ctx.routeEdits.apply(user, { kind: "addLeg", stopId: id, body }, body.version);
     reply.status(201);
     return view;
   });
@@ -167,30 +116,8 @@ export function explorerRoutes(app: FastifyInstance, ctx: AppContext) {
   app.post("/routes/:id/home-legs", async (req, reply): Promise<RouteView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role, tripId } = await guards.route(user, id, "editor");
-    const body = ctx.parse(createLegBody, req.body);
-    const stored = await loadOrThrow(id);
-    if (stored.route.version !== body.version) throw versionConflict(stored.route.version);
-    await requireHubs([body.from, body.to]);
-    const maxSeq = stored.homeLegs.reduce((m, l) => Math.max(m, l.seq), -1);
-    const version = await repos.routes.addHomeLeg(id, body.version, {
-      id: newId("lg"),
-      seq: maxSeq + 1,
-      mode: body.mode,
-      status: body.status,
-      from: body.from.id,
-      to: body.to.id,
-      operator: body.operator ?? null,
-      number: body.number ?? null,
-      departAt: body.departAt ?? null,
-      arriveAt: body.arriveAt ?? null,
-      durationMin: body.durationMin ?? null,
-      priceCad: body.priceCad ?? null,
-      bookingRef: body.bookingRef ?? null,
-      seat: body.seat ?? null,
-      freeCancelUntil: body.freeCancelUntil ?? null,
-    });
-    const view = await afterWrite(id, version, role, { tripId, by: user.id });
+    const body = sent<CreateLegBody>(req);
+    const { view } = await ctx.routeEdits.apply(user, { kind: "addHomeLeg", routeId: id, body }, body.version);
     reply.status(201);
     return view;
   });
@@ -198,53 +125,15 @@ export function explorerRoutes(app: FastifyInstance, ctx: AppContext) {
   app.patch("/legs/:id", async (req): Promise<RouteView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role, routeId, tripId, stopId } = await guards.leg(user, id, "editor");
-    const body = ctx.parse(patchLegBody, req.body);
-    const refs = [body.from, body.to].filter((r): r is HubRef => r != null);
-    if (refs.length) await requireHubs(refs);
-    const stored = await loadOrThrow(routeId);
-    const home = stopId === null;
-    const stop = stored.stops.find((s) => s.id === stopId);
-    const legs = home ? stored.homeLegs : (stop?.legs ?? []);
-    const leg = legs.find((l) => l.id === id);
-    const maxSeq = legs.reduce((m, l) => Math.max(m, l.seq), -1);
-    const becomesLast = body.seq != null ? body.seq >= maxSeq : leg?.seq === maxSeq;
-    const mode = body.mode ?? leg?.mode;
-    const flag = (key: keyof typeof body) => ({ [`set${key[0]!.toUpperCase()}${key.slice(1)}`]: body[key] !== undefined, [key]: body[key] ?? null });
-    const version = await repos.routes.patchLeg(id, body.version, {
-      mode: body.mode ?? null,
-      status: body.status ?? null,
-      seq: body.seq ?? null,
-      arriveMode: becomesLast && mode ? arriveModeFor(mode) : null,
-      ...flag("operator"),
-      ...flag("number"),
-      ...flag("departAt"),
-      ...flag("arriveAt"),
-      ...flag("durationMin"),
-      ...flag("priceCad"),
-      ...flag("bookingRef"),
-      ...flag("seat"),
-      ...flag("freeCancelUntil"),
-    }, home);
-    if (version !== null) {
-      if (body.from) await repos.routes.setLegHub(id, "from", body.from.id);
-      if (body.to) await repos.routes.setLegHub(id, "to", body.to.id);
-    }
-    return afterWrite(routeId, version, role, { tripId, by: user.id });
+    const body = sent<PatchLegBody>(req);
+    return (await ctx.routeEdits.apply(user, { kind: "patchLeg", legId: id, body }, body.version)).view;
   });
 
   app.delete("/legs/:id", async (req): Promise<RouteView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role, routeId, tripId, stopId } = await guards.leg(user, id, "editor");
-    const { version } = ctx.parse(versionQuery, req.query);
-    const stored = await loadOrThrow(routeId);
-    const remaining = (stored.stops.find((s) => s.id === stopId)?.legs ?? []).filter((l) => l.id !== id);
-    const last = remaining.at(-1);
-    return afterWrite(routeId, await repos.routes.deleteLeg(id, version, last ? arriveModeFor(last.mode) : null, stopId === null), role, {
-      tripId,
-      by: user.id,
-    });
+    const { version } = req.query as { version?: number };
+    return (await ctx.routeEdits.apply(user, { kind: "deleteLeg", legId: id }, version)).view;
   });
 
   /** Booking reference and seat: editors and the owner only. */

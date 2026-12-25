@@ -1,4 +1,4 @@
-import { requestFor, type RouteView, type RouteWrite } from "@gadaboo/contracts";
+import { requestFor, type HubRef, type RouteView, type RouteWrite } from "@gadaboo/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AppError } from "../src/errors";
 import { cypher } from "../src/repositories/queries";
@@ -21,6 +21,8 @@ const route = async () => (await owner.api.get<RouteView>(`/routes/${MAIN}`)).bo
 /** The refusal a write failed with. */
 const refusal = (work: Promise<unknown>) => work.then(() => null, (e: unknown) => e as AppError);
 const nights = (stopId: string, n: number): RouteWrite => ({ kind: "setNights", routeId: MAIN, nights: [{ stopId, nights: n }] });
+const airport = (id: string): HubRef => ({ kind: "airport", id });
+const flight = { mode: "flight", from: airport("WUH"), to: airport("PEK") } as const;
 const addStop = (cityCode: string): RouteWrite => ({ kind: "addStop", routeId: MAIN, body: { cityCode, nights: 1 } });
 
 /** A refusal's status, code, message and details, the same shape from the module and over HTTP. */
@@ -38,6 +40,12 @@ beforeAll(async () => {
   await editor.api.post(`/invites/${asEditor.body.token}/accept`);
   const asViewer = await owner.api.post(`/trips/${TRIP}/invites`, { role: "viewer" });
   await viewer.api.post(`/invites/${asViewer.body.token}/accept`);
+  // One Leg at the first Stop and one home, for the writes that change a Leg.
+  const { stops, route: at } = await route();
+  const there = await sendEdit(owner.api, requestFor(at.version, { kind: "addLeg", stopId: stops[0]!.id, body: flight }));
+  expect(there.status).toBe(201);
+  const home = await sendEdit(owner.api, requestFor(at.version + 1, { kind: "addHomeLeg", routeId: MAIN, body: flight }));
+  expect(home.status).toBe(201);
 });
 
 afterAll(async () => {
@@ -115,6 +123,117 @@ describe("route edits: a write", () => {
     expect(race.landed()).toBe(true);
     expect(told(e)).toMatchObject({ status: 409, code: "version_conflict", details: { currentVersion: version + 1 } });
     expect((await route()).stops).toHaveLength(before.stops.length + 1);
+  });
+});
+
+describe("route edits: Legs", () => {
+  it("says which Leg it added, at a Stop and home", async () => {
+    const before = await route();
+    const { id: stopId } = before.stops[0]!;
+    const there = await h.routeEdits.apply(editor, { kind: "addLeg", stopId, body: { ...flight, number: "THERE 1" } }, before.route.version);
+    expect(before.stops[0]!.legs.some((l) => l.id === there.added)).toBe(false);
+    expect(there.view.stops[0]!.legs.find((l) => l.id === there.added)).toMatchObject({ number: "THERE 1", status: "idea", from: { id: "WUH" }, to: { id: "PEK" } });
+    const home = await h.routeEdits.apply(editor, { kind: "addHomeLeg", routeId: MAIN, body: { ...flight, number: "HOME 1" } }, there.view.route.version);
+    expect(before.homeLegs.some((l) => l.id === home.added)).toBe(false);
+    expect(home.view.homeLegs.find((l) => l.id === home.added)).toMatchObject({ number: "HOME 1", seq: before.homeLegs.at(-1)!.seq + 1 });
+  });
+
+  it("a Leg put before the last keeps how the Stop is reached", async () => {
+    const before = await route();
+    const stop = await h.routeEdits.apply(editor, addStop("OSA"), before.route.version);
+    const stopId = stop.added!;
+    const at = (view: RouteView) => view.stops.find((s) => s.id === stopId)!;
+    const boat = await h.routeEdits.apply(editor, { kind: "addLeg", stopId, body: { ...flight, mode: "boat" } }, stop.view.route.version);
+    expect(at(boat.view)).toMatchObject({ arriveMode: "boat", legs: [{ id: boat.added, seq: 0 }] });
+    const { view, added } = await h.routeEdits.apply(editor, { kind: "addLeg", stopId, body: { ...flight, seq: 0 } }, boat.view.route.version);
+    expect(at(view).arriveMode).toBe("boat");
+    expect(at(view).legs.map((l) => [l.id, l.seq])).toEqual([[added, 0], [boat.added, 1]]);
+  });
+
+  it("leaves the other Legs where they are when someone else saves before a Leg goes in", async () => {
+    const before = await route();
+    const { version } = before.route;
+    const stop = before.stops[1]!;
+    expect(stop.legs.length).toBeGreaterThan(0);
+    const race = landAfter(
+      (query) => query === cypher("routes/meta", h.db.dialect),
+      () => h.routeEdits.apply(owner, { kind: "patchStop", stopId: stop.id, body: { notes: "Saved first" } }, version),
+    );
+    const e = await refusal(h.routeEdits.apply(editor, { kind: "addLeg", stopId: stop.id, body: { ...flight, seq: 0 } }, version)).finally(race.stop);
+    expect(race.landed()).toBe(true);
+    expect(told(e)).toMatchObject({ status: 409, code: "version_conflict", details: { currentVersion: version + 1 } });
+    expect((await route()).stops[1]!.legs).toEqual(stop.legs);
+  });
+
+  it("publishes one change for each write, directly and over HTTP", async () => {
+    const make = {
+      direct: async (write: RouteWrite, version: number) => ({ status: null, view: (await h.routeEdits.apply(editor, write, version)).view }),
+      http: async (write: RouteWrite, version: number) => {
+        const res = await sendEdit(editor.api, requestFor(version, write));
+        return { status: res.status, view: res.body };
+      },
+    };
+    for (const how of ["direct", "http"] as const) {
+      const statuses: (number | null)[] = [];
+      const step = async (view: RouteView, write: RouteWrite) => {
+        const heard = listen(TRIP);
+        const made = await make[how](write, view.route.version);
+        heard.stop();
+        expect([write.kind, heard.changes]).toEqual([write.kind, [{ kind: "route", routeId: MAIN, by: editor.id }]]);
+        expect(made.view.route.version).toBe(view.route.version + 1);
+        statuses.push(made.status);
+        return made.view;
+      };
+      const start = await route();
+      const stopId = start.stops[1]!.id;
+      let view = await step(start, { kind: "addLeg", stopId, body: { ...flight, seq: 0 } });
+      view = await step(view, { kind: "patchLeg", legId: view.stops[1]!.legs[0]!.id, body: { from: airport("YYZ"), to: airport("BKK") } });
+      expect(view.stops[1]!.legs[0]).toMatchObject({ from: { id: "YYZ" }, to: { id: "BKK" } });
+      view = await step(view, { kind: "deleteLeg", legId: view.stops[1]!.legs[0]!.id });
+      view = await step(view, { kind: "addHomeLeg", routeId: MAIN, body: flight });
+      view = await step(view, { kind: "patchLeg", legId: view.homeLegs.at(-1)!.id, body: { number: "HOME 2" } });
+      expect(view.homeLegs.at(-1)!.number).toBe("HOME 2");
+      view = await step(view, { kind: "deleteLeg", legId: view.homeLegs.at(-1)!.id });
+      expect(view.homeLegs).toEqual(start.homeLegs);
+      expect(statuses).toEqual(how === "http" ? [201, 200, 200, 201, 200, 200] : Array(6).fill(null));
+    }
+  });
+
+  it("refuses a hub that doesn't exist", async () => {
+    const before = await route();
+    const { version } = before.route;
+    const nowhere = airport("QQQ");
+    const station: HubRef = { kind: "station", id: "PEK" };
+    const legId = before.stops[0]!.legs[0]!.id;
+    const writes: [RouteWrite, string][] = [
+      [{ kind: "addLeg", stopId: before.stops[0]!.id, body: { ...flight, from: nowhere } }, 'Unknown airport "QQQ"'],
+      [{ kind: "addHomeLeg", routeId: MAIN, body: { ...flight, to: nowhere } }, 'Unknown airport "QQQ"'],
+      [{ kind: "patchLeg", legId, body: { to: nowhere } }, 'Unknown airport "QQQ"'],
+      // An airport's id under the wrong kind is no Hub either.
+      [{ kind: "patchLeg", legId, body: { from: station } }, 'Unknown station "PEK"'],
+    ];
+    for (const [write, message] of writes) {
+      const e = told(await refusal(h.routeEdits.apply(editor, write, version)));
+      expect(e).toMatchObject({ status: 400, code: "bad_request", message });
+      expect(answered(await sendEdit(editor.api, requestFor(version, write)))).toEqual(e);
+    }
+    expect(await route()).toEqual(before);
+  });
+
+  it("a stale version wins over an unknown Hub when adding a Leg, and loses to it when changing one", async () => {
+    const before = await route();
+    const { version } = before.route;
+    const body = { ...flight, from: airport("QQQ") };
+    const stale = { status: 409, code: "version_conflict", details: { currentVersion: version } };
+    const writes: [RouteWrite, object][] = [
+      [{ kind: "addLeg", stopId: before.stops[0]!.id, body }, stale],
+      [{ kind: "addHomeLeg", routeId: MAIN, body }, stale],
+      [{ kind: "patchLeg", legId: before.stops[0]!.legs[0]!.id, body: { from: body.from } }, { status: 400, code: "bad_request", message: 'Unknown airport "QQQ"' }],
+    ];
+    for (const [write, expected] of writes) {
+      expect(told(await refusal(h.routeEdits.apply(editor, write, version - 1)))).toMatchObject(expected);
+      expect(answered(await sendEdit(editor.api, requestFor(version - 1, write)))).toMatchObject(expected);
+    }
   });
 });
 
@@ -208,7 +327,9 @@ describe("route edits: refusals", () => {
     const stopId = before.stops[0]!.id;
     const bad = nights(stopId, -1);
     const badStop = { kind: "patchStop", stopId, body: { nights: "many" } } as unknown as RouteWrite;
-    for (const [write, what] of [[bad, "Route"], [badStop, "Stop"]] as const) {
+    const badLeg = { kind: "patchLeg", legId: before.stops[0]!.legs[0]!.id, body: { mode: "rocket" } } as unknown as RouteWrite;
+    const badHome = { kind: "patchLeg", legId: before.homeLegs[0]!.id, body: { mode: "rocket" } } as unknown as RouteWrite;
+    for (const [write, what] of [[bad, "Route"], [badStop, "Stop"], [badLeg, "Leg"], [badHome, "Leg"]] as const) {
       const notFound = { status: 404, code: "not_found", message: `${what} not found` };
       expect(told(await refusal(h.routeEdits.apply(stranger, write)))).toMatchObject(notFound);
       expect(answered(await sendEdit(stranger.api, requestFor(before.route.version, write)))).toMatchObject(notFound);
@@ -225,6 +346,9 @@ describe("route edits: refusals", () => {
         ["PUT", `/routes/${MAIN}/order`],
         ["PUT", `/routes/${MAIN}/nights`],
         ["PATCH", `/stops/${stopId}`],
+        ["POST", `/stops/${stopId}/legs`],
+        ["POST", `/routes/${MAIN}/home-legs`],
+        ["PATCH", `/legs/${before.stops[0]!.legs[0]!.id}`],
       ] as const) {
         const res = await h.app.inject({ method, url, payload, headers: { authorization: `Bearer ${editor.token}`, "content-type": "application/json" } });
         expect([method, url, payload, res.statusCode, res.json().error.code, res.json().error.message]).toEqual([method, url, payload, 400, "bad_request", "Invalid request"]);
@@ -243,7 +367,16 @@ describe("route edits: refusals", () => {
     ["deleteStop", (v) => ({ kind: "deleteStop", stopId: v.stops[0]!.id })],
   ];
 
-  it.each(STOP_KINDS)("%s: HTTP and the module refuse a viewer and a stale version alike", async (_kind, make) => {
+  const LEG_KINDS: [string, (view: RouteView) => RouteWrite][] = [
+    ["addLeg", (v) => ({ kind: "addLeg", stopId: v.stops[0]!.id, body: { ...flight, seq: 0 } })],
+    ["addHomeLeg", () => ({ kind: "addHomeLeg", routeId: MAIN, body: flight })],
+    ["patchLeg", (v) => ({ kind: "patchLeg", legId: v.stops[0]!.legs[0]!.id, body: { priceCad: 1, from: airport("YYZ") } })],
+    ["patchLeg on a Leg home", (v) => ({ kind: "patchLeg", legId: v.homeLegs[0]!.id, body: { priceCad: 1, from: airport("YYZ") } })],
+    ["deleteLeg", (v) => ({ kind: "deleteLeg", legId: v.stops[0]!.legs[0]!.id })],
+    ["deleteLeg on a Leg home", (v) => ({ kind: "deleteLeg", legId: v.homeLegs[0]!.id })],
+  ];
+
+  it.each([...STOP_KINDS, ...LEG_KINDS])("%s: HTTP and the module refuse a viewer and a stale version alike", async (_kind, make) => {
     const before = await route();
     const { version } = before.route;
     const write = make(before);

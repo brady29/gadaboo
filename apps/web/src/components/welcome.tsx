@@ -17,61 +17,77 @@ import {
   angleBetween,
   type Vec3,
 } from "@/lib/geo/globe";
-import { canAutoPlan, draftSummary, EMPTY_DRAFT, loadDraft, saveDraft, type SignupDraft } from "@/lib/signup-draft";
+import type { HomeCity, HomePlace } from "@/lib/home-airports";
+import { canAutoPlan, draftShape, draftSummary, EMPTY_DRAFT, loadDraft, saveDraft, type SignupDraft, type SignupShape } from "@/lib/signup-draft";
 import { localToday } from "@/lib/local-date";
 import { DescribeTrip } from "./public/describe-trip";
 import { PublicFooter } from "./public/footer";
 import { useHomeContent } from "./public/home-content";
 import { RouteGlobe, whenIdle, type GlobeStop } from "./route-globe";
-import { AirportField, GroupField, PlacesField, SIGNUP_STEPS, WhenFields } from "./signup-steps";
+import { AirportField, GroupField, PlacesField, ShapeToggle, SIGNUP_STEPS, useAirportBook, WhenFields } from "./signup-steps";
 import { TryIt } from "./try-it";
 import { Button } from "./ui";
 
-/** A sample trip for the welcome scene: westward round the world, from Tokyo to Mexico City. */
-export const SAMPLE: GlobeStop[] = [
-  { code: "TYO", name: "Tokyo", lat: 35.68, lon: 139.69 },
-  { code: "BJS", name: "Beijing", lat: 39.9, lon: 116.4, mode: "flight" },
-  { code: "SIN", name: "Singapore", lat: 1.35, lon: 103.82, mode: "flight" },
-  { code: "DXB", name: "Dubai", lat: 25.2, lon: 55.27, mode: "flight" },
-  { code: "ROM", name: "Rome", lat: 41.9, lon: 12.5, mode: "flight" },
-  { code: "LON", name: "London", lat: 51.51, lon: -0.13, mode: "flight" },
-  { code: "NYC", name: "New York", lat: 40.71, lon: -74.01, mode: "flight" },
-  { code: "MEX", name: "Mexico City", lat: 19.43, lon: -99.13, mode: "flight" },
-];
+/** Two places this close together are one stop on the globe. */
+const SAME_PLACE_KM = 100;
+/** How far an out-and-back trip's flight home swings away from the flight out, so both can be seen. */
+const RETURN_BOW = 0.14;
 
-/** A sample stop this close to home is home: the route doesn't fly there as well. */
-const SAME_PLACE_KM = 500;
+const near = (a: GlobeStop, b: GlobeStop) => distanceKm(toVec(a.lon, a.lat), toVec(b.lon, b.lat)) < SAME_PLACE_KM;
 
 /**
- * The stops the globe flies. With nowhere to start from, the sample trip as it is. Once someone has said where they
- * are based, the trip starts there instead: it leaves home, takes the sample's cities in order going west (so the
- * loop still runs once round the world) and lands back at home.
+ * Where each picked place is on the globe, in the order picked. A country is drawn at its biggest city that isn't
+ * home or picked by name already; until the city list has loaded (`cities` null) it is left out.
  */
-export function planRoute(home: GlobeStop | null): GlobeStop[] {
-  if (!home) return SAMPLE;
-  const at = toVec(home.lon, home.lat);
-  const west = (lon: number) => (((home.lon - lon) % 360) + 360) % 360;
-  const rest = SAMPLE.filter((s) => distanceKm(at, toVec(s.lon, s.lat)) > SAME_PLACE_KM)
-    .sort((a, b) => west(a.lon) - west(b.lon))
-    .map((s) => ({ ...s, mode: "flight" }));
-  return [{ code: home.code, name: home.name, lat: home.lat, lon: home.lon }, ...rest, { code: home.code, name: home.name, lat: home.lat, lon: home.lon, mode: "flight", label: false }];
+export function placeStops(places: HomePlace[], cities: readonly HomeCity[] | null, home: GlobeStop | null): GlobeStop[] {
+  const named = places.flatMap((p) => (p.kind === "city" ? [{ code: p.city.code, name: p.city.name, lat: p.city.lat, lon: p.city.lon }] : []));
+  const taken = home ? [home, ...named] : named;
+  return places.flatMap((p): GlobeStop[] => {
+    if (p.kind === "city") return named.filter((s) => s.code === p.city.code);
+    const inside = (cities ?? []).filter((c) => c.countryIso === p.country.iso);
+    const at = inside.find((c) => !taken.some((t) => near(t, c))) ?? inside[0];
+    return at ? [{ code: p.country.name, name: p.country.name, lat: at.lat, lon: at.lon }] : [];
+  });
 }
 
-/** A route with what the scene needs worked out once: where each stop is on the sphere and how long each leg is. */
+/**
+ * The stops the globe flies: from home to each place in the order picked, and back home. Without a home it is only
+ * the places, with no return to draw; with nothing answered there is no route at all.
+ */
+export function planRoute(home: GlobeStop | null, places: GlobeStop[]): GlobeStop[] {
+  const start = home ? [{ code: home.code, name: home.name, lat: home.lat, lon: home.lon }] : [];
+  const stops: GlobeStop[] = [...start];
+  for (const p of places) {
+    const from = stops.at(-1);
+    if (from && near(from, p)) continue;
+    stops.push(from ? { ...p, mode: "flight" } : p);
+  }
+  if (!home || stops.length < 2) return stops;
+  return [...stops, { ...start[0]!, mode: "flight", label: false, ...(stops.length === 2 ? { bow: RETURN_BOW } : {}) }];
+}
+
+/** A route with what the scene needs worked out once: where each stop is on the sphere, and where the way out ends. */
 export interface FlightPlan {
   stops: GlobeStop[];
   vecs: Vec3[];
-  legKm: number[];
-  totalKm: number;
   legs: number;
+  /** Legs flown by the last place picked: all of them but the flight home. */
+  outbound: number;
   /** The route starts and ends where the person is based. */
   fromHome: boolean;
 }
-export function flightPlan(home: GlobeStop | null): FlightPlan {
-  const stops = planRoute(home);
-  const vecs = stops.map((s) => toVec(s.lon, s.lat));
-  const legKm = vecs.slice(1).map((v, i) => distanceKm(vecs[i]!, v));
-  return { stops, vecs, legKm, totalKm: legKm.reduce((a, b) => a + b, 0), legs: stops.length - 1, fromHome: Boolean(home) };
+export function flightPlan(home: GlobeStop | null, places: GlobeStop[]): FlightPlan {
+  const stops = planRoute(home, places);
+  const legs = Math.max(0, stops.length - 1);
+  return { stops, vecs: stops.map((s) => toVec(s.lon, s.lat)), legs, outbound: home ? Math.max(0, legs - 1) : legs, fromHome: Boolean(home) };
+}
+
+/** How many legs, from the start, two routes fly the same: a place added at the end leaves the flight so far alone. */
+export function sharedLegs(a: FlightPlan, b: FlightPlan): number {
+  let i = 0;
+  const same = (x?: GlobeStop, y?: GlobeStop) => Boolean(x && y && x.lat === y.lat && x.lon === y.lon);
+  while (same(a.stops[i], b.stops[i])) i++;
+  return Math.max(0, i - 1);
 }
 
 /*
@@ -88,7 +104,7 @@ const at = (svh: number) => svh / (TOTAL_SVH - 100);
 // 0–30svh      the hero: the globe turns on its own behind the pitch
 // 30–140svh    the camera dives onto the first stop: home, once someone has said where that is
 // 120–480svh   the route draws itself stop by stop, the camera riding the traveller
-// 480–560svh   the camera pulls back, and the globe turns slowly so the whole loop round the world comes past
+// 480–560svh   the camera pulls back, and the globe sways slowly with the whole trip in view
 const ROUTE_END = SVH.hero + SVH.dive + CHAPTERS * SVH.chapter - 30;
 const BEATS = { dive: [at(30), at(140)], light: [at(100), at(135)], route: [at(120), at(ROUTE_END)], pull: [at(ROUTE_END), 1] } as const;
 
@@ -98,8 +114,15 @@ const SHOTS = {
   route: { wide: { cx: 0.62, cy: 0.5, radius: 1.15, roll: -6 }, narrow: { cx: 0.5, cy: 0.36, radius: 1.2, roll: -6 } },
   final: { wide: { cx: 0.68, cy: 0.47, radius: 0.5, roll: -12 }, narrow: { cx: 0.5, cy: 0.3, radius: 0.5, roll: -12 } },
 };
-/** Where the pulled-back camera looks before the globe starts turning: over the Atlantic, the route's last legs. */
-const FINAL_LOOK = { lon: -45, lat: 40 };
+/** How far, in degrees, the pulled-back globe sways to either side of the trip. */
+const SWAY = 22;
+
+/** The middle of the route, for the pulled-back camera to face. Null with no route, or one spread evenly all round. */
+function middle(vecs: Vec3[]): { lon: number; lat: number } | null {
+  const sum = vecs.reduce<Vec3>((s, v) => [s[0] + v[0], s[1] + v[1], s[2] + v[2]], [0, 0, 0]);
+  const len = Math.hypot(...sum);
+  return len > 0.05 ? toLonLat([sum[0] / len, sum[1] / len, sum[2] / len]) : null;
+}
 
 const mixCam = (a: Cam, b: Cam, t: number): Cam => ({
   lon: a.lon + lonDelta(a.lon, b.lon) * t,
@@ -114,28 +137,37 @@ type Scene = Cam & { drawn: number; lit: number[]; dim: number };
 
 /**
  * Where everything should be at progress p (before smoothing). `spin` is how far, in degrees, the finished globe has
- * turned by itself since the camera pulled back. `homeMix` runs from 0 to 1 after someone picks where they are based:
+ * swayed from the middle of the trip. `homeMix` runs from 0 to 1 after someone picks where they are based:
  * the opening globe stops turning by itself, comes round to face their city and lights it.
  */
 function scene(p: number, time: number, wide: boolean, plan: FlightPlan, spin = 0, homeMix = 0): Scene {
   const shot = (k: keyof typeof SHOTS) => SHOTS[k][wide ? "wide" : "narrow"];
   const { vecs, legs } = plan;
-  const route = range(p, ...BEATS.route) * legs;
-  const leg = Math.min(legs - 1, Math.floor(route));
-  const t = easeInOutCubic(clamp(route - leg));
-  const drawn = route >= legs ? legs : leg + t;
-  // The camera rides the traveller, a little south of it so the arc above has room.
-  const rider = toLonLat(slerp(vecs[leg]!, vecs[leg + 1]!, t));
-  const look = { lon: rider.lon, lat: rider.lat - 6 };
-  // Long hauls pull the camera back mid-air, so both ends of an ocean crossing come into view.
-  const span = Math.min(1, angleBetween(vecs[leg]!, vecs[leg + 1]!) / 0.9);
-  const routeCam: Cam = { ...shot("route"), ...look, radius: shot("route").radius * (1 - 0.5 * Math.sin(Math.PI * t) * span) };
-  const first = plan.stops[0]!;
   const turning: Cam = { ...shot("hero"), lon: 112 + time * 6, lat: 14 };
+  const first = plan.stops[0];
+  const route = range(p, ...BEATS.route) * legs;
+  let drawn = 0;
+  let routeCam: Cam;
+  if (legs > 0) {
+    const leg = Math.min(legs - 1, Math.floor(route));
+    const t = easeInOutCubic(clamp(route - leg));
+    drawn = route >= legs ? legs : leg + t;
+    // The camera rides the traveller, a little south of it so the arc above has room.
+    const rider = toLonLat(slerp(vecs[leg]!, vecs[leg + 1]!, t));
+    // Long hauls pull the camera back mid-air, so both ends of an ocean crossing come into view.
+    const span = Math.min(1, angleBetween(vecs[leg]!, vecs[leg + 1]!) / 0.9);
+    routeCam = { ...shot("route"), lon: rider.lon, lat: rider.lat - 6, radius: shot("route").radius * (1 - 0.5 * Math.sin(Math.PI * t) * span) };
+  } else {
+    // Nowhere to fly yet: over the one place known, or the globe still turning by itself.
+    routeCam = first ? { ...shot("route"), lon: first.lon, lat: first.lat - 6 } : { ...shot("route"), lon: turning.lon, lat: turning.lat, radius: shot("route").radius * 0.6 };
+  }
   // Facing home, a little closer, swaying slowly so the globe is never quite still.
-  const facingHome: Cam = { ...shot("hero"), lon: first.lon + 5 * Math.sin(time * 0.22), lat: clamp(first.lat - 8, -55, 55), radius: shot("hero").radius * (wide ? 1.3 : 1.1) };
+  const facingHome: Cam = first
+    ? { ...shot("hero"), lon: first.lon + 5 * Math.sin(time * 0.22), lat: clamp(first.lat - 8, -55, 55), radius: shot("hero").radius * (wide ? 1.3 : 1.1) }
+    : turning;
   const heroCam = plan.fromHome ? mixCam(turning, facingHome, homeMix) : turning;
-  const finalCam: Cam = { ...shot("final"), lon: (plan.fromHome ? first.lon : FINAL_LOOK.lon) + spin, lat: plan.fromHome ? clamp(first.lat, 10, 45) : FINAL_LOOK.lat };
+  const centre = middle(vecs) ?? first ?? turning;
+  const finalCam: Cam = { ...shot("final"), lon: centre.lon + spin, lat: clamp(centre.lat, -45, 45) };
   const dive = easeInOutCubic(range(p, ...BEATS.dive));
   const pull = easeInOutCubic(range(p, ...BEATS.pull));
   const cam = mixCam(mixCam(heroCam, routeCam, dive), finalCam, pull);
@@ -151,21 +183,31 @@ function scene(p: number, time: number, wide: boolean, plan: FlightPlan, spin = 
 }
 
 /**
- * Where on the timeline each sign-up step stands. The first is the opening globe, turned to face home; the middle
- * three each sit on a stop of the route, spread evenly round it; the account is the pulled-back globe, the whole
- * loop turning behind it. Every step is a stop, and moving between them flies the legs in between.
+ * Where on the timeline each sign-up step stands. "Where from" is the opening globe, turned to face home; "where to"
+ * is the last place picked, so each pick flies there; "when" is back home, the return flown; "who" is halfway to the
+ * pulled-back globe, and the account all the way, with the whole trip in view.
  */
-export function stepProgress(step: number, legs: number): number {
+export function stepProgress(step: number, plan: Pick<FlightPlan, "legs" | "outbound">): number {
   if (step <= 0) return 0;
   if (step >= SIGNUP_STEPS - 1) return 1;
-  const stop = Math.max(1, Math.min(legs - 1, Math.round((legs * step) / (SIGNUP_STEPS - 1))));
-  return BEATS.route[0] + (stop / legs) * (BEATS.route[1] - BEATS.route[0]);
+  if (step === 1) return onRoute(plan.legs ? plan.outbound / plan.legs : 0);
+  return step === 2 ? BEATS.route[1] : (BEATS.pull[0] + BEATS.pull[1]) / 2;
 }
+/** The point on the timeline `share` of the way along the route. */
+const onRoute = (share: number) => lerp(BEATS.route[0], BEATS.route[1], share);
+
+/** Where the scene stands after the route changes under it: the legs both routes share stay flown, the rest are not. */
+export function rebase(p: number, was: FlightPlan, now: FlightPlan): number {
+  if (p <= BEATS.route[0] || p > BEATS.route[1]) return p;
+  const flown = Math.min(range(p, ...BEATS.route) * was.legs, sharedLegs(was, now));
+  return onRoute(now.legs ? flown / now.legs : 0);
+}
+
 /**
  * The globe and the loop that drives it. The step sets where on the timeline the scene should be; moving to another
  * step flies there over a second or a few, longer for more legs, the camera riding the plane from stop to stop. One
  * animation frame per screen refresh eases the camera towards the scene and draws the globe, without going through React. The route
- * can change under it (someone picks where they are based): the loop takes the new one on its next frame.
+ * can change under it (someone picks a place): the loop takes the new one on its next frame.
  */
 function useGlobeStage(plan: FlightPlan, step: number) {
   const pin = useRef<HTMLDivElement>(null);
@@ -232,10 +274,10 @@ function useGlobeStage(plan: FlightPlan, step: number) {
       let last = performance.now();
       // When the route last came to start from someone's home; the globe takes a moment to come round to it.
       let homeSince = flying.fromHome ? last : 0;
-      // Degrees the finished globe has turned by itself; it turns only once the camera has pulled back.
-      let spin = 0;
+      // How far the finished globe is through its sway; it sways only once the camera has pulled back.
+      let sway = 0;
       // The flight between steps: where it set off from on the timeline, where it is going, when it left and for how long.
-      let p = stepProgress(stepRef.current, flying.legs);
+      let p = stepProgress(stepRef.current, flying);
       let flight = { from: p, to: p, since: last, ms: 1 };
       let drawnFrom = { p: Number.NaN, revision: -1, wide };
       let tick = 0;
@@ -254,15 +296,21 @@ function useGlobeStage(plan: FlightPlan, step: number) {
         // A new route: hand it to the globe, and draw this frame whatever else is true.
         let changed = false;
         if (planRef.current !== flying) {
+          const was = flying;
           flying = planRef.current;
           globe.setStops(flying.stops);
-          if (flying.fromHome) homeSince = now;
+          const moved = flying.stops[0]?.lat !== was.stops[0]?.lat || flying.stops[0]?.lon !== was.stops[0]?.lon;
+          if (flying.fromHome && (moved || !was.fromHome)) homeSince = now;
+          // Keep the legs already flown that are still on the route, and fly on from there.
+          p = rebase(p, was, flying);
+          flight = { from: p, to: Number.NaN, since: now, ms: 1 };
+          if (cam) cam = { ...cam, drawn: Math.min(cam.drawn, sharedLegs(was, flying)) };
           changed = true;
         }
         // A new step (or the same step on a new route): fly from wherever the scene is now.
-        const goal = stepProgress(stepRef.current, flying.legs);
+        const goal = stepProgress(stepRef.current, flying);
         if (goal !== flight.to) {
-          const legsAway = Math.abs(goal - p) / ((BEATS.route[1] - BEATS.route[0]) / flying.legs);
+          const legsAway = Math.abs(goal - p) / ((BEATS.route[1] - BEATS.route[0]) / Math.max(1, flying.legs));
           flight = { from: p, to: goal, since: now, ms: reduced ? 1 : clamp(900 + legsAway * 650, 1400, 4200) };
         }
         p = lerp(flight.from, flight.to, easeInOutCubic(clamp((now - flight.since) / flight.ms)));
@@ -270,9 +318,9 @@ function useGlobeStage(plan: FlightPlan, step: number) {
         const still = reduced || typing || now < quietUntil;
         if (!still) clock = now / 1000;
         const time = clock;
-        if (!still) spin = (spin + dt * 7 * easeInOutCubic(range(p, ...BEATS.pull))) % 360;
+        if (!still) sway += dt * 0.25 * easeInOutCubic(range(p, ...BEATS.pull));
         const homeMix = !flying.fromHome ? 0 : reduced ? 1 : easeInOutCubic(clamp((now - homeSince) / 1800));
-        const target = scene(p, time, wide, flying, spin, homeMix);
+        const target = scene(p, time, wide, flying, SWAY * Math.sin(sway), homeMix);
         if (!cam || reduced) cam = target;
         else {
           const k = 1 - Math.exp(-dt * 5.5);
@@ -408,10 +456,10 @@ function Hero({ onStart, guests, product }: { onStart: () => void; guests?: bool
 
 /**
  * The welcome page for someone signed out. It opens on a plain pitch with one button; the button starts a sign-up in
- * five questions, each asked at a stop on a globe in a starfield. The first asks where they are based, and the globe
- * comes round to that city. Each answer flies the route on to its next stop, west round the world, the camera riding
- * the plane, and asks the next question there: where the group wants to go, when and how many are going. At the end
- * the camera pulls back, the globe turns to show the whole loop, and the last stop makes the account (the card passed
+ * five questions, asked over a globe in a starfield. The first asks where they are based, and the globe
+ * comes round to that city. The route it flies is the group's own: each place picked is flown to, the camera riding the
+ * plane, then the flight home while the dates are asked. At the end the camera pulls back to show the whole trip, and
+ * the last step makes the account (the card passed
  * in as `children`). The answers wait on this device; once they are in, Gadaboo makes the first trip from them and
  * starts planning it (or, with too little to plan from, the new-trip form opens with them filled in).
  *
@@ -491,7 +539,22 @@ function Questions({ step, onStep, guest, finish, children }: { step: number; on
     () => (home ? { code: home.airport.code, name: home.city.name, lat: home.city.lat, lon: home.city.lon } : null),
     [home],
   );
-  const plan = useMemo(() => flightPlan(homeStop), [homeStop]);
+  // A country needs the city list to be put on the globe; a city brings its own place.
+  const book = useAirportBook(draft.places.some((p) => p.kind === "country"));
+  const plan = useMemo(() => flightPlan(homeStop, placeStops(draft.places, book?.cities ?? null, homeStop)), [homeStop, draft.places, book]);
+  const shape = draftShape(draft);
+  // The places "One stop" set aside, put back if they switch to "Multi-city" again without picking another.
+  const aside = useRef<HomePlace[]>([]);
+  const pickShape = (next: SignupShape) => {
+    if (next === "stay") {
+      if (draft.places.length > 1) aside.current = draft.places;
+      update({ shape: next, places: draft.places.slice(0, 1) });
+    } else {
+      const kept = aside.current.length && aside.current[0] === draft.places[0] ? aside.current : draft.places;
+      aside.current = [];
+      update({ shape: next, places: kept });
+    }
+  };
   const g = useGlobeStage(plan, step);
   const panel = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLElement>(null);
@@ -501,10 +564,9 @@ function Questions({ step, onStep, guest, finish, children }: { step: number; on
     const top = stage.current?.getBoundingClientRect().top ?? 0;
     if (top < 0) window.scrollBy({ top, behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     if (touchScreen()) panel.current?.focus({ preventScroll: true });
-    else panel.current?.querySelector<HTMLElement>("input, button:not([data-back])")?.focus({ preventScroll: true });
+    else (panel.current?.querySelector<HTMLElement>("input") ?? panel.current?.querySelector<HTMLElement>("button:not([data-back])"))?.focus({ preventScroll: true });
   }, [step]);
   const summary = draftSummary(draft, shortDate);
-  const last = plan.stops.at(-1)!;
   const q = QUESTIONS[step]!;
   const back = (
     <button type="button" data-back className="text-sm text-[#d4d4d4] underline underline-offset-4 hover:text-white" onClick={() => onStep(step - 1)}>
@@ -514,7 +576,9 @@ function Questions({ step, onStep, guest, finish, children }: { step: number; on
   return (
     <section ref={stage} className="night relative isolate flex min-h-[calc(100svh-3.25rem)] flex-col !bg-black text-[#a3a3a3]" aria-label="Start your trip">
       <p className="sr-only">
-        A globe draws a sample trip round the world{plan.fromHome ? `, starting and ending in ${plan.stops[0]!.name}` : ` from ${plan.stops[0]!.name} to ${last.name}`}, flying on a stop with each question.
+        {plan.legs
+          ? `A globe draws your route: ${plan.stops.map((s) => s.name).join(", ")}.`
+          : "A globe, which draws your route as you pick places."}
       </p>
       {/* The globe: decorative, behind the questions. */}
       <div ref={g.pin} className="absolute inset-0 -z-10 overflow-hidden bg-black" aria-hidden>
@@ -541,10 +605,15 @@ function Questions({ step, onStep, guest, finish, children }: { step: number; on
               <h1 id="signup-question" className="text-5xl leading-[0.96] text-white sm:text-6xl">
                 {q.title}
               </h1>
-              {q.deck ? <p className="mt-3 text-base text-[#d4d4d4]">{q.deck}</p> : null}
+              {q.deck ? <p className="mt-3 text-base text-[#d4d4d4]">{step === 1 && draft.shape === "stay" ? "One city, or a country to pick it from." : q.deck}</p> : null}
               <div className="mt-6">
                 {step === 0 ? <AirportField id="signup-home" value={home} onChange={(h) => update({ home: h })} /> : null}
-                {step === 1 ? <PlacesField id="signup-places" value={draft.places} onChange={(places) => update({ places })} /> : null}
+                {step === 1 ? (
+                  <div className="space-y-5">
+                    <ShapeToggle value={shape} onChange={pickShape} />
+                    <PlacesField id="signup-places" value={draft.places} single={draft.shape === "stay"} onChange={(places) => update({ places })} />
+                  </div>
+                ) : null}
                 {step === 2 ? <WhenFields id="signup-when" startDate={draft.startDate} latestReturn={draft.latestReturn} onChange={update} /> : null}
                 {step === 3 ? <GroupField id="signup-group" value={draft.travellers} onChange={(travellers) => update({ travellers })} /> : null}
               </div>

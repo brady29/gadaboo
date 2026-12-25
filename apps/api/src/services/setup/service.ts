@@ -254,6 +254,7 @@ export function createTripSetup(deps: TripSetupDeps) {
       };
       const input: PlannerInput = {
         tripName: trip.name,
+        shape: brief.shape,
         startDate: trip.startDate,
         latestReturn: trip.latestReturn ?? null,
         totalNights: trip.latestReturn ? daysBetween(trip.startDate, trip.latestReturn) : null,

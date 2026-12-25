@@ -48,6 +48,8 @@ CREATE INDEX flight_price_route IF NOT EXISTS FOR (n:FlightPrice) ON (n.routeKey
 // (:Activity)-[:FROM_SOURCE {sourceId, fetchedAt, licence}]->(:DataSource); one DataLoad per bundle loaded.
 CREATE CONSTRAINT data_source_id IF NOT EXISTS FOR (n:DataSource) REQUIRE n.id IS UNIQUE;
 CREATE CONSTRAINT data_load_id IF NOT EXISTS FOR (n:DataLoad) REQUIRE n.id IS UNIQUE;
+// The newest release a source's publisher has, as last asked (the Data page).
+CREATE CONSTRAINT source_release_id IF NOT EXISTS FOR (n:SourceRelease) REQUIRE n.id IS UNIQUE;
 CREATE INDEX activity_category IF NOT EXISTS FOR (n:Activity) ON (n.category);
 
 // LLM enrichment (data pipeline): the Activities page filters on these; summary, duration and the rest are plain properties.

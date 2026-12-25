@@ -991,3 +991,15 @@ sent, invite accepted, first vote by an invited friend. Only the people in `ADMI
 The steps are in `apps/api/src/services/account.ts`. **New data about a person has to be added there**: a node joined to
 the user goes in `cypher/account/delete.cypher`, a user id kept inside a property in `cypher/account/unassign.cypher`, and
 something kept per trip in `leaveTrip`. `apps/api/test/account.test.ts` searches every node for the id afterwards.
+
+## 25. How current the Data page's sources are
+
+`/data` says whether Overture has a newer release than the one loaded. When someone opens the page, the API reads
+Overture's public release list (a few hundred bytes, no key) at most once a day and keeps the answer in the graph as
+`(:SourceRelease {id: 'overture'})`. The Bank of Canada row shows the day of the rates expenses already use (`FX_RATES`).
+
+- **"Couldn't check".** The last request failed. The API log has `data releases: Overture couldn't be checked`; it tries
+  again after an hour.
+- **"Newer release out".** Run the data pipeline and load the new bundle. The page doesn't do that itself.
+- **Turning it off.** `DATA_RELEASES=off` (the default when `NODE_ENV=test`); the page then says newer releases aren't
+  being checked for.

@@ -7,9 +7,10 @@ const config: NextConfig = {
   poweredByHeader: false,
   // Lets the e2e server build alongside a running dev server.
   distDir: process.env.NEXT_DIST_DIR ?? ".next",
-  // The left menu's account button sits in the bottom-left corner. End-to-end runs against the dev server
-  // (NEXT_DIST_DIR=.next-e2e) hide it: in the bottom-right corner it covers the chat's Send button.
-  devIndicators: process.env.NEXT_DIST_DIR === ".next-e2e" ? false : { position: "bottom-right" },
+  // No development badge: every corner holds a control on some screen (the account button bottom-left on a laptop,
+  // Home and Menu at either end of a phone's bottom bar, drawers' Close top-right), and over one it swallows the tap.
+  // Build and runtime errors still open Next's overlay.
+  devIndicators: false,
   // Every public page has a Markdown copy at its address with .md on the end (app/md).
   async rewrites() {
     return [

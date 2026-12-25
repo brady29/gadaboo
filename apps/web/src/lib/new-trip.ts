@@ -14,7 +14,7 @@ import {
   type TripShape,
 } from "@gadaboo/rules";
 import { seedPrefill } from "./seed";
-import { autoPlanDates, draftTripName, type SignupDraft } from "./signup-draft";
+import { autoPlanDates, draftTripName, type SignupDraft, type SignupShape } from "./signup-draft";
 
 /**
  * The new-trip wizard's draft: what the five steps hold while someone fills them in, and what it becomes when the
@@ -47,6 +47,8 @@ export interface NewTripDraft {
   home: City | null;
   // Where
   places: Place[];
+  /** One stop or several, when the welcome page's toggle said; null guesses from the places (tripBody). */
+  shape: SignupShape | null;
   notes: string;
   interests: Interest[];
   pace: TripPace;
@@ -80,6 +82,7 @@ export function newDraft(): NewTripDraft {
     latestReturn: "",
     home: null,
     places: [],
+    shape: null,
     notes: "",
     interests: [],
     pace: "balanced",
@@ -131,6 +134,7 @@ export function withSignup(draft: NewTripDraft, signup: SignupDraft): NewTripDra
     name: draft.name || draftTripName(signup),
     home: signup.home ? (draft.home ?? signup.home.city) : draft.home,
     places: signup.places.length && !draft.places.length ? signup.places : draft.places,
+    shape: signup.shape ?? draft.shape,
     startDate: signup.startDate ? draft.startDate || signup.startDate : draft.startDate,
     latestReturn: signup.latestReturn ? draft.latestReturn || signup.latestReturn : draft.latestReturn,
     travellers: signup.travellers ? signup.travellers : draft.travellers,
@@ -151,7 +155,7 @@ export function signupTripDraft(signup: SignupDraft, today: string): NewTripDraf
 /** "Start empty" after a welcome-page prefill: the answers it fills in go back to their start. The rest is kept. */
 export function withoutSignup(draft: NewTripDraft): NewTripDraft {
   const empty = newDraft();
-  return { ...draft, name: empty.name, home: empty.home, places: empty.places, startDate: empty.startDate, latestReturn: empty.latestReturn, travellers: empty.travellers };
+  return { ...draft, name: empty.name, home: empty.home, places: empty.places, shape: empty.shape, startDate: empty.startDate, latestReturn: empty.latestReturn, travellers: empty.travellers };
 }
 
 // --- editing ------------------------------------------------------------------------------------------------
@@ -330,12 +334,23 @@ export function namedPlaces(draft: NewTripDraft): number {
   return new Set([...cityPlaces(draft).map((c) => c.code), ...readyMustDos(draft).map((m) => m.city.code)]).size + countryPlaces(draft).length * 2;
 }
 
+/**
+ * The kind of trip: a day trip when it is home the same day, else what the welcome page's toggle said, else a guess.
+ * "One stop" no longer holds once the form names more than one place.
+ */
+export function draftTripShape(draft: NewTripDraft): TripShape {
+  const cities = new Set([...cityPlaces(draft).map((c) => c.code), ...readyMustDos(draft).map((m) => m.city.code)]);
+  const several = cities.size + countryPlaces(draft).length > 1;
+  if (!isDayTrip(draft) && draft.shape && !(draft.shape === "stay" && several)) return draft.shape;
+  return guessTripShape({ startDate: draft.startDate, latestReturn: draft.latestReturn, places: namedPlaces(draft) });
+}
+
 export function tripBody(draft: NewTripDraft): NewTripBody {
   const ready = readyMustDos(draft);
   return {
     name: draft.name.trim(),
     startDate: draft.startDate,
-    shape: guessTripShape({ startDate: draft.startDate, latestReturn: draft.latestReturn, places: namedPlaces(draft) }),
+    shape: draftTripShape(draft),
     travellers: draft.travellers,
     ...(draft.home ? { homeCity: draft.home.name, homeCityCode: draft.home.code } : {}),
     ...(draft.latestReturn ? { latestReturn: draft.latestReturn } : {}),

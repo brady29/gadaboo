@@ -1,45 +1,37 @@
-import type { CheckStatus, DataCheckView, DataLoadView, DataSourcesResponse, DataSourceView } from "@gadaboo/contracts";
-import { longDate } from "@gadaboo/rules";
+import type { CheckStatus, DataCheckView, DataLoadView, DataReleasesResponse, DataSourcesResponse } from "@gadaboo/contracts";
 import { Suspense } from "react";
 import { DataAi } from "@/components/data-ai";
 import { DataFooter } from "@/components/data-footer";
 import { DataMedia } from "@/components/data-media";
+import { DataPlaces } from "@/components/data-places";
 import { DataRecommendations } from "@/components/data-recommendations";
 import { EnrichmentStats } from "@/components/data-enrichment";
+import { DataSources, SourcesLine } from "@/components/data-sources";
 import { DataStay } from "@/components/data-stay";
 import { BoardHeader, BoardStat } from "@/components/shell";
-import { Panel, Tag } from "@/components/static";
+import { Fold, Panel, Tag } from "@/components/static";
 import { PublicFooter } from "@/components/public/footer";
 import { publicMetadata } from "@/lib/public/metadata";
 import { DATA_PAGE } from "@/lib/public/pages";
+import { ago, dateIn } from "@/lib/data-sources";
 import { fetchPublic } from "@/lib/public-api";
 
 /**
  * The Data page, drawn on the server: it is public, it only reads, and its numbers change when a bundle is loaded,
- * so the HTML arrives with the content and the browser downloads no data-fetching code. The sources come first; the
- * usage panels below stream in as their reads finish. Rendered per request, from reads cached for five minutes.
+ * so the HTML arrives with the content and the browser downloads no data-fetching code. How current the sources are
+ * comes first; what their publishers have now, and the usage folds below, stream in as their reads finish. Rendered per request, from reads cached for five minutes.
  */
 export const dynamic = "force-dynamic";
 export const metadata = publicMetadata(DATA_PAGE);
 
-/** A panel's place while its read is on the way. */
+/** A fold's place while its read is on the way. */
 function Pending({ title }: { title: string }) {
   return (
-    <Panel title={title}>
-      <p className="text-sm text-ink-faint">Loading…</p>
-    </Panel>
+    <div className="flex min-h-14 flex-col justify-center rounded-2xl border border-line bg-card px-4 py-3">
+      <h3 className="text-sm font-semibold">{title}</h3>
+      <p className="text-xs text-ink-faint">Loading…</p>
+    </div>
   );
-}
-
-const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "unknown");
-
-/** "3 days ago", from an ISO timestamp. */
-function ago(iso: string | null): string {
-  if (!iso) return "never";
-  const days = Math.floor((Date.now() - Date.parse(iso)) / 86_400_000);
-  if (!Number.isFinite(days)) return "unknown";
-  if (days <= 0) return "today";
-  return days === 1 ? "yesterday" : `${days} days ago`;
 }
 
 const STATUS_STYLE: Record<CheckStatus, string> = {
@@ -78,74 +70,16 @@ function Pipeline() {
   );
 }
 
-function SourceCard({ source }: { source: DataSourceView }) {
-  return (
-    <article className="rounded-xl border border-line bg-card p-4" data-testid="source-card" data-source={source.id}>
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-base font-semibold">
-          <a href={source.url} target="_blank" rel="noreferrer" className="hover:underline">
-            {source.name}
-          </a>
-        </h3>
-        <div className="flex items-center gap-1.5 text-xs">
-          {!source.enabled ? <Tag>off</Tag> : null}
-          <Tag tone="amber">{source.licence}</Tag>
-        </div>
-      </div>
-      <p className="mt-2 text-sm text-ink-soft" data-testid="source-attribution">
-        {source.attribution}
-      </p>
-      <dl className="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-        <div>
-          <dt className="text-xs text-ink-faint">In the graph</dt>
-          <dd data-testid="source-activities">
-            {source.activities.toLocaleString("en-CA")} activities
-            {source.hotels ? <span data-testid="source-hotels"> · {source.hotels.toLocaleString("en-CA")} hotels</span> : null}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs text-ink-faint">Rows after staging</dt>
-          <dd>{source.stagedRows != null ? source.stagedRows.toLocaleString("en-CA") : "not recorded"}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-ink-faint">Data fetched</dt>
-          <dd>
-            {day(source.fetchedAt)} <span className="text-ink-faint">({ago(source.fetchedAt)})</span>
-            {source.version ? <span className="text-ink-faint"> · release {source.version}</span> : null}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs text-ink-faint">Terms checked</dt>
-          <dd>{source.termsCheckedOn}</dd>
-        </div>
-      </dl>
-      <details className="mt-3 text-sm">
-        <summary className="cursor-pointer text-ink-soft">Licence and allowed uses</summary>
-        {source.licenceDetail ? <p className="mt-2 text-ink-soft">{source.licenceDetail}</p> : null}
-        <ul className="mt-2 list-disc space-y-1 pl-5 text-ink-soft">
-          {source.allowedUses.map((u) => (
-            <li key={u}>{u}</li>
-          ))}
-        </ul>
-        <div className="mt-2 flex flex-wrap gap-3">
-          {source.licenceUrls.map((u) => (
-            <a key={u} href={u} target="_blank" rel="noreferrer" className="text-sky hover:underline">
-              {new URL(u).hostname}
-            </a>
-          ))}
-        </div>
-      </details>
-    </article>
-  );
-}
-
 function Checks({ load }: { load: DataLoadView }) {
   const results: DataCheckView[] = load.checks.results;
   const important = results.filter((r) => r.status !== "info");
   return (
-    <Panel
+    <Fold
       title="Quality checks"
-      action={
+      testId="fold-checks"
+      line={`${results.filter((r) => r.status === "pass").length} passed, ${results.filter((r) => r.status === "warn").length} with a warning, ${results.filter((r) => r.status === "fail").length} failed`}
+      open={!load.checks.passed}
+      badge={
         <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${load.checks.passed ? STATUS_STYLE.pass : STATUS_STYLE.fail}`} data-testid="checks-status">
           {load.checks.passed ? "All checks passed" : "A check failed"}
         </span>
@@ -158,8 +92,8 @@ function Checks({ load }: { load: DataLoadView }) {
         {(important.length ? important : results).map((r) => (
           <li key={r.name} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2">
             <span className={`w-12 shrink-0 rounded px-1.5 py-0.5 text-center text-[11px] font-semibold ${STATUS_STYLE[r.status]}`}>{STATUS_LABEL[r.status]}</span>
-            <code className="font-mono text-xs">{r.name}</code>
-            <span className="min-w-0 flex-1 text-ink-soft">{r.detail}</span>
+            <code className="min-w-0 break-all font-mono text-xs">{r.name}</code>
+            <span className="min-w-0 flex-1 basis-56 [overflow-wrap:anywhere] text-ink-soft">{r.detail}</span>
           </li>
         ))}
       </ul>
@@ -171,13 +105,13 @@ function Checks({ load }: { load: DataLoadView }) {
               .filter((r) => r.status === "info")
               .map((r) => (
                 <li key={r.name}>
-                  <code className="font-mono text-xs">{r.name}</code> {r.detail}
+                  <code className="min-w-0 break-all font-mono text-xs">{r.name}</code> {r.detail}
                 </li>
               ))}
           </ul>
         </details>
       ) : null}
-    </Panel>
+    </Fold>
   );
 }
 
@@ -186,7 +120,7 @@ function Evals({ load }: { load: DataLoadView }) {
   const entries = Object.entries(load.evals).filter(([name]) => name !== "enrich");
   if (!entries.length && "enrich" in load.evals) return null;
   return (
-    <Panel title="Evaluation results">
+    <Fold title="Evaluation results" line={entries.length ? `${entries.length} recorded with this load` : "None recorded yet"}>
       {entries.length ? (
         <dl className="grid gap-2 text-sm sm:grid-cols-2">
           {entries.map(([name, value]) => (
@@ -204,13 +138,63 @@ function Evals({ load }: { load: DataLoadView }) {
           stages arrive.
         </p>
       )}
-    </Panel>
+    </Fold>
+  );
+}
+
+/** How the places get here, and what the last load changed. */
+function HowPlacesGetHere({ load }: { load: DataLoadView | null }) {
+  return (
+    <Fold title="How the places get here" testId="fold-pipeline" line={load ? `Eight steps, last loaded ${ago(load.loadedAt)}` : "Eight steps, nothing loaded yet"}>
+      <Pipeline />
+      <p className="mt-3 text-sm text-ink-soft">
+        A pipeline reads open datasets, cleans and ranks the places for each city, checks the result and writes a bundle. A load job puts the
+        newest bundle that passed its checks into the graph without touching votes, plans or anything the group edited.
+      </p>
+      {load ? (
+        <>
+          <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4" data-testid="latest-load">
+            <div>
+              <dt className="text-xs text-ink-faint">Bundle</dt>
+              <dd>{load.bundleDate}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-ink-faint">Places in the bundle</dt>
+              <dd>{load.counts.places.toLocaleString("en-CA")}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-ink-faint">Last run: added / updated</dt>
+              <dd>
+                {load.counts.created} / {load.counts.updated}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-ink-faint">Last run: matched to our ideas</dt>
+              <dd>{load.counts.adopted}</dd>
+            </div>
+          </dl>
+          <div className="mt-4 flex flex-wrap gap-2" aria-label="Places by colour tag">
+            {Object.entries(load.counts.byTag)
+              .sort((a, b) => b[1] - a[1])
+              .map(([tag, n]) => (
+                <Tag key={tag}>
+                  {tag} {n}
+                </Tag>
+              ))}
+          </div>
+        </>
+      ) : null}
+    </Fold>
   );
 }
 
 export default async function DataPage() {
+  // Not awaited: a slow publisher holds up its own lines, never the page.
+  const releases = fetchPublic<DataReleasesResponse>("/data/releases");
   const sources = await fetchPublic<DataSourcesResponse>("/data/sources");
   const load = sources?.latestLoad ?? null;
+  const listed = sources?.totals.listed ?? 0;
+  const cities = sources?.places?.byCity.length ?? load?.counts.cities ?? 0;
   return (
     <>
       <BoardHeader
@@ -219,102 +203,64 @@ export default async function DataPage() {
         meta={
           load ? (
             <>
-              {/* Two dates, said apart: "2026-11-18 (today)" read as if the 18th were today. */}
-              <BoardStat label="Data from" value={/^\d{4}-\d{2}-\d{2}$/.test(load.bundleDate) ? longDate(load.bundleDate) : load.bundleDate} />
+              <BoardStat label="Data from" value={dateIn(load.bundleDate) ?? load.bundleDate} />
               <BoardStat label="Loaded" value={ago(load.loadedAt)} />
-              <BoardStat label="Catalogue places" value={(sources?.totals.listed ?? 0).toLocaleString("en-CA")} />
-              <BoardStat label="Cities" value={load.counts.cities} />
-              <BoardStat label="Checks" value={load.checks.passed ? "passed" : "FAILED"} />
             </>
           ) : null
         }
       />
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-6" data-testid="data-page">
+      <main className="mx-auto max-w-6xl space-y-8 px-4 py-6" data-testid="data-page">
         {!sources ? (
           <div role="alert" className="rounded-lg border border-err/30 bg-err/5 px-4 py-3 text-sm text-err">
             The data sources couldn&apos;t be read just now. Try again in a minute.
           </div>
         ) : (
           <>
-            <Panel title="How the places get here">
-              <Pipeline />
-              <p className="mt-3 text-sm text-ink-soft">
-                A scheduled pipeline reads open datasets, cleans and ranks the places for each city, checks the result and writes a bundle. A
-                load job puts the newest bundle that passed its checks into the graph without touching votes, plans or anything the group
-                edited.
-              </p>
-            </Panel>
-
-            {!load ? (
+            {load ? (
+              <section aria-label="In short" className="space-y-1" data-testid="data-summary">
+                <p className="text-xl font-semibold leading-snug sm:text-2xl">
+                  {listed.toLocaleString("en-CA")} places in {cities.toLocaleString("en-CA")} {cities === 1 ? "city" : "cities"}
+                </p>
+                <p className="text-sm">
+                  <SourcesLine sources={sources.sources} releases={releases} />
+                </p>
+                {load.checks.passed ? null : (
+                  <p role="alert" className="text-sm text-err">
+                    <span aria-hidden className="font-semibold">
+                      !{" "}
+                    </span>
+                    A quality check failed. The results are under Behind the scenes.
+                  </p>
+                )}
+              </section>
+            ) : (
               <p className="rounded-xl border border-dashed border-line p-4 text-sm text-ink-soft" data-testid="no-load">
                 No catalogue has been loaded yet. The Activities page shows only the group&apos;s own ideas until the first bundle is loaded.
               </p>
-            ) : (
-              <Panel title="Latest load">
-                <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-5" data-testid="latest-load">
-                  <div>
-                    <dt className="text-xs text-ink-faint">Bundle</dt>
-                    <dd>{load.bundleDate}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-ink-faint">Places in the bundle</dt>
-                    <dd>{load.counts.places.toLocaleString("en-CA")}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-ink-faint">Matching</dt>
-                    <dd>entity-matched records</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-ink-faint">Last run: added / updated</dt>
-                    <dd>
-                      {load.counts.created} / {load.counts.updated}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-ink-faint">Last run: matched to our ideas</dt>
-                    <dd>{load.counts.adopted}</dd>
-                  </div>
-                </dl>
-                <div className="mt-4 flex flex-wrap gap-2" aria-label="Places by colour tag">
-                  {Object.entries(load.counts.byTag)
-                    .sort((a, b) => b[1] - a[1])
-                    .map(([tag, n]) => (
-                      <Tag key={tag}>
-                        {tag} {n}
-                      </Tag>
-                    ))}
-                </div>
-              </Panel>
             )}
 
-            <section aria-labelledby="sources-heading" className="space-y-3">
-              <h2 id="sources-heading" className="text-xs font-semibold text-ink-soft">
-                Sources and licences
-              </h2>
-              {sources.sources.length ? (
-                <div className="grid gap-3 lg:grid-cols-2">
-                  {sources.sources.map((s) => (
-                    <SourceCard key={s.id} source={s} />
-                  ))}
-                </div>
-              ) : (
-                <p className="text-sm text-ink-soft">No sources recorded yet.</p>
-              )}
-            </section>
+            <DataSources sources={sources.sources} releases={releases} />
+            {sources.places ? <DataPlaces places={sources.places} listed={listed} /> : null}
 
-            {load ? <EnrichmentStats load={load} /> : null}
-            {load ? <Checks load={load} /> : null}
-            {load ? <Evals load={load} /> : null}
-            <DataStay stay={sources.stay} />
-            <Suspense fallback={<Pending title="Photos on idea cards" />}>
-              <DataMedia />
-            </Suspense>
-            <Suspense fallback={<Pending title="Recommendations in use" />}>
-              <DataRecommendations />
-            </Suspense>
-            <Suspense fallback={<Pending title="AI in use" />}>
-              <DataAi />
-            </Suspense>
+            <section aria-labelledby="behind-heading" className="space-y-2">
+              <h2 id="behind-heading" className="text-lg font-semibold">
+                Behind the scenes
+              </h2>
+              <HowPlacesGetHere load={load} />
+              {load ? <Checks load={load} /> : null}
+              {load ? <EnrichmentStats load={load} /> : null}
+              {load ? <Evals load={load} /> : null}
+              <DataStay stay={sources.stay} />
+              <Suspense fallback={<Pending title="Photos on idea cards" />}>
+                <DataMedia />
+              </Suspense>
+              <Suspense fallback={<Pending title="Recommendations in use" />}>
+                <DataRecommendations />
+              </Suspense>
+              <Suspense fallback={<Pending title="AI in use" />}>
+                <DataAi />
+              </Suspense>
+            </section>
 
             <Panel title="Licences and attribution">
               <ul className="list-disc space-y-1.5 pl-5 text-sm text-ink-soft" data-testid="licence-notes">

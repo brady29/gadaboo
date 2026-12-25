@@ -373,7 +373,7 @@ export interface DataSourceView {
   fetchedAt: string | null;
   /** Rows after staging, before curation. */
   stagedRows: number | null;
-  /** Activities in the graph that cite this source. */
+  /** Listed catalogue places that cite this source; for the picks, how many different ones trips have. */
   activities: number;
   /** Open-data hotels in the graph that cite this source (lodging sources only). */
   hotels?: number;
@@ -426,12 +426,37 @@ export interface EnrichEvalView {
   targets: Record<string, boolean>;
 }
 
+/** What a source's publisher has now. A source nobody asks (see services/releases) has no entry. */
+export interface SourceReleaseView {
+  /** A DataSourceView's id. */
+  source: string;
+  /** release: a dated release to compare with the one loaded. live: data the app reads fresh every day. */
+  kind: "release" | "live";
+  /** The newest release's name, or the day of the live data; null when it was never read. */
+  latest: string | null;
+  checkedAt: string | null;
+  /** False when the last check failed (`latest` is then the last one known), or when there are no live rates to use. */
+  ok: boolean;
+}
+
+export interface DataReleasesResponse {
+  releases: SourceReleaseView[];
+}
+
 export interface DataSourcesResponse {
   sources: DataSourceView[];
   /** The last bundle the load job put in the graph; null before the first load. */
   latestLoad: DataLoadView | null;
   /** Activities in the graph by origin. `enriched` counts listed places with an AI enrichment. */
   totals: { catalogue: number; listed: number; unlisted: number; handWritten: number; enriched: number };
+  /** Listed catalogue places as the graph holds them now (missing from an API older than the page). */
+  places?: {
+    /** Places that more than one source lists. */
+    confirmed: number;
+    /** Most places first. */
+    byCity: { code: string; name: string; n: number }[];
+    byCategory: { category: string; n: number }[];
+  };
   /** How the catalogue is licensed and used, for the page's footer. */
   notes: string[];
   /** Stay analytics from the last bundle that had them; null before the first one. */

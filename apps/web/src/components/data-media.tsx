@@ -1,6 +1,6 @@
 import type { MediaCoverage } from "@gadaboo/contracts";
 import { fetchPublic } from "@/lib/public-api";
-import { Panel } from "./static";
+import { Fold } from "./static";
 
 const pct = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : "–");
 
@@ -13,7 +13,11 @@ export async function DataMedia() {
   if (!m) return null;
   const none = m.lookedUp - m.withMedia;
   return (
-    <Panel title="Photos on idea cards">
+    <Fold
+      title="Photos on idea cards"
+      testId="fold-media"
+      line={m.lookedUp ? `${pct(m.withMedia, m.lookedUp)} of the ideas looked up have a photo or clip` : "None looked up yet"}
+    >
       <div className="space-y-3 text-sm" data-testid="data-media">
         {m.lookedUp === 0 ? (
           <p className="text-ink-soft">No idea has been looked up yet. Photos are found the first time somebody sees an idea in Gadaboo Taste.</p>
@@ -50,6 +54,6 @@ export async function DataMedia() {
           licence, linked to its own page. Clips are ones the group shared, and short YouTube videos that name the place.
         </p>
       </div>
-    </Panel>
+    </Fold>
   );
 }

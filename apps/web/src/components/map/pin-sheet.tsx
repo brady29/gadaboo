@@ -45,8 +45,8 @@ export function PinSheet({ state, onState, onClose, label, children }: { state: 
       aria-label={label}
       data-testid="pin-sheet"
       data-state={state}
-      className={`fixed inset-x-0 bottom-0 z-40 flex flex-col rounded-t-2xl border-t border-line bg-paper shadow-[0_-8px_30px_rgb(0_0_0/0.18)] ${
-        state === "full" ? "h-[calc(100dvh-3.5rem)]" : "max-h-[55dvh]"
+      className={`fixed inset-x-0 bottom-[var(--phone-bar,0px)] z-40 flex flex-col rounded-t-2xl border-t border-line bg-paper shadow-[0_-8px_30px_rgb(0_0_0/0.18)] ${
+        state === "full" ? "h-[calc(100dvh-3.5rem-var(--phone-bar,0px))]" : "max-h-[55dvh]"
       }`}
       style={{
         transform: dy ? `translateY(${Math.max(dy, state === "full" ? 0 : -120)}px)` : undefined,

@@ -63,6 +63,7 @@ How to work:
 - Use Gadaboo's tools to look things up. Every city in your plan must use a three-letter city code that a tool returned; never guess a code.
 - Use Google Maps to check that the neighbourhoods and places you suggest are real and well thought of, and Google Search for things like entry rules or events on their dates. Name places exactly as Google Maps does.
 - Choose cities that fit the dates, the pace and the interests. The nights you give each city are a preference; Gadaboo's date rules fit them to the exact dates afterwards and place every must-do on its day, so include must-do cities in the order that makes geographic sense but don't do date arithmetic.
+- When kindOfTrip says one stop, the route keeps a single city: plan exactly one (the must-dos' city when there are any), the one that suits the group best, and put every stay and idea there. Places nearby can be day trips, as ideas under that city.
 - Order cities so the trip flows from the home city without backtracking. Prefer trains where travel_between shows they're sensible.
 - If the group set a budget, check it: roughly, nights × dailyPerPersonCad plus flights. If it's tight, choose cheaper places, fewer flights or fewer cities, and say so plainly in the summary. If the budget is flexible or unknown, plan for the comfort level they chose.
 - Stays: one or two real, well-known neighbourhoods per city that suit the group (prefer the ones city_details lists when they fit), each with a one-sentence reason tied to their interests, comfort level or the route (near the station they arrive at, quiet, nightlife).
@@ -106,6 +107,7 @@ function brief(input: PlannerInput, lookedUp?: LookedUp): string {
   return JSON.stringify(
     {
       trip: input.tripName,
+      ...(input.shape === "stay" ? { kindOfTrip: "one stop: a single city for the whole trip" } : {}),
       starts: input.startDate,
       homeBy: input.latestReturn,
       totalNights: input.totalNights ?? "not fixed; suggest a sensible length for the pace",

@@ -3,49 +3,80 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
 import { HomeContentProvider } from "./public/home-content";
 import { completionOf, suggestedDates } from "./signup-steps";
-import { flightPlan, planRoute, SAMPLE, stepProgress, Welcome } from "./welcome";
+import { flightPlan, placeStops, planRoute, rebase, stepProgress, Welcome } from "./welcome";
 
 afterEach(() => {
   cleanup();
+  window.localStorage.clear();
   vi.restoreAllMocks();
 });
 
 const lisbon = { code: "LIS", name: "Lisbon", country: "Portugal", iso: "PT", slug: "lisbon", lat: 38.72, lon: -9.14 };
 const toronto = { code: "YYZ", name: "Toronto", lat: 43.71, lon: -79.4 };
 
+const stop = (code: string, lat: number, lon: number) => ({ code, name: code, lat, lon });
+const kyoto = stop("KYO", 35.01, 135.77);
+const hanoi = stop("HAN", 21.03, 105.85);
+
 describe("the welcome globe's route", () => {
-  it("is the sample trip until someone says where they are based", () => {
-    expect(planRoute(null)).toBe(SAMPLE);
-    expect(flightPlan(null)).toMatchObject({ legs: SAMPLE.length - 1, fromHome: false });
+  it("has nowhere to fly until places are picked", () => {
+    expect(planRoute(null, [])).toEqual([]);
+    expect(planRoute(toronto, []).map((s) => s.code)).toEqual(["YYZ"]);
+    expect(flightPlan(toronto, [])).toMatchObject({ legs: 0, outbound: 0 });
   });
 
-  it("starts and ends at home, going west round the world", () => {
-    const stops = planRoute(toronto);
-    expect(stops.map((s) => s.code)).toEqual(["YYZ", "MEX", "TYO", "BJS", "SIN", "DXB", "ROM", "LON", "NYC", "YYZ"]);
-    // Home is drawn once: the stop it lands back on has no dot or label of its own.
-    expect(stops[0]!.label).toBeUndefined();
-    expect(stops.at(-1)!.label).toBe(false);
-    expect(stops.slice(1).every((s) => s.mode === "flight")).toBe(true);
-    const plan = flightPlan(toronto);
-    expect(plan).toMatchObject({ legs: 9, fromHome: true });
-    expect(plan.totalKm).toBeGreaterThan(35_000);
+  it("flies out to one stop and back, the return beside the way out", () => {
+    const stops = planRoute(toronto, [kyoto]);
+    expect(stops.map((s) => s.code)).toEqual(["YYZ", "KYO", "YYZ"]);
+    // Home is drawn once: the stop it lands back on has no label of its own.
+    expect(stops.at(-1)).toMatchObject({ label: false, mode: "flight" });
+    expect(stops.at(-1)!.bow).toBeGreaterThan(0);
+    expect(flightPlan(toronto, [kyoto])).toMatchObject({ legs: 2, outbound: 1, fromHome: true });
   });
 
-  it("doesn't fly to a sample city that is home", () => {
-    const stops = planRoute({ code: "LHR", name: "London", lat: 51.51, lon: -0.13 });
-    expect(stops.map((s) => s.code)).toEqual(["LHR", "NYC", "MEX", "TYO", "BJS", "SIN", "DXB", "ROM", "LHR"]);
+  it("flies several places in the order picked, then home", () => {
+    const stops = planRoute(toronto, [hanoi, kyoto]);
+    expect(stops.map((s) => s.code)).toEqual(["YYZ", "HAN", "KYO", "YYZ"]);
+    expect(stops.at(-1)!.bow).toBeUndefined();
+  });
+
+  it("draws no return when it doesn't know where home is, and no flight to home itself", () => {
+    expect(planRoute(null, [kyoto, hanoi]).map((s) => s.code)).toEqual(["KYO", "HAN"]);
+    expect(planRoute(toronto, [stop("YTO", 43.7, -79.4)]).map((s) => s.code)).toEqual(["YYZ"]);
+  });
+
+  it("puts a country at its biggest city that isn't on the route already", () => {
+    const city = (code: string, name: string, lat: number, lon: number, countryIso: string) => ({ code, name, lat, lon, countryIso, countryName: countryIso, tz: null, rank: 0 });
+    const tokyo = city("TYO", "Tokyo", 35.68, 139.69, "JP");
+    const cities = [tokyo, city("YTO", "Toronto", 43.71, -79.4, "CA"), city("OSA", "Osaka", 34.69, 135.5, "JP"), city("YVR", "Vancouver", 49.28, -123.12, "CA")];
+    const country = (iso: string) => ({ kind: "country" as const, country: { iso, name: iso, cities: 2 } });
+    expect(placeStops([country("JP")], cities, toronto)).toMatchObject([{ code: "JP", lat: 35.68 }]);
+    expect(placeStops([country("JP"), { kind: "city", city: tokyo }], cities, toronto)).toMatchObject([{ lat: 34.69 }, { code: "TYO" }]);
+    expect(placeStops([country("CA")], cities, toronto)).toMatchObject([{ lat: 49.28 }]);
+    expect(placeStops([country("JP")], null, toronto)).toEqual([]);
   });
 });
 
-describe("the welcome page's stops", () => {
-  it("asks each question at its own stop, flying forward round the world", () => {
-    for (const home of [null, toronto]) {
-      const plan = flightPlan(home);
-      const at = [0, 1, 2, 3, 4].map((step) => stepProgress(step, plan.legs));
+describe("the welcome page's steps", () => {
+  it("never flies backwards from one question to the next", () => {
+    for (const plan of [flightPlan(null, []), flightPlan(toronto, []), flightPlan(toronto, [kyoto]), flightPlan(toronto, [kyoto, hanoi]), flightPlan(null, [kyoto, hanoi])]) {
+      const at = [0, 1, 2, 3, 4].map((step) => stepProgress(step, plan));
       expect(at[0]).toBe(0);
       expect(at[4]).toBe(1);
-      for (let i = 1; i < at.length; i++) expect(at[i]!).toBeGreaterThan(at[i - 1]!);
+      for (let i = 1; i < at.length; i++) expect(at[i]!).toBeGreaterThanOrEqual(at[i - 1]!);
     }
+  });
+
+  it("flies on from the last place when one is added, and from home when the first is swapped", () => {
+    const one = flightPlan(toronto, [kyoto]);
+    const two = flightPlan(toronto, [kyoto, hanoi]);
+    const p = stepProgress(1, one);
+    const flown = rebase(p, one, two);
+    // One of three legs flown, with the second still to come.
+    expect(flown).toBeLessThan(stepProgress(1, two));
+    expect(flown).toBeGreaterThan(stepProgress(1, flightPlan(toronto, [])));
+    expect(rebase(p, one, flightPlan(toronto, [hanoi]))).toBe(stepProgress(1, flightPlan(toronto, [])));
+    expect(rebase(1, one, two)).toBe(1);
   });
 });
 
@@ -105,6 +136,31 @@ describe("the welcome page", () => {
     expect(screen.getByTestId("welcome-sign-in").textContent).toBe("Account card");
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByTestId("group-size")).toBeTruthy();
+  });
+
+  it("switches between one stop and multi-city", () => {
+    page();
+    start();
+    next();
+    const pressed = () => within(screen.getByTestId("signup-shape")).getByRole("button", { pressed: true }).textContent;
+    const picked = () => screen.queryAllByRole("button", { name: /^Remove / }).map((b) => b.textContent);
+    const pick = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    expect(pressed()).toBe("Multi-city");
+    pick("Japan");
+    pick("Italy");
+    expect(picked()).toEqual(["Japan", "Italy"]);
+    // One stop keeps the first; going straight back brings the rest back.
+    pick("One stop");
+    expect(pressed()).toBe("One stop");
+    expect(picked()).toEqual(["Japan"]);
+    pick("Multi-city");
+    expect(picked()).toEqual(["Japan", "Italy"]);
+    // On one stop, another pick swaps it.
+    pick("One stop");
+    pick("Greece");
+    expect(picked()).toEqual(["Greece"]);
+    pick("Multi-city");
+    expect(picked()).toEqual(["Greece"]);
   });
 
   it("takes a sign-in link straight to the account, more than once", () => {

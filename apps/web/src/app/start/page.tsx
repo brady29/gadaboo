@@ -6,7 +6,7 @@ import { BoardHeader } from "@/components/shell";
 
 /**
  * Start a trip from a link or a screenshot (spec feature 5). Open to everyone: someone signed out starts as a guest
- * when they press Start planning, then the new-trip wizard opens with what Gadaboo read.
+ * when they press Start planning, then the new trip's questions open with what Gadaboo read.
  */
 export default function StartPage() {
   return (

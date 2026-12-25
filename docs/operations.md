@@ -614,13 +614,19 @@ other local tokens.
   guest's memberships (the higher role wins), votes, comments, agent threads, change sets, who made what, to-dos,
   expenses (as the ledger merge does) and taste quiz move to the account, and the guest is deleted. Sending it
   again is harmless.
+- **Trips started before sign-up.** Answering the last question on the welcome page makes a guest account, the trip
+  and its plan in the background, and the new account claims them (`apps/web/src/lib/early-trip.ts`). So everyone who
+  gets that far counts as a guest: against `AI_GUESTS_PER_IP`, the guests' share of the AI budget, and the cleanup
+  below if they never sign up. Over a limit, or with guests off, nothing is started early and the trip is made after
+  sign-up. A plan still running when its guest is claimed carries on as the new account (`Trip.claimedFrom` and
+  `Trip.claimedBy`).
 - **Cleanup.** The daily reminders job (section 5) deletes guests not seen for 30 days, with the trips only they
   are on; the run's summary counts them as `guestsDeleted`. The web's banner warns from day 20. A dry run
   (`--dry-run`) only logs them.
 
 ## 14. The taste quiz
 
-A one-minute quiz after sign-up, after accepting an invite and for guests before trip setup (spec feature 6),
+A one-minute quiz offered after sign-up and after accepting an invite (spec feature 6),
 editable under "Your taste" on `/me`. Stored as `User.tasteJson` (`GET` and `PUT /me/taste`).
 
 - **Persona line.** Written by Gemini (`TASTE_MODEL`, one short call, at most 3 a minute per person, skipped when
@@ -726,8 +732,8 @@ non-Google host, which is out of scope here.
 ## 17. Starting a trip from a link or a screenshot
 
 "Start from a link or a screenshot" on the landing page (and `/start`) reads a TikTok, an Instagram post, a YouTube
-link, a pasted list, a screenshot or a PDF itinerary, then opens the new-trip wizard with the cities, a name, notes
-and the places filled in (spec feature 5). Someone signed out starts as a guest first.
+link, a pasted list, a screenshot or a PDF itinerary, then opens the new trip's questions (`/new?seed=1`) with
+the cities filled in; the name and notes go on the trip, and the places become ideas once it is planned (spec feature 5). Someone signed out starts as a guest first.
 
 | Setting | Default | What it does |
 |---|---|---|

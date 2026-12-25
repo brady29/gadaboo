@@ -1,5 +1,6 @@
 "use client";
 
+import { DEFAULT_BUDGET_STYLE, STYLE_LABELS, STYLE_MAX_FOR, STYLE_MIN, flightClassFactor, type BudgetStyle, type StyleKey } from "@gadaboo/rules";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   airportForTimeZone,
@@ -14,17 +15,17 @@ import {
   type HomePlace,
 } from "@/lib/home-airports";
 import { MAX_PLACES, MAX_TRAVELLERS, type DraftHome, type SignupShape } from "@/lib/signup-draft";
+import { dailyCost } from "@/lib/new-trip";
 import { XIcon } from "./icons";
 
-
 /*
- * The questions the welcome page asks on the way to an account, one to a step: where you are based, where the group
- * wants to go, when, and how many are going. Each is a plain field that reports its answer; the page keeps them
- * (lib/signup-draft), and once there is an account Gadaboo plans the first trip from them (or opens the new-trip
- * form with them filled in, when they are too few to plan from).
+ * The questions a trip is made from, one to a step: where you are based, where the group wants to go, when, how many
+ * are going and how comfortably. Each is a plain field that reports its answer; the page keeps them
+ * (lib/signup-draft), and Gadaboo plans the trip from them.
  */
 
-export const SIGNUP_STEPS = 5;
+/** The five questions, and the account card after them on the welcome page. */
+export const SIGNUP_STEPS = 6;
 
 /** A field's name over it: small, in the text face. */
 function FieldLabel({ htmlFor, children }: { htmlFor?: string; children: ReactNode }) {
@@ -377,6 +378,8 @@ const noChanges = () => () => {};
 const useLocalToday = (): string => useSyncExternalStore(noChanges, () => new Date().toLocaleDateString("en-CA"), () => "");
 
 /** An ISO date `days` after `iso`. */
+/** The guessed trip: two weeks. */
+const GUESSED_NIGHTS = 14;
 const addDays = (iso: string, days: number) => {
   const d = new Date(`${iso}T12:00:00`);
   d.setDate(d.getDate() + days);
@@ -386,7 +389,7 @@ const addDays = (iso: string, days: number) => {
 export function suggestedDates(today: string): { startDate: string; latestReturn: string } {
   const out = addDays(today, 60);
   const saturday = addDays(out, (6 - new Date(`${out}T12:00:00`).getDay() + 7) % 7);
-  return { startDate: saturday, latestReturn: addDays(saturday, 14) };
+  return { startDate: saturday, latestReturn: addDays(saturday, GUESSED_NIGHTS) };
 }
 
 /** "When?": the day the trip starts and the day everyone has to be home. Both can wait. */
@@ -405,17 +408,22 @@ export function WhenFields({ id, startDate, latestReturn, onChange }: { id: stri
     setGuessed(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [today]);
+  // Leaving later than the guessed return moves the guess along; a return they picked themselves stays put.
+  const leave = (start: string) => onChange(guessed && start && latestReturn && latestReturn <= start ? { startDate: start, latestReturn: addDays(start, GUESSED_NIGHTS) } : { startDate: start });
   const field = `${LINE} [color-scheme:dark]`;
   return (
     <div>
       <div className="grid grid-cols-2 gap-5">
         <div>
           <FieldLabel htmlFor={`${id}-start`}>Leaving on</FieldLabel>
-          <input id={`${id}-start`} type="date" value={startDate} min={today || undefined} onChange={(e) => onChange({ startDate: e.target.value })} className={field} />
+          <input id={`${id}-start`} type="date" value={startDate} min={today || undefined} onChange={(e) => leave(e.target.value)} className={field} />
         </div>
         <div>
           <FieldLabel htmlFor={`${id}-home`}>Home by</FieldLabel>
-          <input id={`${id}-home`} type="date" value={latestReturn} min={startDate || today || undefined} onChange={(e) => onChange({ latestReturn: e.target.value })} className={field} />
+          <input id={`${id}-home`} type="date" value={latestReturn} min={startDate || today || undefined} onChange={(e) => {
+              setGuessed(false);
+              onChange({ latestReturn: e.target.value });
+            }} className={field} />
         </div>
       </div>
       <p className={`mt-3 text-sm ${backwards ? "text-[#ff8a7a]" : "text-[#a3a3a3]"}`} role={backwards ? "alert" : undefined} data-testid="when-note">
@@ -468,6 +476,67 @@ export function GroupField({ id, value, onChange }: { id: string; value: number 
         </span>
       </div>
       <p className="mt-3 text-sm text-[#a3a3a3]">Not sure who&apos;s in yet? Keep the guess. Everyone joins later with one invite link.</p>
+    </div>
+  );
+}
+
+const COMFORT: { key: StyleKey; label: string }[] = [
+  { key: "flight", label: "Flights" },
+  { key: "stay", label: "Where you sleep" },
+  { key: "food", label: "What you eat" },
+  { key: "activities", label: "What you do" },
+];
+
+/** How comfortably the group travels: a slider for each kind of spending, and what a day costs at those levels. */
+export function ComfortField({ id, value, places, onChange }: { id: string; value: BudgetStyle | null; places: HomePlace[]; onChange: (style: BudgetStyle) => void }) {
+  const style = value ?? DEFAULT_BUDGET_STYLE;
+  // Autofill: unanswered, it is the middle of each, which the step says and keeps.
+  useEffect(() => {
+    if (value === null) onChange(DEFAULT_BUDGET_STYLE);
+    // Once, when the step opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const day = dailyCost(places, style);
+  return (
+    <div>
+      <div className="space-y-2 lg:space-y-4">
+        {COMFORT.map(({ key, label }) => {
+          const said = STYLE_LABELS[key][style[key] - 1] ?? "";
+          return (
+            <div key={key}>
+              <div className="flex items-baseline justify-between gap-3">
+                <label htmlFor={`${id}-${key}`} className="text-sm text-[#a3a3a3]">
+                  {label}
+                </label>
+                <span className="text-[15px] font-semibold text-white" data-testid={`${id}-${key}-value`}>
+                  {said}
+                </span>
+              </div>
+              <input
+                id={`${id}-${key}`}
+                type="range"
+                min={STYLE_MIN}
+                max={STYLE_MAX_FOR[key]}
+                step={1}
+                value={style[key]}
+                aria-valuetext={said}
+                onChange={(e) => onChange({ ...style, [key]: Number(e.target.value) })}
+                className="mt-1 h-8 w-full accent-white"
+              />
+            </div>
+          );
+        })}
+      </div>
+      <p className="mt-3 text-sm text-[#a3a3a3]" data-testid="comfort-daily">
+        {day ? (
+          <>
+            About <b className="font-semibold text-white">{day.total.toLocaleString("en-CA", { style: "currency", currency: "CAD", maximumFractionDigits: 0 })}</b> a day each in {day.countryName}
+            {style.flight > 1 ? `, with flights at roughly ${flightClassFactor(style.flight).toFixed(1)}× economy fares` : ", before flights"}. You can change this on the trip.
+          </>
+        ) : (
+          "You can change this on the trip."
+        )}
+      </p>
     </div>
   );
 }

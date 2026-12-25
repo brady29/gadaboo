@@ -66,6 +66,8 @@ interface AuthContextValue {
   signInDemo(): Promise<void>;
   /** Start as a guest on this device (with Turnstile's token when the API asks for one). */
   startAsGuest(turnstileToken?: string): Promise<void>;
+  /** Go on as a guest this device already holds the token of (lib/early-trip). */
+  resumeGuest(token: string): void;
   /** Signed in as a guest: nothing is kept until they sign up. */
   isGuest: boolean;
   /** Moving the guest's trips to the new account failed; they're still the guest. */
@@ -229,7 +231,7 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
   }, [localToken, clerkHint, clerk.loaded, clerk.signedIn, clerk.profile, attempt, queryClient]);
 
   const adoptToken = useCallback(
-    (auth: AuthToken) => {
+    (auth: Pick<AuthToken, "token">) => {
       queryClient.clear();
       storage.set(TOKEN_KEY, auth.token);
       // Calls made straight after (a guest starting from a link, then reading it) carry the new token at once.
@@ -279,6 +281,7 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
       async startAsGuest(turnstileToken) {
         adoptToken(await api<AuthToken>("/auth/guest", { method: "POST", body: turnstileToken ? { turnstileToken } : {} }));
       },
+      resumeGuest: (token) => adoptToken({ token }),
       isGuest,
       claimError,
       retryClaim: () => setClaimAttempt((n) => n + 1),

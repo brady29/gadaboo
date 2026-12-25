@@ -115,7 +115,6 @@ export const keys = {
 
   // ---- look-ups that belong to no Trip ----
   cities: (q: string) => ["cities", q] as const,
-  countries: (q: string) => ["countries", q] as const,
   climate: (codes: string) => ["climate", codes] as const,
   hubs: (q: string, city?: string, kind?: HubKind) => ["hubs", q, city ?? "", kind ?? ""] as const,
   /** The Hubs to fly or ride home from, when the way home is filled in for you. */

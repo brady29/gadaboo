@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "@/lib/auth";
 import { alignBoard, flapSequence } from "@/lib/flaps";
 import { usePageTitle } from "@/lib/title";
-import { PlanATripButton } from "./guest";
+import { useEarlyStart } from "./guest";
 import { JoinCard } from "./join";
 import { Spinner } from "./ui";
 
@@ -191,6 +191,7 @@ export function BoardStat({
  */
 export function RequireAuth({ children, compact = false, lead }: { children: ReactNode; compact?: boolean; lead?: ReactNode }) {
   const { status } = useAuth();
+  const startEarly = useEarlyStart();
   const path = usePathname();
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -206,7 +207,7 @@ export function RequireAuth({ children, compact = false, lead }: { children: Rea
           <SampleFallback />
         )}
         <div className={checking ? "auth-guess" : undefined}>
-          <Welcome guest={<PlanATripButton variant="secondary" />}>
+          <Welcome onAnswered={startEarly}>
             <JoinCard starts />
           </Welcome>
         </div>

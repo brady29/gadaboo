@@ -27,13 +27,12 @@ describe("what goes to POST /seed", () => {
   });
 });
 
-describe("filling in the wizard from a seed", () => {
-  it("takes the title, cities, notes and the places in the trip's cities as must-do rows", () => {
+describe("filling in a new trip from a seed", () => {
+  it("takes the title, cities and notes", () => {
     const p = seedPrefill(seed());
     expect(p.name).toBe("Chengdu food trip");
     expect(p.cities.map((c) => c.code)).toEqual(["CTU"]);
     expect(p.notes).toBe("Hot pot and pandas. About 4 days.");
-    expect(p.mustDos).toEqual([{ city: city("CTU", "Chengdu"), title: "Shu Jiu Xiang Hotpot" }]);
   });
 
   it("names the trip after its cities or country when the post had no title", () => {

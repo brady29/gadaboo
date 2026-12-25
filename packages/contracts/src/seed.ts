@@ -5,7 +5,7 @@ import { cityCode } from "./schemas";
 /**
  * Start a trip from a link or a screenshot (docs/mindtrip-features-spec.md, feature 5). `POST /seed` reads a link,
  * some text or one file (a photo or a PDF) and answers with what a new trip could start from: cities, a country, a
- * length, a title and the places it names. The web then opens the new-trip wizard with those filled in, and after
+ * length, a title and the places it names. The web then opens the new trip's questions with those filled in, and after
  * setup the places become ideas on the trip (`POST /trips/:id/seed`).
  */
 

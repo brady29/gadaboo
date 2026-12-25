@@ -356,26 +356,25 @@ describe("Mirror chat with a Telegram group", () => {
 
 describe("with CHAT off", () => {
   let off: Harness;
+  let boss: Awaited<ReturnType<typeof signIn>>;
   beforeAll(async () => {
     off = await startHarness({ env: { CHAT: "off" } });
+    boss = await signIn(off.app, "No Chat");
+    await boss.api.post(`/invites/${off.ownerInvite}/accept`);
   });
   afterAll(async () => {
     await off?.close();
   });
 
   it("has no chat, and says so to the web", async () => {
-    const someone = await signIn(off.app, "No Chat");
-    await someone.api.post(`/invites/${off.ownerInvite}/accept`);
-    expect((await someone.api.get(chatUrl)).status).toBe(404);
-    expect((await someone.api.post(chatUrl, { text: "hi" })).status).toBe(404);
-    expect((await someone.api.get<ChatUnread>(`${chatUrl}/unread`)).body).toEqual({ enabled: false, unread: 0 });
+    expect((await boss.api.get(chatUrl)).status).toBe(404);
+    expect((await boss.api.post(chatUrl, { text: "hi" })).status).toBe(404);
+    expect((await boss.api.get<ChatUnread>(`${chatUrl}/unread`)).body).toEqual({ enabled: false, unread: 0 });
     // Comments still work, with no line anywhere.
-    expect((await someone.api.post("/activities/act-teamlab/comments", { text: "Nice" })).status).toBe(201);
+    expect((await boss.api.post("/activities/act-teamlab/comments", { text: "Nice" })).status).toBe(201);
   });
 
   it("checks the role before it says chat is off", async () => {
-    // The same person as in the test before, who owns the Trip.
-    const boss = await signIn(off.app, "No Chat");
     const watcher = await signIn(off.app, "Quiet Viewer");
     const invite = await boss.api.post(`/trips/${TRIP}/invites`, { role: "viewer" });
     await watcher.api.post(`/invites/${invite.body.token}/accept`);

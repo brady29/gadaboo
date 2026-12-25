@@ -38,8 +38,8 @@ export interface ChatRouteOptions {
 }
 
 /**
- * Trip chat (feature 7). Everything answers 404 unless CHAT=on, except GET /trips/:id/chat/unread, which says
- * whether chat is on so the web knows to show the tab.
+ * Trip chat (feature 7). Access is checked first. Then everything answers 404 unless CHAT=on, except
+ * GET /trips/:id/chat/unread, which says whether chat is on so the web knows to show the tab.
  */
 export function chatRoutes(app: FastifyInstance, ctx: AppContext, options: ChatRouteOptions) {
   // @gadaboo is the trip assistant, answering in the group.

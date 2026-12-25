@@ -130,3 +130,16 @@ GRAPH.CONSTRAINT CREATE UNIQUE NODE InstagramMessage PROPERTIES 1 mid;
 // Mail to it that Gadaboo couldn't match to a trip waits as a HeldMessage: (:User)-[:HOLDS]->(:HeldMessage).
 GRAPH.CONSTRAINT CREATE UNIQUE NODE User PROPERTIES 1 username;
 GRAPH.CONSTRAINT CREATE UNIQUE NODE HeldMessage PROPERTIES 1 id;
+
+// Packing lists: (:PackingItem)-[:FOR]->(:Trip); ownerId is set on a member's private list and absent on the shared one.
+GRAPH.CONSTRAINT CREATE UNIQUE NODE PackingItem PROPERTIES 1 id;
+
+// Trip documents: (:TripDocument)-[:FOR]->(:Trip), (:User)-[:CAN_SEE]->(:TripDocument); fileId is an Upload's id.
+GRAPH.CONSTRAINT CREATE UNIQUE NODE TripDocument PROPERTIES 1 id;
+CREATE INDEX FOR (n:TripDocument) ON (n.fileId);
+
+// "Keep at hand": (:HandyNote)-[:FOR]->(:Trip). Members only: never shared, copied or given to the assistant.
+GRAPH.CONSTRAINT CREATE UNIQUE NODE HandyNote PROPERTIES 1 id;
+
+// The first-party funnel: a count per UTC day and step, with nothing about who.
+GRAPH.CONSTRAINT CREATE UNIQUE NODE FunnelCount PROPERTIES 1 id;

@@ -49,6 +49,13 @@ export interface Me {
   guest?: boolean;
   /** When the guest account was made, for the banner's "deleted after 30 days" note. */
   guestSince?: string | null;
+  /**
+   * Whose passports the entry checks run for (ISO country codes, up to two); empty until they say. Only ever sent to
+   * the person themselves.
+   */
+  passports?: string[];
+  /** The currency they want estimates shown in; null follows the browser's language. */
+  displayCurrency?: string | null;
 }
 
 export interface AuthToken {

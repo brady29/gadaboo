@@ -80,8 +80,8 @@ describe("starting the trip before there is an account", () => {
   });
 
   it("is only gone for good when the guest is, not when the claim is turned away for now", () => {
-    for (const status of [400, 403, 404]) expect(claimIsGone(new ApiError(status, "internal", "x"))).toBe(true);
-    for (const status of [401, 408, 429, 500, 503]) expect(claimIsGone(new ApiError(status, "internal", "x"))).toBe(false);
+    for (const status of [400, 403, 404]) expect(claimIsGone(new ApiError(status, "bad_request", "x"))).toBe(true);
+    for (const status of [401, 408, 429, 500, 503]) expect(claimIsGone(new ApiError(status, "bad_request", "x"))).toBe(false);
     expect(claimIsGone(new TypeError("Failed to fetch"))).toBe(false);
   });
 

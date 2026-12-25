@@ -12,13 +12,12 @@ const idParams = z.object({ id: z.string().min(1) });
  * hosted call and has no allowance, so the demo account gets it too.
  */
 export function recommendRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { guards, recommend } = ctx;
+  const { recommend } = ctx;
 
   /** ?limit=&bestTime=&indoor= : the places the group is likely to like next in this stop's city, each with its reason. */
-  app.get("/stops/:id/suggestions", async (req): Promise<SuggestionsResponse> => {
+  app.get("/stops/:id/suggestions", { config: { access: { stop: "viewer" } } }, async (req): Promise<SuggestionsResponse> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.stop(user, id, "viewer");
     const params = ctx.parse(suggestionsQuery, req.query);
     // The read-only demo account's views aren't counted.
     const response = await recommend.run(user.id, id, params, { record: !user.isDemo });

@@ -141,6 +141,11 @@ describe("mail to your own address", () => {
 
     const stranger = await signIn(h.app, "Not Them");
     expect((await stranger.api.post(`/me/inbox/${held.id}/assign`, { tripId: TRIP })).status).toBe(404);
+    // A Trip of their own doesn't let them take someone else's mail, or put it away.
+    const theirs = (await stranger.api.post<{ id: string }>("/trips", { name: "Not Theirs", startDate: "2029-01-10" })).body.id;
+    for (const res of [await stranger.api.post(`/me/inbox/${held.id}/assign`, { tripId: theirs }), await stranger.api.post(`/me/inbox/${held.id}/dismiss`)]) {
+      expect([res.status, res.body.error.message]).toEqual([404, "Message not found"]);
+    }
 
     const added = await owner.api.post<InboxItem[]>(`/me/inbox/${held.id}/assign`, { tripId: TRIP });
     expect(added.status).toBe(201);

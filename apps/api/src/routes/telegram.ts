@@ -33,7 +33,7 @@ function sameSecret(given: string | undefined, secret: string): boolean {
 }
 
 export function telegramRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { repos, guards, config, telegram: bot } = ctx;
+  const { repos, config, telegram: bot } = ctx;
   const username = config.TELEGRAM_BOT_USERNAME ?? null;
 
   const status = async (tripId: string, userId: string, canLink: boolean): Promise<TelegramStatus> => {
@@ -49,27 +49,24 @@ export function telegramRoutes(app: FastifyInstance, ctx: AppContext) {
   };
 
   /** The Inbox's Telegram panel: whether the bot is on, this member's link code, and the linked chats. */
-  app.get("/trips/:id/telegram", { config: { needsAccount: true } }, async (req): Promise<TelegramStatus> => {
+  app.get("/trips/:id/telegram", { config: { needsAccount: true, access: { trip: "editor" } } }, async (req): Promise<TelegramStatus> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "editor");
     return status(id, user.id, !user.isDemo);
   });
 
   /** A new link code; the old one stops working (chats already linked stay linked). */
-  app.post("/trips/:id/telegram/code", { config: { needsAccount: true } }, async (req): Promise<TelegramStatus> => {
+  app.post("/trips/:id/telegram/code", { config: { needsAccount: true, access: { trip: "editor" } } }, async (req): Promise<TelegramStatus> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "editor");
     if (!bot) throw notFound("Telegram bot");
     await repos.telegram.setCode(id, user.id, newToken().slice(0, 16));
     return status(id, user.id, true);
   });
 
-  app.delete("/trips/:id/telegram/chats/:chatId", { config: { needsAccount: true } }, async (req): Promise<TelegramStatus> => {
+  app.delete("/trips/:id/telegram/chats/:chatId", { config: { needsAccount: true, access: { trip: "editor" } } }, async (req): Promise<TelegramStatus> => {
     const user = ctx.user(req);
     const { id, chatId } = ctx.parse(chatParams, req.params);
-    await guards.trip(user, id, "editor");
     if (!(await repos.telegram.unlink(chatId, id))) throw notFound("Linked chat");
     ctx.notify(id, { kind: "inbox" }, user.id);
     return status(id, user.id, !user.isDemo);
@@ -80,7 +77,7 @@ export function telegramRoutes(app: FastifyInstance, ctx: AppContext) {
    * is handled once, and the answer is always 200 so Telegram doesn't retry
    * something that failed on our side.
    */
-  app.post("/telegram/webhook", { bodyLimit: 1024 * 1024 }, async (req, reply) => {
+  app.post("/telegram/webhook", { bodyLimit: 1024 * 1024, config: { access: "public" } }, async (req, reply) => {
     const secret = config.TELEGRAM_WEBHOOK_SECRET;
     if (!bot || !secret) throw notFound("Telegram bot");
     const given = req.headers["x-telegram-bot-api-secret-token"];

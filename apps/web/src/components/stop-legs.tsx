@@ -1,10 +1,10 @@
 "use client";
 
-import { LEG_MODES, LEG_STATUSES, type Hub, type HubKind, type Leg, type LegMode, type LegStatus, type StopView, type TravelOptionsResult } from "@gadaboo/contracts";
+import { endpoints, LEG_MODES, LEG_STATUSES, type Hub, type HubKind, type Leg, type LegMode, type LegStatus, type StopView } from "@gadaboo/contracts";
 import { TRAVEL_LABEL } from "@gadaboo/rules";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type ComponentProps, type ReactNode } from "react";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import { hubCode, hubKindFor, likelyHub, OPTION_LEG, returnHomeLegBody } from "@/lib/hubs";
 import {
   defaultOffset,
@@ -608,9 +608,7 @@ function ReturnHomeButton({
 
   const hubFor = async (city: string, mode: LegMode, stations: string[]) => {
     const kind = hubKindFor(mode);
-    const params = new URLSearchParams({ q: "", city, limit: "50" });
-    if (kind) params.set("kind", kind);
-    const found = await qc.fetchQuery({ queryKey: keys.returnHomeHubs(city, kind), queryFn: () => api<Hub[]>(`/hubs?${params}`), staleTime: 10 * 60_000 });
+    const found = await qc.fetchQuery({ queryKey: keys.returnHomeHubs(city, kind), queryFn: () => call(endpoints.explorer.hubs, { query: { q: "", city, limit: 50, kind } }), staleTime: 10 * 60_000 });
     return stations.map((k) => found.find((h) => h.stationKind === k)).find(Boolean) ?? found[0];
   };
 
@@ -619,7 +617,7 @@ function ReturnHomeButton({
     try {
       const result = await qc.fetchQuery({
         queryKey: keys.travelOptions(lastCityCode, homeCityCode, travellers, "balanced"),
-        queryFn: () => api<TravelOptionsResult>(`/travel-options?from=${lastCityCode}&to=${homeCityCode}&travellers=${travellers}&priority=balanced`),
+        queryFn: () => call(endpoints.travel.options, { query: { from: lastCityCode, to: homeCityCode, travellers, priority: "balanced" } }),
         staleTime: 10 * 60_000,
       });
       const ranked = [...result.options].sort((a, b) => Number(b.recommended) - Number(a.recommended));

@@ -30,7 +30,7 @@ import type { HomePlace, Planner, PlannerInput, PlannerTools, SavedAnswers } fro
 
 /**
  * Trip setup's shell around the pure core (core.ts): it claims the run, looks up what the core needs, asks the
- * planner the core names, writes the settled plan as the owner through the app's own routes (members), prices it,
+ * planner the core names, writes the settled plan as the owner through Member actions, prices it,
  * and records the progress and the result. What to plan, what to keep and what to say is the core's.
  */
 

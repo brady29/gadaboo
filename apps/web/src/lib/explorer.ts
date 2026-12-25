@@ -1,19 +1,10 @@
 "use client";
 
-import type {
-  Area,
-  CreateAreaBody,
-  CreateHotelBody,
-  Hotel,
-  Hub,
-  HubKind,
-  LegPrivate,
-  PatchHotelBody,
-} from "@gadaboo/contracts";
+import { endpoints, type CreateAreaBody, type CreateHotelBody, type HubKind, type PatchHotelBody } from "@gadaboo/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/components/toast";
-import { api } from "./api";
 import { useAuth } from "./auth";
+import { call } from "./call";
 import { keys, refreshAfter } from "./query-keys";
 
 const useReady = () => useAuth().status === "signedIn";
@@ -22,12 +13,7 @@ export function useHubSearch(q: string, city?: string, kind?: HubKind, enabled =
   const ready = useReady();
   return useQuery({
     queryKey: keys.hubs(q, city, kind),
-    queryFn: () => {
-      const params = new URLSearchParams({ q, limit: "10" });
-      if (city) params.set("city", city);
-      if (kind) params.set("kind", kind);
-      return api<Hub[]>(`/hubs?${params}`);
-    },
+    queryFn: () => call(endpoints.explorer.hubs, { query: { q, limit: 10, city: city || undefined, kind } }),
     enabled: ready && enabled,
     staleTime: 10 * 60_000,
   });
@@ -37,7 +23,7 @@ export function useAreas(tripId: string, city: string, enabled = true) {
   const ready = useReady();
   return useQuery({
     queryKey: keys.areas(tripId, city),
-    queryFn: () => api<Area[]>(`/cities/${city}/areas?tripId=${encodeURIComponent(tripId)}`),
+    queryFn: () => call(endpoints.explorer.areas, { params: { code: city }, query: { tripId } }),
     enabled: ready && enabled,
   });
 }
@@ -46,7 +32,7 @@ export function useHotels(tripId: string, city: string, enabled = true) {
   const ready = useReady();
   return useQuery({
     queryKey: keys.hotels(tripId, city),
-    queryFn: () => api<Hotel[]>(`/trips/${tripId}/hotels?city=${city}`),
+    queryFn: () => call(endpoints.explorer.hotels, { params: { id: tripId }, query: { city } }),
     enabled: ready && enabled,
   });
 }
@@ -55,7 +41,7 @@ export function useLegPrivate(legId: string, enabled: boolean) {
   const ready = useReady();
   return useQuery({
     queryKey: keys.legPrivate(legId),
-    queryFn: () => api<LegPrivate>(`/legs/${legId}/private`),
+    queryFn: () => call(endpoints.explorer.legPrivate, { params: { id: legId } }),
     enabled: ready && enabled,
   });
 }
@@ -63,7 +49,7 @@ export function useLegPrivate(legId: string, enabled: boolean) {
 export function useCreateArea() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: CreateAreaBody) => api<Area>("/areas", { method: "POST", body }),
+    mutationFn: (body: CreateAreaBody) => call(endpoints.explorer.createArea, { body }),
     onSuccess: () => refreshAfter(qc, { kind: "stayOptions" }),
   });
 }
@@ -71,7 +57,7 @@ export function useCreateArea() {
 export function useCreateHotel() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: CreateHotelBody) => api<Hotel>("/hotels", { method: "POST", body }),
+    mutationFn: (body: CreateHotelBody) => call(endpoints.explorer.createHotel, { body }),
     onSuccess: () => refreshAfter(qc, { kind: "stayOptions" }),
   });
 }
@@ -79,7 +65,7 @@ export function useCreateHotel() {
 export function useUpdateHotel() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, body }: { id: string; body: PatchHotelBody }) => api<Hotel>(`/hotels/${id}`, { method: "PATCH", body }),
+    mutationFn: ({ id, body }: { id: string; body: PatchHotelBody }) => call(endpoints.explorer.updateHotel, { params: { id }, body }),
     onSuccess: () => refreshAfter(qc, { kind: "stayOptions" }),
   });
 }
@@ -88,7 +74,7 @@ export function useDeleteHotel() {
   const qc = useQueryClient();
   const toast = useToast();
   return useMutation({
-    mutationFn: (id: string) => api<void>(`/hotels/${id}`, { method: "DELETE" }),
+    mutationFn: (id: string) => call(endpoints.explorer.removeHotel, { params: { id } }),
     onSuccess: () => refreshAfter(qc, { kind: "stayOptions" }),
     onError: (e) => toast(e instanceof Error ? e.message : "I couldn't delete that hotel. Try again.", "error"),
   });
@@ -97,7 +83,8 @@ export function useDeleteHotel() {
 export function useVoteOn(kind: "hotels" | "areas") {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, value }: { id: string; value: -1 | 0 | 1 }) => api(`/${kind}/${id}/vote`, { method: "PUT", body: { value } }),
+    mutationFn: async ({ id, value }: { id: string; value: -1 | 0 | 1 }) =>
+      kind === "hotels" ? call(endpoints.explorer.voteHotel, { params: { id }, body: { value } }) : call(endpoints.explorer.voteArea, { params: { id }, body: { value } }),
     onSettled: () => refreshAfter(qc, { kind: "stayVote", on: kind }),
   });
 }

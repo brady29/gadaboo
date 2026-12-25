@@ -7,17 +7,16 @@ import { AppError } from "../errors";
 const idParams = z.object({ id: z.string().min(1) });
 
 export function searchRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { guards, search } = ctx;
+  const { search } = ctx;
 
   /**
    * Semantic search over the trip's activities: ?q=&city=&tag=&category=&near=lat,lon&km=&limit=.
    * Viewers can search. Ranks by meaning (vectors) and by words together; without a query embedder, vectors or
    * allowance it answers on words alone and says so in `notice`. 429 when a member searches too fast.
    */
-  app.get("/trips/:id/search", async (req, reply): Promise<SearchResponse> => {
+  app.get("/trips/:id/search", { config: { access: { trip: "viewer" } } }, async (req, reply): Promise<SearchResponse> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "viewer");
     const params = ctx.parse(searchQuery, req.query);
     const wait = search.governor.hit(user.id);
     if (wait !== null) {

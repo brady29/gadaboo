@@ -1,10 +1,10 @@
 "use client";
 
-import type { ActivityPage, GuideStatus, GuideVisibility, LibraryActivity } from "@gadaboo/contracts";
+import { endpoints, type GuideStatus, type GuideVisibility, type LibraryActivity } from "@gadaboo/contracts";
 import { GUIDE_MAX_CHARS, mentionMarkdown } from "@gadaboo/rules";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import { mentionQuery, wrapSelection, prefixLines, type Edit } from "@/lib/guide-editing";
 import { GuideText } from "./guide-text";
 import { Button, Input, Label, Select } from "./ui";
@@ -36,7 +36,7 @@ function usePlaceSearch(tripId: string, cityCode: string, q: string | null) {
   return useQuery({
     queryKey: keys.guides.placeSearch(tripId, cityCode, debounced),
     queryFn: () =>
-      api<ActivityPage>(`/trips/${tripId}/activities/page?limit=8&city=${encodeURIComponent(cityCode)}${debounced ? `&q=${encodeURIComponent(debounced)}` : ""}`),
+      call(endpoints.activities.page, { params: { id: tripId }, query: { limit: 8, city: cityCode, q: debounced || undefined } }),
     enabled: debounced !== null && Boolean(cityCode),
     staleTime: 60_000,
   });

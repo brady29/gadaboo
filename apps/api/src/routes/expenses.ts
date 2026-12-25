@@ -79,7 +79,7 @@ const staleExpense = (currentVersion?: number) =>
  * that settle the group up. Any member can look; editors record and change.
  */
 export function expenseRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { repos, guards } = ctx;
+  const { repos } = ctx;
 
   async function peopleOf(tripId: string) {
     const [members, settings] = await Promise.all([repos.trips.members(tripId), repos.expenses.settings(tripId)]);
@@ -101,23 +101,20 @@ export function expenseRoutes(app: FastifyInstance, ctx: AppContext) {
   }
 
   /** The rates the expense form starts from: the Bank of Canada's latest, or the built-in table. */
-  app.get("/fx", async (req): Promise<FxRatesView> => {
-    ctx.user(req);
+  app.get("/fx", { config: { access: "user" } }, async (): Promise<FxRatesView> => {
     return ctx.fx.current();
   });
 
-  app.get("/trips/:id/expenses", async (req): Promise<LedgerView> => {
+  app.get("/trips/:id/expenses", { config: { access: { trip: "viewer" } } }, async (req): Promise<LedgerView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.trip(user, id, "viewer");
+    const { role } = ctx.granted(req);
     const view = await ledger(id, hasRole(role, "editor") && !user.isDemo);
     return { ...view, people: namesFor(user, view.people) };
   });
 
-  app.get("/trips/:id/expenses.csv", async (req, reply) => {
-    const user = ctx.user(req);
+  app.get("/trips/:id/expenses.csv", { config: { access: { trip: "viewer" } } }, async (req, reply) => {
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "viewer");
     const view = await ledger(id, false);
     reply
       .header("content-type", "text/csv; charset=utf-8")
@@ -125,10 +122,9 @@ export function expenseRoutes(app: FastifyInstance, ctx: AppContext) {
     return ledgerCsv(view, (amount, currency) => formatMoney(amount, currency, { code: false }).replace(/,/g, ""));
   });
 
-  app.post("/trips/:id/expenses", { config: { demoMessage: "The demo can't record expenses" } }, async (req, reply): Promise<ExpenseView> => {
+  app.post("/trips/:id/expenses", { config: { demoMessage: "The demo can't record expenses", access: { trip: "editor" } } }, async (req, reply): Promise<ExpenseView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "editor");
     const body = ctx.parse(expenseBody, req.body);
     // A device resending an expense it queued offline (its first try may have arrived): answer with the saved one.
     if (body.clientRef) {
@@ -169,7 +165,7 @@ export function expenseRoutes(app: FastifyInstance, ctx: AppContext) {
     return created;
   });
 
-  app.patch("/expenses/:id", async (req): Promise<ExpenseView> => {
+  app.patch("/expenses/:id", { config: { access: { own: "an editor of the Trip the expense is on" } } }, async (req): Promise<ExpenseView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const tripId = await expenseGuard(user, id);
@@ -221,7 +217,7 @@ export function expenseRoutes(app: FastifyInstance, ctx: AppContext) {
     return updated;
   });
 
-  app.delete("/expenses/:id", async (req, reply) => {
+  app.delete("/expenses/:id", { config: { access: { own: "an editor of the Trip the expense is on" } } }, async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const tripId = await expenseGuard(user, id);
@@ -231,10 +227,9 @@ export function expenseRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Record a payment back between two people (from "Settle up", or by hand). */
-  app.post("/trips/:id/settlements", { config: { demoMessage: "The demo can't record payments" } }, async (req, reply): Promise<ExpenseView> => {
+  app.post("/trips/:id/settlements", { config: { demoMessage: "The demo can't record payments", access: { trip: "editor" } } }, async (req, reply): Promise<ExpenseView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "editor");
     const body = ctx.parse(settlementBody, req.body);
     if (body.from === body.to) throw badRequest("Pick two different people");
     const { people, settings, ids } = await peopleOf(id);
@@ -269,10 +264,9 @@ export function expenseRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Change the ledger currency; only before anything is recorded, since every share is stored in it. */
-  app.put("/trips/:id/ledger", async (req): Promise<LedgerView> => {
+  app.put("/trips/:id/ledger", { config: { access: { trip: "editor" } } }, async (req): Promise<LedgerView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "editor");
     const { currency } = ctx.parse(ledgerSettingsBody, req.body);
     const { settings } = await peopleOf(id);
     if (currency !== settings.currency && (await repos.expenses.list(id)).length > 0) {
@@ -284,10 +278,9 @@ export function expenseRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Add a traveller who hasn't joined Gadaboo yet, so expenses can include them now. */
-  app.post("/trips/:id/ledger/guests", async (req, reply): Promise<LedgerPerson> => {
+  app.post("/trips/:id/ledger/guests", { config: { access: { trip: "editor" } } }, async (req, reply): Promise<LedgerPerson> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "editor");
     const { name } = ctx.parse(guestBody, req.body);
     const { settings } = await peopleOf(id);
     if (settings.guests.length >= 20) throw badRequest("A trip can have up to 20 guests");
@@ -298,10 +291,9 @@ export function expenseRoutes(app: FastifyInstance, ctx: AppContext) {
     return guest;
   });
 
-  app.delete("/trips/:id/ledger/guests/:guestId", async (req, reply) => {
+  app.delete("/trips/:id/ledger/guests/:guestId", { config: { access: { trip: "editor" } } }, async (req, reply) => {
     const user = ctx.user(req);
     const { id, guestId } = ctx.parse(guestParams, req.params);
-    await guards.trip(user, id, "editor");
     const { settings } = await peopleOf(id);
     if (!settings.guests.some((g) => g.id === guestId)) throw notFound("Guest");
     const used = (await repos.expenses.list(id)).some((e) => e.paidBy === guestId || e.shares.some((s) => s.personId === guestId));
@@ -312,10 +304,9 @@ export function expenseRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** A guest joined: move everything they paid and owe onto their account, and drop the guest. */
-  app.post("/trips/:id/ledger/merge", async (req): Promise<LedgerView> => {
+  app.post("/trips/:id/ledger/merge", { config: { access: { trip: "editor" } } }, async (req): Promise<LedgerView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "editor");
     const { guestId, userId } = ctx.parse(mergeGuestBody, req.body);
     const { people, settings } = await peopleOf(id);
     if (!settings.guests.some((g) => g.id === guestId)) throw notFound("Guest");

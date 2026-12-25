@@ -11,30 +11,26 @@ const idParams = z.object({ id: z.string().min(1) });
  * members see only the persona line, interests and pace.
  */
 export function tasteRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { guards } = ctx;
-
   /** Your quiz answers and persona line; `asked` is false until you answered or skipped it once. */
-  app.get("/me/taste", async (req): Promise<TasteView> => ctx.taste.view(ctx.user(req).id));
+  app.get("/me/taste", { config: { access: "user" } }, async (req): Promise<TasteView> => ctx.taste.view(ctx.user(req).id));
 
   /** Save the quiz (all of it, every answer optional), or `{skipped: true}` for "Not now". */
-  app.put("/me/taste", { config: { demoMessage: "The demo account can't take the taste quiz" } }, async (req): Promise<TasteView> => {
+  app.put("/me/taste", { config: { demoMessage: "The demo account can't take the taste quiz", access: "user" } }, async (req): Promise<TasteView> => {
     const user = ctx.user(req);
     if (user.isDemo) throw forbidden("The demo account can't take the taste quiz");
     return ctx.taste.save(user, ctx.parse(tasteBody, req.body));
   });
 
   /** The "this or that" pairs: six pairs of catalogue places with a photo each when one is known. */
-  app.get("/me/taste/pairs", async (req, reply): Promise<TastePairs> => {
+  app.get("/me/taste/pairs", { config: { access: "user" } }, async (req, reply): Promise<TastePairs> => {
     const user = ctx.user(req);
     reply.header("cache-control", "private, max-age=600");
     return ctx.taste.pairs(user.id);
   });
 
   /** What everyone on the trip said about themselves: persona lines, interests and pace. Never food notes. */
-  app.get("/trips/:id/tastes", async (req): Promise<MemberTaste[]> => {
-    const user = ctx.user(req);
+  app.get("/trips/:id/tastes", { config: { access: { trip: "viewer" } } }, async (req): Promise<MemberTaste[]> => {
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "viewer");
     return ctx.taste.members(id);
   });
 }

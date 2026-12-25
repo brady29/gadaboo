@@ -1,4 +1,4 @@
-import { hasRole, INBOX_UPLOAD, MB, type TripListItem } from "@gadaboo/contracts";
+import { endpoints, hasRole, INBOX_UPLOAD, MB, type TripListItem } from "@gadaboo/contracts";
 
 /**
  * Sharing to Gadaboo from another app (spec feature 5): the manifest's share_target POSTs the shared title, text,
@@ -48,7 +48,9 @@ export function shareProblem(text: string, files: readonly Pick<File, "name" | "
   return null;
 }
 
-export type ShareRequest = { kind: "paste"; path: string; body: { text: string } } | { kind: "upload"; path: string; files: File[]; text: string };
+export type ShareRequest =
+  | { kind: "paste"; endpoint: typeof endpoints.inbox.paste; params: { id: string }; body: { text: string } }
+  | { kind: "upload"; endpoint: typeof endpoints.inbox.upload; params: { id: string }; files: File[]; text: string };
 
 /**
  * What to send to a trip's inbox: files go to the upload route with the text alongside (one message), text alone to
@@ -56,8 +58,8 @@ export type ShareRequest = { kind: "paste"; path: string; body: { text: string }
  */
 export function shareRequest(tripId: string, text: string, files: File[]): ShareRequest | null {
   const words = text.trim();
-  if (files.length) return { kind: "upload", path: `/trips/${tripId}/inbox/upload`, files: files.slice(0, INBOX_UPLOAD.maxFiles), text: words };
-  if (words) return { kind: "paste", path: `/trips/${tripId}/inbox`, body: { text: words } };
+  if (files.length) return { kind: "upload", endpoint: endpoints.inbox.upload, params: { id: tripId }, files: files.slice(0, INBOX_UPLOAD.maxFiles), text: words };
+  if (words) return { kind: "paste", endpoint: endpoints.inbox.paste, params: { id: tripId }, body: { text: words } };
   return null;
 }
 

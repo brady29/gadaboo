@@ -1,10 +1,11 @@
-import { applyEdit, type ActivityRef, type AssistantChange, type City, type Hotel, type Hub, type RouteEdit, type RouteView } from "@gadaboo/contracts";
-import { opsFor, type Op } from "./ops";
+import { applyEdit, type ActivityRef, type AssistantChange, type City, type Hotel, type Hub, type HubRef, type RouteEdit, type RouteView, type RouteWrite } from "@gadaboo/contracts";
+import { opsFor, writeFor } from "./ops";
 
 /**
  * The Route a change would leave, without writing it. The change becomes the
- * same operations a run makes (opsFor), and each is shown as the Preview of
- * its Route edit, so what is checked here is what will run.
+ * same operations a run makes (opsFor), each operation the same Route write
+ * (writeFor), and each write is shown as the Preview of its Route edit, so
+ * what is checked here is what will run.
  */
 
 /** What a Preview shows that a change names only by id or code. */
@@ -17,49 +18,73 @@ export interface PreviewFacts {
   activities: Pick<ActivityRef, "id" | "title">[];
 }
 
-/** The Route edit an operation makes; null for one that leaves the Route alone. */
-function editFor(op: Op, facts: PreviewFacts): RouteEdit | null {
-  switch (op.op) {
-    case "patch_stop":
-      return { kind: "patchStop", stopId: op.stopId, body: op.fields };
-    case "add_stop": {
-      const city = { lat: 0, lon: 0, countryIso: "", countryName: "", tz: "", name: op.cityCode, ...facts.cities.get(op.cityCode.toUpperCase()), code: op.cityCode };
-      return { kind: "addStop", body: { cityCode: op.cityCode, nights: op.nights, position: op.position }, city };
+/**
+ * The Route edit to preview a write with: the write, and what a Preview needs that a write does not carry (the whole
+ * Hub at each end of a Leg, the hotel, the Idea's title, the new Stop's city). Null when a Hub isn't known. Anything
+ * else that isn't known gets a stand-in, as the dates come out the same without it.
+ */
+export function previewEdit(write: RouteWrite, facts: PreviewFacts): RouteEdit | null {
+  const hub = (ref: HubRef) => [...facts.hubs.values()].find((h) => h.id === ref.id);
+  switch (write.kind) {
+    case "patchRoute":
+      return { kind: "patchRoute", body: write.body };
+    case "addStop": {
+      const { cityCode } = write.body;
+      const city = { lat: 0, lon: 0, countryIso: "", countryName: "", tz: "", name: cityCode, ...facts.cities.get(cityCode.toUpperCase()), code: cityCode };
+      return { kind: "addStop", body: write.body, city };
     }
-    case "delete_stop":
-      return { kind: "deleteStop", stopId: op.stopId };
-    case "order":
-      return { kind: "reorder", stopIds: op.stopIds };
-    case "nights":
-      return { kind: "setNights", nights: op.nights };
-    case "plan":
-      return { kind: "plan", stopId: op.stopId, activity: { id: op.activityId, title: facts.activities.find((a) => a.id === op.activityId)?.title ?? "Activity" }, body: op.when };
+    case "reorder":
+      return { kind: "reorder", stopIds: write.stopIds };
+    case "setNights":
+      return { kind: "setNights", nights: write.nights };
+    case "patchStop":
+      return { kind: "patchStop", stopId: write.stopId, body: write.body };
+    case "deleteStop":
+      return { kind: "deleteStop", stopId: write.stopId };
+    case "addLeg":
+    case "addHomeLeg": {
+      const [from, to] = [hub(write.body.from), hub(write.body.to)];
+      if (!from || !to) return null;
+      const body = { ...write.body, from, to };
+      return write.kind === "addLeg" ? { kind: "addLeg", stopId: write.stopId, body } : { kind: "addHomeLeg", body };
+    }
+    case "patchLeg": {
+      const { from: fromRef, to: toRef, ...rest } = write.body;
+      const [from, to] = [fromRef && hub(fromRef), toRef && hub(toRef)];
+      if ((fromRef && !from) || (toRef && !to)) return null;
+      return { kind: "patchLeg", legId: write.legId, body: { ...rest, ...(from ? { from } : {}), ...(to ? { to } : {}) } };
+    }
+    case "deleteLeg":
+      return { kind: "deleteLeg", legId: write.legId };
+    case "setStay": {
+      const { status = "shortlist", rooms, arrive, depart, freeCancelUntil } = write.body;
+      const hotel = { url: null, priceCadPerNight: null, sleeps: null, areaId: "", areaName: "", lat: null, lon: null, name: "Hotel", ...facts.hotels?.get(write.hotelId), id: write.hotelId };
+      return {
+        kind: "setStay",
+        stopId: write.stopId,
+        hotel: hotel as Extract<RouteEdit, { kind: "setStay" }>["hotel"],
+        status,
+        rooms,
+        ...(arrive && depart ? { dates: { arrive, depart } } : {}),
+        ...(freeCancelUntil !== undefined ? { freeCancelUntil } : {}),
+      };
+    }
+    case "removeStay":
+      return { kind: "removeStay", stopId: write.stopId, hotelId: write.hotelId };
+    case "plan": {
+      const title = facts.activities.find((a) => a.id === write.activityId)?.title ?? "Activity";
+      return { kind: "plan", stopId: write.stopId, activity: { id: write.activityId, title }, ...(write.body ? { body: write.body } : {}) };
+    }
     case "unplan":
-      return { kind: "unplan", stopId: op.stopId, activityId: op.activityId };
-    case "add_leg": {
-      const { from, to, bookingRef: _ref, seat: _seat, ...leg } = op.leg;
-      const hub = (id: string) => [...facts.hubs.values()].find((h) => h.id === id);
-      const [a, b] = [hub(from.id), hub(to.id)];
-      if (!a || !b || !op.stopId) return null;
-      return { kind: "addLeg", stopId: op.stopId, body: { ...leg, from: a, to: b } };
-    }
-    case "patch_leg":
-      return { kind: "patchLeg", legId: op.legId, body: op.fields };
-    case "delete_leg":
-      return { kind: "deleteLeg", legId: op.legId };
-    case "set_stay": {
-      const hotel = { url: null, priceCadPerNight: null, sleeps: null, areaId: "", areaName: "", lat: null, lon: null, name: "Hotel", ...facts.hotels?.get(op.hotelId), id: op.hotelId };
-      return { kind: "setStay", stopId: op.stopId, hotel: hotel as Extract<RouteEdit, { kind: "setStay" }>["hotel"], status: op.stay.status, rooms: op.stay.rooms };
-    }
-    default:
-      return null; // A new idea isn't on a Route, and the rest only run in an undo.
+      return { kind: "unplan", stopId: write.stopId, activityId: write.activityId };
   }
 }
 
 /** The Route after one change. Throws StaleChange when the change doesn't fit the Route, as running it would. */
 export function previewChange(view: RouteView, change: AssistantChange, facts: PreviewFacts): RouteView {
   return opsFor(change, view, view.route.tripId).reduce((now, op) => {
-    const edit = editFor(op, facts);
+    const write = writeFor(op);
+    const edit = write && previewEdit(write, facts);
     return edit ? applyEdit(now, edit) : now;
   }, view);
 }

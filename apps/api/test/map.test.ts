@@ -120,6 +120,7 @@ describe("saved places", () => {
     // Somebody else's trip: as if the place did not exist.
     expect((await stranger.api.put(`/activities/cat-near-food/save`)).status).toBe(404);
     expect((await stranger.api.put(`/activities/no-such-place/save`)).status).toBe(404);
+    expect((await stranger.api.del(`/activities/cat-near-food/save`)).status).toBe(404);
 
     expect((await viewer.api.del(`/activities/cat-near-food/save`)).status).toBe(200);
     expect((await viewer.api.get<SavedResponse>("/me/saved")).body.places).toEqual([]);

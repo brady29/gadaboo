@@ -151,6 +151,7 @@ describe("watching a flight", () => {
 
     expect((await stranger.api.put(`/legs/${leg}/watch`, {})).status).toBe(404);
     expect((await stranger.api.get(`/legs/${leg}/watch`)).status).toBe(404);
+    expect((await stranger.api.del(`/legs/${leg}/watch`)).body.error.message).toBe("Leg not found");
     expect((await client(h.app).put(`/legs/${leg}/watch`, {})).status).toBe(401);
     const demo = client(h.app, (await client(h.app).post("/auth/demo")).body.token);
     // The demo opens only its own trip, so this trip's legs are hidden from it.
@@ -310,6 +311,8 @@ describe("watching a stay's typical price", () => {
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ kind: "stay", priceCad: 200, priceKind: "typical", watchable: true, mine: { thresholdPct: 10, baselineCad: 200 } });
     expect((await stranger.api.get(`/areas/${area.id}/watch`)).status).toBe(404);
+    expect((await stranger.api.put(`/areas/${area.id}/watch`, {})).body.error.message).toBe("Area not found");
+    expect((await stranger.api.del(`/areas/${area.id}/watch`)).body.error.message).toBe("Area not found");
     const none = await viewer.api.put(`/areas/${bare.id}/watch`, {});
     expect(none.status).toBe(400);
     expect(none.body.error.message).toMatch(/no typical price/);

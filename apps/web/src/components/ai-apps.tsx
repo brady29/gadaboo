@@ -1,16 +1,11 @@
 "use client";
 
+import { endpoints, type AnswerOf } from "@gadaboo/contracts";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import { useToast } from "./toast";
 import { Button, Panel } from "./ui";
-
-interface AiAppToken {
-  token: string;
-  url: string;
-  expiresAt: string;
-}
 
 /**
  * Connect an AI app (Claude, ChatGPT, an IDE) to your trips over MCP. The token is shown once; it reads what you can
@@ -19,15 +14,15 @@ interface AiAppToken {
 export function AiApps() {
   const toast = useToast();
   const [app, setApp] = useState("");
-  const [made, setMade] = useState<AiAppToken | null>(null);
+  const [made, setMade] = useState<AnswerOf<typeof endpoints.mcp.addApp> | null>(null);
   const fail = (e: unknown) => toast(e instanceof Error ? e.message : "That didn't work", "error");
   const create = useMutation({
-    mutationFn: () => api<AiAppToken>("/me/ai-apps", { method: "POST", body: app.trim() ? { app: app.trim() } : {} }),
+    mutationFn: () => call(endpoints.mcp.addApp, { body: app.trim() ? { app: app.trim() } : {} }),
     onSuccess: setMade,
     onError: fail,
   });
   const revoke = useMutation({
-    mutationFn: () => api<void>("/me/ai-apps", { method: "DELETE" }),
+    mutationFn: () => call(endpoints.mcp.removeApps),
     onSuccess: () => {
       setMade(null);
       toast("Every AI app is disconnected", "ok");

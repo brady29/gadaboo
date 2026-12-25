@@ -46,11 +46,11 @@ export function notifyRoutes(app: FastifyInstance, ctx: AppContext) {
   }
 
   /** The key browsers subscribe with. Anyone may read it. */
-  app.get("/push/public-key", async (): Promise<PushPublicKey> => ({ publicKey: notices.publicKey }));
+  app.get("/push/public-key", { config: { access: "public" } }, async (): Promise<PushPublicKey> => ({ publicKey: notices.publicKey }));
 
-  app.get("/me/notifications", async (req): Promise<NotificationsView> => view(ctx.user(req).id));
+  app.get("/me/notifications", { config: { access: "user" } }, async (req): Promise<NotificationsView> => view(ctx.user(req).id));
 
-  app.patch("/me/notifications", async (req): Promise<NotificationsView> => {
+  app.patch("/me/notifications", { config: { access: "user" } }, async (req): Promise<NotificationsView> => {
     const user = ctx.user(req);
     const body = ctx.parse(notificationSettingsBody, req.body);
     const row = await repos.notify.settings(user.id);
@@ -63,7 +63,7 @@ export function notifyRoutes(app: FastifyInstance, ctx: AppContext) {
    * native app (its device token, {kind: "fcm" | "apns", token}). Native tokens are kept even before the server can
    * send to them, so the app doesn't have to ask again once it can.
    */
-  app.post("/me/push-subscriptions", async (req): Promise<NotificationsView> => {
+  app.post("/me/push-subscriptions", { config: { access: "user" } }, async (req): Promise<NotificationsView> => {
     const user = ctx.user(req);
     const body = ctx.parse(pushRegisterBody, req.body);
     if ("token" in body) {
@@ -78,7 +78,7 @@ export function notifyRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Turn notifications off in this browser. */
-  app.delete("/me/push-subscriptions", async (req): Promise<NotificationsView> => {
+  app.delete("/me/push-subscriptions", { config: { access: "user" } }, async (req): Promise<NotificationsView> => {
     const user = ctx.user(req);
     const body = ctx.parse(pushUnsubscribeBody, req.body);
     await repos.notify.pushRemove(user.id, "token" in body ? nativeEndpoint(body.kind, body.token) : body.endpoint);
@@ -86,7 +86,7 @@ export function notifyRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** A test notification to each browser the member turned notifications on in. */
-  app.post("/me/notifications/test", async (req, reply) => {
+  app.post("/me/notifications/test", { config: { access: "user" } }, async (req, reply) => {
     const user = ctx.user(req);
     if (!notices.available.push) throw pushOff();
     const wait = tests.take(user.id, TESTS_PER_MINUTE);

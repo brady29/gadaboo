@@ -62,7 +62,7 @@ In the job's log line, `nearby` counts the flights tracked by a nearby day that 
 |---|---|---|
 | `FLIGHT_PRICES_ENABLED` | API | Turns the feature on (endpoints return data, the web shows the chart). Off by default |
 | `FLIGHT_PRICES_PROVIDER` | API and job | `travelpayouts` (default) or `demo` |
-| `TRAVELPAYOUTS_TOKEN` | Secret Manager, job only | The real adapter is used only when this is set; the job does nothing without it |
+| `TRAVELPAYOUTS_TOKEN` | Secret Manager, API and job | The real adapter is used only when this is set. The job does nothing without it, and the API shows no prices |
 | `FLIGHT_PRICES_DAILY_BUDGET` | job | Most provider requests per UTC day (default 300) |
 | `FLIGHT_PRICES_WINDOW_DAYS` | job | Days either side of the planned date (default 3) |
 | `FLIGHT_PRICES_MIN_INTERVAL_MS` | job | Minimum gap between requests (default 250) |
@@ -71,7 +71,7 @@ In the job's log line, `nearby` counts the flights tracked by a nearby day that 
 ## Needs a person
 
 1. Create a Travelpayouts account, connect the Aviasales programme, and read the current Terms and the Data API terms for storing and showing cached prices. If the terms forbid keeping snapshots, set `FLIGHT_PRICES_PROVIDER=demo` (sample data only) or stop at the live endpoint.
-2. Put the API token in Secret Manager as `TRAVELPAYOUTS_TOKEN` and pass it to the Cloud Run Job.
+2. Put the API token in Secret Manager as `TRAVELPAYOUTS_TOKEN` and pass it to the Cloud Run Job. For the API, set the repository variable `TRAVELPAYOUTS_TOKEN_SECRET_NAME` to the secret's name.
 3. Run one manual job (`--dry-run` first) and compare a stored price with the same fare on the Aviasales site.
 
 ## Running the daily job

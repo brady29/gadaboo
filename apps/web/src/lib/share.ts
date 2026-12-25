@@ -1,9 +1,9 @@
 "use client";
 
-import type { CopyShareBody, CopyShareResult, ShareSettingsBody, ShareState, ShareStatus } from "@gadaboo/contracts";
+import { endpoints, type CopyShareBody, type ShareSettingsBody, type ShareState } from "@gadaboo/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "./api";
 import { useAuth } from "./auth";
+import { call } from "./call";
 import { keys, refreshAfter } from "./query-keys";
 
 /** A route's public link (feature 13): the link, its settings and counts, and whether I can change it. */
@@ -11,7 +11,7 @@ export function useRouteShare(routeId: string, enabled = true) {
   const ready = useAuth().status === "signedIn";
   return useQuery({
     queryKey: keys.routeShare(routeId),
-    queryFn: () => api<ShareState>(`/routes/${routeId}/share`),
+    queryFn: () => call(endpoints.shares.get, { params: { id: routeId } }),
     enabled: ready && enabled && Boolean(routeId),
   });
 }
@@ -20,7 +20,7 @@ export function useRouteShare(routeId: string, enabled = true) {
 export function useSaveShare(routeId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: ShareSettingsBody) => api<ShareStatus>(`/routes/${routeId}/share`, { method: "POST", body }),
+    mutationFn: (body: ShareSettingsBody) => call(endpoints.shares.save, { params: { id: routeId }, body }),
     onSuccess: (share) => qc.setQueryData<ShareState>(keys.routeShare(routeId), (was) => (was ? { ...was, share } : was)),
   });
 }
@@ -29,7 +29,7 @@ export function useSaveShare(routeId: string) {
 export function useRevokeShare(routeId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => api<void>(`/routes/${routeId}/share`, { method: "DELETE" }),
+    mutationFn: () => call(endpoints.shares.revoke, { params: { id: routeId } }),
     onSuccess: () => qc.setQueryData<ShareState>(keys.routeShare(routeId), (was) => (was ? { ...was, share: null } : was)),
   });
 }
@@ -38,7 +38,7 @@ export function useRevokeShare(routeId: string) {
 export function useCopyShare(slug: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: CopyShareBody) => api<CopyShareResult>(`/shares/${slug}/copy`, { method: "POST", body }),
+    mutationFn: (body: CopyShareBody) => call(endpoints.shares.copy, { params: { slug }, body }),
     onSuccess: () => refreshAfter(qc, { kind: "tripList" }),
   });
 }

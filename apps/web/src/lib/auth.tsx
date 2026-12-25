@@ -1,10 +1,11 @@
 "use client";
 
-import { PLACEHOLDER_NAME, type AuthToken, type BookingProviderInfo, type ClaimResult, type Me, type TripListItem } from "@gadaboo/contracts";
+import { endpoints, PLACEHOLDER_NAME, type AuthConfig, type AuthToken, type Me } from "@gadaboo/contracts";
 import { keys } from "./query-keys";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, ApiError, setTokenGetter, storage } from "./api";
+import { ApiError, setTokenGetter, storage } from "./api";
+import { call } from "./call";
 import { forgetDevice } from "./persist";
 import { unsubscribe as unsubscribePush } from "./push";
 import { clerkSessionHint, TOKEN_KEY } from "./session-hint";
@@ -30,24 +31,6 @@ export interface ClerkState {
   getToken?: () => Promise<string | null>;
   profile?: { name?: string; email?: string };
   signOut?: () => Promise<void>;
-}
-
-interface AuthConfig {
-  devLogin: boolean;
-  demo: boolean;
-  external: boolean;
-  /** Booking links go through the API's /go/ redirect, which adds affiliate parameters (AFFILIATES_JSON). */
-  affiliates?: boolean;
-  /** "Plan a trip" without an account (spec feature 2). */
-  guests?: boolean;
-  /** Cloudflare Turnstile's site key, when the API checks guests with it. */
-  turnstileSiteKey?: string | null;
-  /** "Start from a link or a screenshot" (spec feature 5). */
-  seed?: boolean;
-  /** The booking provider (feature 3, step 2): Book buttons show only when there is one. */
-  booking?: BookingProviderInfo | null;
-  /** Where people's own email addresses live (username@this); null or missing when this deployment gives none. */
-  inboxDomain?: string | null;
 }
 
 interface AuthContextValue {
@@ -119,7 +102,7 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
 
   const config = useQuery({
     queryKey: keys.authConfig,
-    queryFn: () => api<AuthConfig>("/auth/config"),
+    queryFn: () => call(endpoints.auth.config),
     staleTime: Infinity,
     retry: 1,
   });
@@ -178,10 +161,10 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
     };
     // Straight after sign-up the first trip is only made once the list of trips says there are none (app/page.tsx):
     // ask for the list alongside the account rather than after it. Only while the welcome page's answers wait here.
-    if (loadDraft()) void queryClient.prefetchQuery({ queryKey: keys.trips, queryFn: () => api<TripListItem[]>("/trips") });
+    if (loadDraft()) void queryClient.prefetchQuery({ queryKey: keys.trips, queryFn: () => call(endpoints.trips.list) });
     (async () => {
       try {
-        const user = await api<Me>("/me");
+        const user = await call(endpoints.auth.me);
         const profile = clerk.profile;
         // Clerk session tokens carry no name or email by default; copy them from the Clerk
         // profile once. The email lets the trip inbox recognise mail you send it.
@@ -198,7 +181,7 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
         // The app opens without waiting for the copy: the name and email arrive a moment later. If it fails, the
         // next sign-in tries again (the account still has the placeholder name or no email).
         if (Object.keys(patch).length) {
-          api<Me>("/me", { method: "PATCH", body: patch })
+          call(endpoints.auth.updateMe, { body: patch })
             .then((patched) => {
               if (!cancelled && patched) signedIn(patched);
             })
@@ -249,7 +232,7 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
       try {
         const token = await clerk.getToken!();
         if (!token) throw new Error("no session");
-        await api<ClaimResult>("/auth/claim", { method: "POST", token, body: { guestToken: localToken } });
+        await call(endpoints.auth.claim, { token, body: { guestToken: localToken } });
         setClaimError(null);
         queryClient.clear();
         storage.set(TOKEN_KEY, null);
@@ -271,19 +254,19 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
       clerkEnabled,
       canCreateAccount: clerkEnabled || Boolean(config.data?.devLogin),
       async signInDev(name, email) {
-        const next = await api<AuthToken>("/auth/dev-login", { method: "POST", body: { name, ...(email ? { email } : {}) } });
+        const next = await call(endpoints.auth.devLogin, { body: { name, ...(email ? { email } : {}) } });
         // Signing up from a guest session keeps everything the guest did.
-        if (me?.guest && localToken) await api<ClaimResult>("/auth/claim", { method: "POST", token: next.token, body: { guestToken: localToken } });
+        if (me?.guest && localToken) await call(endpoints.auth.claim, { token: next.token, body: { guestToken: localToken } });
         adoptToken(next);
       },
       async startAsGuest(turnstileToken) {
-        adoptToken(await api<AuthToken>("/auth/guest", { method: "POST", body: turnstileToken ? { turnstileToken } : {} }));
+        adoptToken(await call(endpoints.auth.guest, { body: turnstileToken ? { turnstileToken } : {} }));
       },
       isGuest,
       claimError,
       retryClaim: () => setClaimAttempt((n) => n + 1),
       async signInDemo() {
-        adoptToken(await api<AuthToken>("/auth/demo", { method: "POST" }));
+        adoptToken(await call(endpoints.auth.demo));
       },
       async signOut() {
         queryClient.clear();

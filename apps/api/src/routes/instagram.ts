@@ -54,7 +54,7 @@ export function validSignature(raw: Buffer, header: string | undefined, appSecre
 type WithRaw = FastifyRequest & { rawBody?: Buffer };
 
 export function instagramRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { repos, guards, config, instagram: bot } = ctx;
+  const { repos, config, instagram: bot } = ctx;
   const username = config.INSTAGRAM_USERNAME ?? null;
 
   const status = async (tripId: string, userId: string, canLink: boolean): Promise<InstagramStatus> => {
@@ -69,27 +69,24 @@ export function instagramRoutes(app: FastifyInstance, ctx: AppContext) {
   };
 
   /** The Inbox's Instagram panel: whether the bot is on, this member's link code, and the linked accounts. */
-  app.get("/trips/:id/instagram", { config: { needsAccount: true } }, async (req): Promise<InstagramStatus> => {
+  app.get("/trips/:id/instagram", { config: { needsAccount: true, access: { trip: "editor" } } }, async (req): Promise<InstagramStatus> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "editor");
     return status(id, user.id, !user.isDemo);
   });
 
   /** A new link code; the old one stops working (accounts already linked stay linked). */
-  app.post("/trips/:id/instagram/code", { config: { needsAccount: true } }, async (req): Promise<InstagramStatus> => {
+  app.post("/trips/:id/instagram/code", { config: { needsAccount: true, access: { trip: "editor" } } }, async (req): Promise<InstagramStatus> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "editor");
     if (!bot) throw notFound("Instagram bot");
     await repos.instagram.setCode(id, user.id, newLinkCode());
     return status(id, user.id, true);
   });
 
-  app.delete("/trips/:id/instagram/accounts/:igsid", { config: { needsAccount: true } }, async (req): Promise<InstagramStatus> => {
+  app.delete("/trips/:id/instagram/accounts/:igsid", { config: { needsAccount: true, access: { trip: "editor" } } }, async (req): Promise<InstagramStatus> => {
     const user = ctx.user(req);
     const { id, igsid } = ctx.parse(accountParams, req.params);
-    await guards.trip(user, id, "editor");
     if (!(await repos.instagram.unlink(igsid, id))) throw notFound("Linked Instagram account");
     ctx.notify(id, { kind: "inbox" }, user.id);
     return status(id, user.id, !user.isDemo);
@@ -108,7 +105,7 @@ export function instagramRoutes(app: FastifyInstance, ctx: AppContext) {
     });
 
     /** Meta checks the webhook address once, when it is set in the App Dashboard: echo the challenge if the token matches. */
-    hook.get("/instagram/webhook", async (req, reply) => {
+    hook.get("/instagram/webhook", { config: { access: "public" } }, async (req, reply) => {
       const verify = config.INSTAGRAM_VERIFY_TOKEN;
       if (!bot || !verify) throw notFound("Instagram bot");
       const q = req.query as Record<string, unknown>;
@@ -127,7 +124,7 @@ export function instagramRoutes(app: FastifyInstance, ctx: AppContext) {
      * message it got a 200 for, so one cut off after the answer is picked up
      * by the bot's own sweep instead (see InstagramBot.sweep).
      */
-    hook.post("/instagram/webhook", async (req, reply) => {
+    hook.post("/instagram/webhook", { config: { access: "public" } }, async (req, reply) => {
       const secret = config.INSTAGRAM_APP_SECRET;
       if (!bot || !secret) throw notFound("Instagram bot");
       const signature = req.headers["x-hub-signature-256"];

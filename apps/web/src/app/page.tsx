@@ -1,6 +1,6 @@
 "use client";
 
-import type { SeedResult, TripListItem } from "@gadaboo/contracts";
+import { endpoints, type SeedResult, type TripListItem } from "@gadaboo/contracts";
 import { daysBetween, shortDate } from "@gadaboo/rules";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -9,7 +9,8 @@ import { BoardHeader, Flaps, RequireAuth } from "@/components/shell";
 import { useConfirm } from "@/components/confirm";
 import { useToast } from "@/components/toast";
 import { ActionMenu, Button, ErrorNote, Spinner, Tag } from "@/components/ui";
-import { api, storage } from "@/lib/api";
+import { storage } from "@/lib/api";
+import { call } from "@/lib/call";
 import { useAuth } from "@/lib/auth";
 import { useTripMadeElsewhere, waitingAnswers } from "@/lib/first-trip-once";
 import { localToday } from "@/lib/local-date";
@@ -295,7 +296,7 @@ function useDeleteTrip() {
       return next;
     });
   const remove = useMutation({
-    mutationFn: (trip: TripListItem) => api(`/trips/${trip.id}`, { method: "DELETE" }),
+    mutationFn: (trip: TripListItem) => call(endpoints.trips.remove, { params: { id: trip.id } }),
     onMutate: (trip) => mark(trip.id, true),
     onSettled: (_data, _error, trip) => mark(trip.id, false),
     onSuccess: (_data, trip) => {

@@ -24,6 +24,7 @@ import { createMemberActions } from "./services/members";
 import { createNominatim, noGeocoder, type Geocoder } from "./services/places/geocoder";
 import { createPlaces } from "./services/places/service";
 import { createRecommend } from "./services/recommend/service";
+import { createRouteEdits } from "./services/route-edits";
 import type { QueryEmbedder } from "./services/search/embedder";
 import { createSearch } from "./services/search/service";
 import { basicSeedReader, createModelSeedReader, type SeedReader } from "./services/seed/reader";
@@ -49,7 +50,7 @@ export type FetchName = "fx" | "media" | "climate" | "ideas" | "linkPreviews" | 
 /** What every module is built on: the request-independent parts of AppContext. */
 export type AppBase = Pick<
   AppContext,
-  "config" | "db" | "repos" | "auth" | "guards" | "live" | "notify" | "log" | "inject" | "user" | "parse" | "ai" | "files" | "notices"
+  "config" | "db" | "repos" | "auth" | "guards" | "live" | "notify" | "log" | "reportError" | "inject" | "user" | "granted" | "parse" | "ai" | "files" | "notices"
 >;
 
 /** The modules createModules builds. */
@@ -169,8 +170,6 @@ export function createModules(base: AppBase, options: ModuleOptions = {}): AppMo
     geocoder: options.geocoder ?? (config.GEOCODER === "nominatim" ? createNominatim({ userAgent }) : noGeocoder),
     fetch: fetches.shortLinks,
   });
-  // Changes made as a Member through this API's own routes: the inbox, the assistant and trip setup write only through these.
-  const members = createMemberActions({ ...base, places });
   const fx = createFx({ repos, fetch: fetches.fx, log });
   const releases = createReleases({ repos, fetch: fetches.releases, fx: fetches.fx ? fx : null, log });
   const media = createMedia({
@@ -194,6 +193,11 @@ export function createModules(base: AppBase, options: ModuleOptions = {}): AppMo
     ...((config.PICKS ?? "on") === "on" ? { picks: loadPicks(seedDir) } : {}),
     notify: (tripId) => live.publish(tripId, { kind: "activities" }, "system"),
   });
+  // The one module that checks and makes Route writes. The endpoints that edit a Route are adapters over it.
+  const routeEdits = createRouteEdits({ ...base, ideas, media });
+  // Changes made as a Member: Route writes through `routeEdits`, the rest through this API's own routes. The inbox, the
+  // assistant and trip setup write only through these.
+  const members = createMemberActions({ ...base, places, routeEdits });
   const flights = createFlightPrices({ config, repos, ...options.flightPrices });
 
   const inboxReader = options.inboxReader ?? (model ? createModelReader(model) : basicReader);
@@ -255,6 +259,7 @@ export function createModules(base: AppBase, options: ModuleOptions = {}): AppMo
 
   return {
     places,
+    routeEdits,
     members,
     fx,
     releases,

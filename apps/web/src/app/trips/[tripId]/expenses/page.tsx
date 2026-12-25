@@ -1,6 +1,6 @@
 "use client";
 
-import type { ExpenseView, LedgerView } from "@gadaboo/contracts";
+import { endpoints, type ExpenseView, type LedgerView } from "@gadaboo/contracts";
 import { CURRENCIES, EXPENSE_CATEGORY_LABEL, dayDate, formatMoney } from "@gadaboo/rules";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -8,7 +8,7 @@ import { ExpenseForm } from "@/components/expense-form";
 import { BoardHeader, BoardStat, RequireAuth } from "@/components/shell";
 import { useToast } from "@/components/toast";
 import { Button, ErrorNote, Input, Select, Spinner } from "@/components/ui";
-import { download } from "@/lib/api";
+import { callDownload } from "@/lib/call";
 import { useAuth } from "@/lib/auth";
 import { initialFromParams, useLedger, useLedgerWrite } from "@/lib/expenses";
 import { discard, useOutbox } from "@/lib/outbox";
@@ -246,7 +246,7 @@ function Expenses({ tripId }: { tripId: string }) {
         actions={
           view ? (
             <>
-              <Button size="sm" variant="board" onClick={() => void download(`/trips/${tripId}/expenses.csv`, "gadaboo-expenses.csv").catch((e) => toast(errorText(e), "error"))}>
+              <Button size="sm" variant="board" onClick={() => void callDownload(endpoints.expenses.csv, "gadaboo-expenses.csv", { params: { id: tripId } }).catch((e) => toast(errorText(e), "error"))}>
                 Spreadsheet
               </Button>
               {view.canEdit ? (

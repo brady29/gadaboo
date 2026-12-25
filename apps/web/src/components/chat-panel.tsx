@@ -4,6 +4,7 @@ import {
   acceptAttribute,
   CHAT_MAX_IMAGES,
   CHAT_MAX_TEXT,
+  endpoints,
   MESSAGE_DELETED,
   type AssistantChangeCard,
   type AssistantProposal,
@@ -11,14 +12,12 @@ import {
   type ChatPage,
   type ChatPerson,
   type ChatRef,
-  type ChatTranscript,
   type ChatUnread,
-  type FileUrl,
 } from "@gadaboo/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, upload } from "@/lib/api";
+import { call, callUpload } from "@/lib/call";
 import { decideProposal, undoChangeSet, useAction } from "@/lib/assistant-actions";
 import type { Clip } from "@/lib/audio-recorder";
 import { useAuth } from "@/lib/auth";
@@ -36,7 +35,7 @@ const PHOTO_ACCEPT = acceptAttribute(["jpeg", "png", "webp", "heic"]);
 function Photo({ fileId }: { fileId: string }) {
   const { data } = useQuery({
     queryKey: keys.file(fileId),
-    queryFn: () => api<FileUrl>(`/files/${fileId}`),
+    queryFn: () => call(endpoints.files.get, { params: { id: fileId } }),
     staleTime: 10 * 60_000,
   });
   if (!data) return <div className="h-32 w-32 animate-pulse rounded-lg bg-paper-2" />;
@@ -165,8 +164,8 @@ function Bubble({
     setError(null);
     try {
       onMessage(
-        await api<ChatMessage>(`/messages/${message.id}`, {
-          method: "PATCH",
+        await call(endpoints.chat.edit, {
+          params: { id: message.id },
           body: { text: editing.trim() },
         }),
       );
@@ -178,7 +177,7 @@ function Bubble({
   const remove = async () => {
     if (!window.confirm("Delete this message for everyone?")) return;
     try {
-      onMessage(await api<ChatMessage>(`/messages/${message.id}`, { method: "DELETE" }));
+      onMessage(await call(endpoints.chat.remove, { params: { id: message.id } }));
     } catch (e) {
       setError(e);
     }
@@ -281,7 +280,7 @@ export function ChatPanel({ tripId, onClose }: { tripId: string; onClose?: () =>
   const ready = status === "signedIn";
   const query = useQuery({
     queryKey: keys.chat(tripId),
-    queryFn: () => api<ChatPage>(`/trips/${tripId}/chat`),
+    queryFn: () => call(endpoints.chat.page, { params: { id: tripId } }),
     enabled: ready,
   });
   const trip = useTrip(tripId);
@@ -316,7 +315,7 @@ export function ChatPanel({ tripId, onClose }: { tripId: string; onClose?: () =>
   useEffect(() => {
     if (!ready || !lastId) return;
     qc.setQueryData<ChatUnread>(keys.chatUnread(tripId), (u) => (u ? { ...u, unread: 0 } : u));
-    void api(`/trips/${tripId}/chat/read`, { method: "PUT" }).catch(() => undefined);
+    void call(endpoints.chat.markRead, { params: { id: tripId } }).catch(() => undefined);
   }, [lastId, ready, tripId, qc]);
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "end" });
@@ -332,7 +331,7 @@ export function ChatPanel({ tripId, onClose }: { tripId: string; onClose?: () =>
     if (!first) return;
     setLoadingOlder(true);
     try {
-      const page = await api<ChatPage>(`/trips/${tripId}/chat?before=${encodeURIComponent(first.id)}`);
+      const page = await call(endpoints.chat.page, { params: { id: tripId }, query: { before: first.id } });
       qc.setQueryData<ChatPage>(keys.chat(tripId), (old) =>
         old
           ? {
@@ -403,10 +402,10 @@ export function ChatPanel({ tripId, onClose }: { tripId: string; onClose?: () =>
         form.set("text", text);
         form.set("refs", JSON.stringify(picked));
         for (const p of photos) form.append("photo", p.file, p.file.name);
-        message = await upload<ChatMessage>(`/trips/${tripId}/chat`, form);
+        message = await callUpload(endpoints.chat.send, { params: { id: tripId }, body: form });
       } else {
-        message = await api<ChatMessage>(`/trips/${tripId}/chat`, {
-          method: "POST",
+        message = await call(endpoints.chat.send, {
+          params: { id: tripId },
           body: { text, refs: picked },
         });
       }
@@ -430,7 +429,7 @@ export function ChatPanel({ tripId, onClose }: { tripId: string; onClose?: () =>
     try {
       const form = new FormData();
       form.set("audio", clip.blob, clip.name);
-      const { text } = await upload<ChatTranscript>(`/trips/${tripId}/chat/transcribe`, form);
+      const { text } = await callUpload(endpoints.chat.transcribe, { params: { id: tripId }, body: form });
       setDraft((d) => (d.trim() ? `${d.trim()} ${text}` : text));
       requestAnimationFrame(() => input.current?.focus());
     } catch (e) {

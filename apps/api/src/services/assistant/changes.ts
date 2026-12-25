@@ -81,7 +81,7 @@ const enc = encodeURIComponent;
 /** Station kinds that suit each travel mode, best first. */
 const STATION_KIND: Record<string, string[]> = { hsr: ["hsr", "rail"], train: ["rail", "hsr"], maglev: ["maglev"], boat: ["ferry"], road: [] };
 
-/** What proposals use of the app: change sets write as the member through its own routes. */
+/** What proposals use of the app: change sets write through Member actions. */
 export type ProposalsContext = Pick<AppContext, "repos" | "log" | "lookupModel" | "places" | "members" | "live" | "notify" | "guards">;
 
 /** What the tool says when the route moved on while the agent was working out the change. */
@@ -95,7 +95,7 @@ const NEEDS_LIBRARY = new Set<AssistantChange["kind"]>(["add_activity", "plan_ac
  * the editor sees the trip (and finding the place behind new ideas), making
  * them straight away through change sets (change_plan), and suggestions with
  * Apply and Dismiss (propose_changes, and change_plan when it must ask
- * first). Every write is the normal API request, made in-process as the
+ * first). Every write is a Member action, made as the
  * editor, so role checks, validation, version locking and live updates
  * behave exactly as if they had made the change by hand.
  */

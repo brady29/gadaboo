@@ -5,7 +5,6 @@ import {
   createActivityBody,
   patchActivityBody,
   placeBody,
-  tripQuery,
   voteBody,
   type ActivityFacets,
   type ActivityPage,
@@ -21,13 +20,12 @@ import { AppError, notFound } from "../errors";
 const idParams = z.object({ id: z.string().min(1) });
 
 export function activityRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { repos, guards } = ctx;
+  const { repos } = ctx;
 
   /** Every activity in the trip, for the library screen. */
-  app.get("/trips/:id/activities", async (req): Promise<LibraryActivity[]> => {
+  app.get("/trips/:id/activities", { config: { access: { trip: "viewer" } } }, async (req): Promise<LibraryActivity[]> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "viewer");
     return repos.activities.list(id, user.id);
   });
 
@@ -35,10 +33,9 @@ export function activityRoutes(app: FastifyInstance, ctx: AppContext) {
    * The whole library, catalogue included, filtered and paged: ?scope=all|mine|catalogue&city=&tag=&category=
    * &q=&source=&minScore=&maxRank=&fixedDates=&sort=relevance|score|title&offset=&limit= (50 by default).
    */
-  app.get("/trips/:id/activities/page", async (req): Promise<ActivityPage> => {
+  app.get("/trips/:id/activities/page", { config: { access: { trip: "viewer" } } }, async (req): Promise<ActivityPage> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "viewer");
     const query = ctx.parse(activityPageQuery, req.query);
     // With relevance, ideas that fit the viewer's taste quiz come before others the group hasn't voted on.
     const taste = query.sort === "relevance" ? (await ctx.taste.view(user.id).catch(() => null))?.taste : null;
@@ -46,39 +43,36 @@ export function activityRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** What the filter menus offer and the library's headline numbers. */
-  app.get("/trips/:id/activities/facets", async (req): Promise<ActivityFacets> => {
-    const user = ctx.user(req);
+  app.get("/trips/:id/activities/facets", { config: { access: { trip: "viewer" } } }, async (req): Promise<ActivityFacets> => {
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "viewer");
     return repos.activities.facets(id);
   });
 
   /** The shared library for one city. */
-  app.get("/cities/:code/activities", async (req): Promise<LibraryActivity[]> => {
+  app.get("/cities/:code/activities", { config: { access: { trip: "viewer", from: "query.tripId" } } }, async (req): Promise<LibraryActivity[]> => {
     const user = ctx.user(req);
+    const { tripId } = ctx.granted(req);
     const { code } = ctx.parse(z.object({ code: cityCode }), req.params);
-    const { tripId } = ctx.parse(tripQuery, req.query);
-    await guards.trip(user, tripId, "viewer");
     return repos.activities.list(tripId, user.id, { cityCode: code });
   });
 
   /** Create an activity once; it shows up in every route that stops in its city. */
-  app.post("/activities", async (req, reply) => {
+  app.post("/activities", { config: { access: { trip: "editor", from: "body.tripId" } } }, async (req, reply) => {
     const user = ctx.user(req);
+    const { tripId } = ctx.granted(req);
     const body = ctx.parse(createActivityBody, req.body);
-    await guards.trip(user, body.tripId, "editor");
     if (!(await repos.cities.get(body.cityCode))) throw notFound(`City ${body.cityCode}`);
     const id = await repos.activities.create(user.id, body);
-    ctx.notify(body.tripId, { kind: "activities" }, user.id);
+    ctx.notify(tripId, { kind: "activities" }, user.id);
     reply.status(201);
-    return repos.activities.get(body.tripId, user.id, id);
+    return repos.activities.get(tripId, user.id, id);
   });
 
   /** Edit an activity everywhere it appears. */
-  app.patch("/activities/:id", async (req) => {
+  app.patch("/activities/:id", { config: { access: { activity: "editor" } } }, async (req) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { tripId } = await guards.activity(user, id, "editor");
+    const { tripId } = ctx.granted(req);
     const body = ctx.parse(patchActivityBody, req.body);
     const raw = (req.body ?? {}) as Record<string, unknown>;
     // Distinguish "leave as is" (absent) from "clear" (null).
@@ -97,10 +91,10 @@ export function activityRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Find the activity's pin from its name and city (OpenStreetMap). */
-  app.post("/activities/:id/lookup", async (req): Promise<PlaceLookupResult> => {
+  app.post("/activities/:id/lookup", { config: { access: { activity: "editor" } } }, async (req): Promise<PlaceLookupResult> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { tripId } = await guards.activity(user, id, "editor");
+    const { tripId } = ctx.granted(req);
     if (!ctx.places.enabled) throw new AppError(503, "unavailable", "Finding places is turned off on this server");
     const activity = await repos.activities.get(tripId, user.id, id);
     if (!activity) throw notFound("Activity");
@@ -110,10 +104,10 @@ export function activityRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Put the pin somewhere by hand: { lat, lon }, { link } (Google or Apple Maps) or { clear: true }. */
-  app.patch("/activities/:id/place", async (req) => {
+  app.patch("/activities/:id/place", { config: { access: { activity: "editor" } } }, async (req) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { tripId } = await guards.activity(user, id, "editor");
+    const { tripId } = ctx.granted(req);
     const body = ctx.parse(placeBody, req.body);
     const activity = await repos.activities.get(tripId, user.id, id);
     if (!activity) throw notFound("Activity");
@@ -123,38 +117,37 @@ export function activityRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Delete an activity everywhere: unplans it from every route and drops its votes and comments. */
-  app.delete("/activities/:id", async (req, reply) => {
+  app.delete("/activities/:id", { config: { access: { activity: "editor" } } }, async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { tripId } = await guards.activity(user, id, "editor");
+    const { tripId } = ctx.granted(req);
     await repos.activities.delete(id);
     ctx.notify(tripId, { kind: "activities" }, user.id);
     reply.status(204);
   });
 
   /** { value: 1 or -1 }; 0 clears your vote. Viewers can vote. */
-  app.put("/activities/:id/vote", async (req) => {
+  app.put("/activities/:id/vote", { config: { access: { activity: "viewer" } } }, async (req) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { tripId } = await guards.activity(user, id, "viewer");
+    const { tripId } = ctx.granted(req);
     const { value } = ctx.parse(voteBody, req.body);
     await repos.activities.vote(user.id, id, value);
     ctx.notify(tripId, { kind: "activities" }, user.id);
     return repos.activities.get(tripId, user.id, id);
   });
 
-  app.get("/activities/:id/comments", async (req) => {
+  app.get("/activities/:id/comments", { config: { access: { activity: "viewer" } } }, async (req) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.activity(user, id, "viewer");
     const comments = await repos.activities.comments(id);
     return user.isDemo ? comments.map((c) => ({ ...c, author: { ...c.author, name: demoName(c.author.name) } })) : comments;
   });
 
-  app.post("/activities/:id/comments", async (req, reply) => {
+  app.post("/activities/:id/comments", { config: { access: { activity: "viewer" } } }, async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { tripId } = await guards.activity(user, id, "viewer");
+    const { tripId } = ctx.granted(req);
     const { text } = ctx.parse(commentBody, req.body);
     await repos.activities.addComment(user.id, id, text);
     ctx.notify(tripId, { kind: "activities" }, user.id);

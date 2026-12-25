@@ -12,7 +12,7 @@ import { notFound } from "../errors";
  * No sign-in, since a link opened in a new tab carries no token.
  */
 export function goRoutes(app: FastifyInstance, ctx: AppContext) {
-  app.get<{ Params: { linkId: string } }>("/go/:linkId", async (req, reply) => {
+  app.get<{ Params: { linkId: string } }>("/go/:linkId", { config: { access: "public" } }, async (req, reply) => {
     const link = readGoLinkId(req.params.linkId);
     if (!link) throw notFound("Booking link");
     const site = BOOKING_SITE[link.provider];

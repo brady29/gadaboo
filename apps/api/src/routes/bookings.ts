@@ -10,17 +10,17 @@ import { buildRouteView } from "../services/route-view";
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export function bookingsRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { repos, guards, db } = ctx;
+  const { repos, db } = ctx;
 
   /**
    * Everything booked on one route (the current route by default): legs and
    * hotel stays by date, what is picked but not booked yet, and the stops
    * still missing a booked hotel or transport.
    */
-  app.get("/trips/:id/bookings", async (req): Promise<BookingsResult> => {
+  app.get("/trips/:id/bookings", { config: { access: { trip: "viewer" } } }, async (req): Promise<BookingsResult> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(z.object({ id: z.string().min(1) }), req.params);
-    const { role } = await guards.trip(user, id, "viewer");
+    const { role } = ctx.granted(req);
     const { routeId: wanted } = ctx.parse(bookingsQuery, req.query);
 
     const routes = await repos.trips.routeList(id);

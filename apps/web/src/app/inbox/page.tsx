@@ -1,6 +1,6 @@
 "use client";
 
-import type { HeldMessage, InboxItem, UserInboxResult } from "@gadaboo/contracts";
+import { endpoints, type HeldMessage, type UserInboxResult } from "@gadaboo/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
@@ -9,7 +9,7 @@ import { openSignUp } from "@/components/guest";
 import { useToast } from "@/components/toast";
 import { UsernameForm } from "@/components/username";
 import { Button, ErrorNote, Select, Spinner } from "@/components/ui";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import { useAuth } from "@/lib/auth";
 import { keys, refreshAfter } from "@/lib/query-keys";
 
@@ -17,7 +17,7 @@ const when = (iso: string) => new Date(iso).toLocaleString("en-CA", { month: "sh
 
 function useMyInbox() {
   const ready = useAuth().status === "signedIn";
-  return useQuery({ queryKey: keys.myInbox, queryFn: () => api<UserInboxResult>("/me/inbox"), enabled: ready });
+  return useQuery({ queryKey: keys.myInbox, queryFn: () => call(endpoints.inbox.mine), enabled: ready });
 }
 
 /** One email waiting for its trip: what was found in it, and a picker to send it to a trip. */
@@ -27,7 +27,7 @@ function HeldCard({ message, trips }: { message: HeldMessage; trips: UserInboxRe
   const [tripId, setTripId] = useState(trips.length === 1 ? trips[0]!.id : "");
   const done = () => void qc.invalidateQueries({ queryKey: keys.myInbox });
   const assign = useMutation({
-    mutationFn: () => api<InboxItem[]>(`/me/inbox/${message.id}/assign`, { method: "POST", body: { tripId } }),
+    mutationFn: () => call(endpoints.inbox.assign, { params: { id: message.id }, body: { tripId } }),
     onSuccess: (items) => {
       done();
       const added = items.filter((i) => i.status === "applied").length;
@@ -38,7 +38,7 @@ function HeldCard({ message, trips }: { message: HeldMessage; trips: UserInboxRe
     },
     onError: (e) => toast(e instanceof Error ? e.message : "That didn't work", "error"),
   });
-  const dismiss = useMutation({ mutationFn: () => api(`/me/inbox/${message.id}/dismiss`, { method: "POST" }), onSuccess: done });
+  const dismiss = useMutation({ mutationFn: () => call(endpoints.inbox.dismissHeld, { params: { id: message.id } }), onSuccess: done });
   const waiting = message.status === "waiting";
 
   return (

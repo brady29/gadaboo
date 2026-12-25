@@ -2,7 +2,7 @@ import { deriveRoute, isPendingId, type City, type Hub, type RouteDraft, type Ro
 import { MutationObserver, QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { keys } from "./query-keys";
-import { CONFLICT_MESSAGE, requestFor, routeEditOptions, routeQueue, withRealIds, type SavedEdit } from "./route-save";
+import { CONFLICT_MESSAGE, routeEditOptions, routeQueue, withRealIds, type SavedEdit } from "./route-save";
 
 /** The server, faked: each call is recorded and answered by the next queued answer. */
 const { api, ApiError } = vi.hoisted(() => {
@@ -76,42 +76,6 @@ beforeEach(() => {
   toast = vi.fn();
   qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } } });
   qc.setQueryData(ROUTE, loaded);
-});
-
-describe("requestFor: the one place a Route edit becomes a request", () => {
-  const all: [SavedEdit, { method: string; path: string; body?: unknown }][] = [
-    [{ kind: "reorder", stopIds: ["kyo", "tyo"] }, { method: "PUT", path: "/routes/r1/order", body: { stopIds: ["kyo", "tyo"], version: 7 } }],
-    [{ kind: "addStop", body: { cityCode: "OSA", nights: 2 }, city: OSAKA }, { method: "POST", path: "/routes/r1/stops", body: { cityCode: "OSA", nights: 2, version: 7 } }],
-    [{ kind: "patchStop", stopId: "kyo", body: { notes: "Temples" } }, { method: "PATCH", path: "/stops/kyo", body: { notes: "Temples", version: 7 } }],
-    [{ kind: "setNights", nights: [{ stopId: "kyo", nights: 5 }] }, { method: "PUT", path: "/routes/r1/nights", body: { nights: [{ stopId: "kyo", nights: 5 }], version: 7 } }],
-    [{ kind: "deleteStop", stopId: "kyo" }, { method: "DELETE", path: "/stops/kyo?version=7" }],
-    [{ kind: "patchRoute", body: { name: "Plan B" } }, { method: "PATCH", path: "/routes/r1", body: { name: "Plan B", version: 7 } }],
-    [
-      { kind: "addLeg", stopId: "kyo", body: { mode: "flight", from: HND, to: ITM, number: "NH 15" } },
-      { method: "POST", path: "/stops/kyo/legs", body: { mode: "flight", from: { kind: "airport", id: "HND" }, to: { kind: "airport", id: "ITM" }, number: "NH 15", version: 7 } },
-    ],
-    [
-      { kind: "addHomeLeg", body: { mode: "flight", from: ITM, to: HND } },
-      { method: "POST", path: "/routes/r1/home-legs", body: { mode: "flight", from: { kind: "airport", id: "ITM" }, to: { kind: "airport", id: "HND" }, version: 7 } },
-    ],
-    [{ kind: "patchLeg", legId: "lg1", body: { priceCad: null, to: ITM } }, { method: "PATCH", path: "/legs/lg1", body: { priceCad: null, to: { kind: "airport", id: "ITM" }, version: 7 } }],
-    [{ kind: "deleteLeg", legId: "lg1" }, { method: "DELETE", path: "/legs/lg1?version=7" }],
-    [{ kind: "setStay", stopId: "kyo", hotel: INN, status: "chosen" }, { method: "PUT", path: "/stops/kyo/stays/h1", body: { status: "chosen", version: 7 } }],
-    [
-      { kind: "setStay", stopId: "kyo", hotel: INN, status: "booked", rooms: 2, dates: { arrive: "2027-05-14", depart: "2027-05-16" }, freeCancelUntil: null },
-      { method: "PUT", path: "/stops/kyo/stays/h1", body: { status: "booked", rooms: 2, arrive: "2027-05-14", depart: "2027-05-16", freeCancelUntil: null, version: 7 } },
-    ],
-    [{ kind: "removeStay", stopId: "kyo", hotelId: "h1" }, { method: "DELETE", path: "/stops/kyo/stays/h1?version=7" }],
-    // Plans are safe to repeat, so they carry no version.
-    [{ kind: "plan", stopId: "kyo", activity: { id: "a1", title: "Tea" } }, { method: "PUT", path: "/stops/kyo/plans/a1" }],
-    [{ kind: "plan", stopId: "kyo", activity: { id: "a1", title: "Tea" }, body: { day: 2 } }, { method: "PUT", path: "/stops/kyo/plans/a1", body: { day: 2 } }],
-    [{ kind: "unplan", stopId: "kyo", activityId: "a1" }, { method: "DELETE", path: "/stops/kyo/plans/a1" }],
-    [{ kind: "planDay", stopId: "kyo", activityId: "a1", body: { day: 1, startTime: null } }, { method: "PUT", path: "/stops/kyo/plans/a1", body: { day: 1, startTime: null } }],
-  ];
-
-  it.each(all)("$kind", (edit, request) => {
-    expect(requestFor("r1", 7, edit)).toEqual(request);
-  });
 });
 
 describe("a Route edit", () => {

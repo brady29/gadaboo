@@ -16,6 +16,7 @@ export * from "./telegram";
 export * from "./instagram";
 export * from "./expenses";
 export * from "./route-view";
+export * from "./route-write";
 export * from "./reminders";
 export * from "./todos";
 export * from "./climate";

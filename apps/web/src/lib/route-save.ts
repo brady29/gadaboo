@@ -1,6 +1,6 @@
 "use client";
 
-import { applyEdit, isPendingId, type HubRef, type PlanBody, type RouteEdit, type RouteView, type StopLibrary } from "@gadaboo/contracts";
+import { applyEdit, isPendingId, requestFor, toWrite, type PlanBody, type RouteView, type SavedEdit, type StopLibrary } from "@gadaboo/contracts";
 import { useMutation, useQueryClient, type QueryClient, type UseMutationOptions } from "@tanstack/react-query";
 import { useToast } from "@/components/toast";
 import { api, isConflict } from "./api";
@@ -12,70 +12,12 @@ import { keys, refreshAfter } from "./query-keys";
  * of what the edit made stale.
  */
 
-/** A Route edit that is saved. The comfort sliders are only previewed; they are saved with the Trip. */
-export type SavedEdit = Exclude<RouteEdit, { kind: "setStyle" }>;
+export type { SavedEdit };
 
 type PlanEdit = Extract<SavedEdit, { kind: "plan" | "unplan" | "planDay" }>;
 
 /** Plans are safe to repeat on the server, so they are sent without the Route's version and can't conflict. */
 const isPlan = (edit: SavedEdit): edit is PlanEdit => edit.kind === "plan" || edit.kind === "unplan" || edit.kind === "planDay";
-
-export interface EditRequest {
-  method: "POST" | "PUT" | "PATCH" | "DELETE";
-  path: string;
-  body?: unknown;
-}
-
-/** A request names a Hub by kind and id; the edit carries the whole Hub for the Preview. */
-const hubRef = (hub: HubRef): HubRef => ({ kind: hub.kind, id: hub.id });
-
-/** The one place a Route edit becomes an HTTP request. `version` is the Route's, as the last answer gave it. */
-export function requestFor(routeId: string, version: number, edit: SavedEdit): EditRequest {
-  switch (edit.kind) {
-    case "reorder":
-      return { method: "PUT", path: `/routes/${routeId}/order`, body: { stopIds: edit.stopIds, version } };
-    case "addStop":
-      return { method: "POST", path: `/routes/${routeId}/stops`, body: { ...edit.body, version } };
-    case "patchStop":
-      return { method: "PATCH", path: `/stops/${edit.stopId}`, body: { ...edit.body, version } };
-    case "setNights":
-      return { method: "PUT", path: `/routes/${routeId}/nights`, body: { nights: edit.nights, version } };
-    case "deleteStop":
-      return { method: "DELETE", path: `/stops/${edit.stopId}?version=${version}` };
-    case "patchRoute":
-      return { method: "PATCH", path: `/routes/${routeId}`, body: { ...edit.body, version } };
-    case "addLeg":
-      return { method: "POST", path: `/stops/${edit.stopId}/legs`, body: { ...edit.body, from: hubRef(edit.body.from), to: hubRef(edit.body.to), version } };
-    case "addHomeLeg":
-      return { method: "POST", path: `/routes/${routeId}/home-legs`, body: { ...edit.body, from: hubRef(edit.body.from), to: hubRef(edit.body.to), version } };
-    case "patchLeg": {
-      const { from, to, ...rest } = edit.body;
-      return { method: "PATCH", path: `/legs/${edit.legId}`, body: { ...rest, ...(from ? { from: hubRef(from) } : {}), ...(to ? { to: hubRef(to) } : {}), version } };
-    }
-    case "deleteLeg":
-      return { method: "DELETE", path: `/legs/${edit.legId}?version=${version}` };
-    case "setStay":
-      return {
-        method: "PUT",
-        path: `/stops/${edit.stopId}/stays/${edit.hotel.id}`,
-        body: {
-          status: edit.status,
-          ...(edit.rooms != null ? { rooms: edit.rooms } : {}),
-          ...(edit.dates ? { arrive: edit.dates.arrive, depart: edit.dates.depart } : {}),
-          ...(edit.freeCancelUntil !== undefined ? { freeCancelUntil: edit.freeCancelUntil } : {}),
-          version,
-        },
-      };
-    case "removeStay":
-      return { method: "DELETE", path: `/stops/${edit.stopId}/stays/${edit.hotelId}?version=${version}` };
-    case "plan":
-      return { method: "PUT", path: `/stops/${edit.stopId}/plans/${edit.activity.id}`, ...(edit.body ? { body: edit.body } : {}) };
-    case "unplan":
-      return { method: "DELETE", path: `/stops/${edit.stopId}/plans/${edit.activityId}` };
-    case "planDay":
-      return { method: "PUT", path: `/stops/${edit.stopId}/plans/${edit.activityId}`, body: edit.body };
-  }
-}
 
 /** Every Stop and Leg id of a Route view. */
 const idsOf = (view: RouteView): string[] => [...view.stops.flatMap((s) => [s.id, ...s.legs.map((l) => l.id)]), ...view.homeLegs.map((l) => l.id)];
@@ -160,7 +102,7 @@ export function routeEditOptions(
       const current = qc.getQueryData<RouteView>(routeKey);
       if (!current && !isPlan(edit)) throw new Error(NOT_LOADED);
       const names = namesFor(qc);
-      const request = requestFor(routeId, current?.route.version ?? 0, withRealIds(edit, names));
+      const request = requestFor(current?.route.version ?? 0, toWrite(routeId, withRealIds(edit, names)));
       const view = await api<RouteView>(request.path, { method: request.method, body: request.body });
       const pending = addedAs.get(edit);
       if (pending && current) {

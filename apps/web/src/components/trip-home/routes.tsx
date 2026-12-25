@@ -1,7 +1,7 @@
 "use client";
 
 import type { RouteSummary, RouteView, TripDetail } from "@gadaboo/contracts";
-import { hasRole } from "@gadaboo/contracts";
+import { hasRole, requestFor } from "@gadaboo/contracts";
 import { shortDate } from "@gadaboo/rules";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -69,8 +69,10 @@ function RouteRow({
   const onError = (e: unknown) => toast(e instanceof Error ? e.message : "That didn't save", "error");
 
   const patch = useMutation({
-    mutationFn: (body: { name?: string; tags?: string[]; isCurrent?: true }) =>
-      api<RouteView>(`/routes/${route.id}`, { method: "PATCH", body: { ...body, version: route.version } }),
+    mutationFn: (body: { name?: string; tags?: string[]; isCurrent?: true }) => {
+      const request = requestFor(route.version, { kind: "patchRoute", routeId: route.id, body });
+      return api<RouteView>(request.path, { method: request.method, body: request.body });
+    },
     onSuccess: (view) => {
       qc.setQueryData(keys.route(route.id), view);
       setEditing(false);

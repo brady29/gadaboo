@@ -7,6 +7,8 @@
  * reordering the route moves activities with their stop.
  */
 import { addDays, shortDate, weekday, weekdayName } from "./dates";
+import { timeProblem } from "./day-draft";
+import { sunTimes } from "./sun";
 import type { When } from "./types";
 
 export interface ItineraryLegInput {
@@ -29,6 +31,13 @@ export interface ItineraryActivityInput {
   day?: number | null;
   startTime?: string | null;
   durationMin?: number | null;
+  /** For the opening hours and daylight warnings; without them nothing is said. */
+  category?: string | null;
+  openingHours?: string | null;
+  bestTime?: string | null;
+  indoor?: boolean | null;
+  lat?: number | null;
+  lon?: number | null;
 }
 
 export interface ItineraryStopInput {
@@ -37,13 +46,13 @@ export interface ItineraryStopInput {
   arrive: string;
   depart: string;
   arriveMode: string;
-  city: { code: string; name: string; tz?: string | null };
+  city: { code: string; name: string; tz?: string | null; lat?: number | null; lon?: number | null };
   planned: ItineraryActivityInput[];
   legs: ItineraryLegInput[];
   stays: { status: string; hotel: { id: string; name: string } }[];
 }
 
-export type ConflictKind = "travel" | "closed" | "wrong_date" | "outside_stop";
+export type ConflictKind = "travel" | "closed" | "dark" | "wrong_date" | "outside_stop";
 
 export interface ItineraryConflict {
   kind: ConflictKind;
@@ -304,6 +313,11 @@ export function buildItinerary(stops: ItineraryStopInput[]): Itinerary {
       if (when) item.conflicts.push(when);
       const travel = travelConflict(a, date, s.city.tz, touching.get(date) ?? []);
       if (travel) item.conflicts.push(travel);
+      if (!when && a.startTime) {
+        const sun = s.city.lat != null && s.city.lon != null ? sunTimes(s.city.lat, s.city.lon, date, s.city.tz) : null;
+        const problem = timeProblem(a, date, a.startTime, a.durationMin ?? DEFAULT_DURATION, sun);
+        if (problem) item.conflicts.push(problem);
+      }
       target.items.push(item);
     }
     summary.unscheduled.sort(byTime);

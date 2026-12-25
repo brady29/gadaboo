@@ -7,7 +7,6 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { roughCad } from "@/components/budget-panel";
 import { useConfirm } from "@/components/confirm";
 import { DownIcon } from "@/components/icons";
 import { useToast } from "@/components/toast";
@@ -16,6 +15,7 @@ import { api } from "@/lib/api";
 import { keys, useCreateRoute } from "@/lib/queries";
 import { refreshAfter } from "@/lib/query-keys";
 import { routeHref } from "@/lib/routes";
+import { useMoney } from "@/lib/money";
 
 function RouteTags({ route }: { route: RouteSummary }) {
   const tags = route.tags.filter((t) => !(route.isCurrent && t === "current"));
@@ -54,6 +54,7 @@ function RouteRow({
   selected: boolean;
   onSelect: (checked: boolean) => void;
 }) {
+  const { roughCad } = useMoney();
   const qc = useQueryClient();
   const toast = useToast();
   const confirm = useConfirm();

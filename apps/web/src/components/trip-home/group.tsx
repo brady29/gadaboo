@@ -4,7 +4,6 @@ import type { BudgetLimitView, City, PollAnswer, PollOptionView, PollsView, Trip
 import { addDays, shortDate } from "@gadaboo/rules";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
-import { roughCad } from "@/components/budget-panel";
 import { CityField } from "@/components/city-field";
 import { useConfirm } from "@/components/confirm";
 import { CheckIcon } from "@/components/icons";
@@ -14,6 +13,7 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAddOption, useAnswerOption, useBudgetLimit, useChooseOption, usePolls, useRemoveOption, useSetBudgetLimit, useVoteDone, useVoteRemind, useVoteRound, useVotes } from "@/lib/group";
 import { refreshAfter } from "@/lib/query-keys";
+import { useMoney } from "@/lib/money";
 
 /** "in 23 hours", "in 40 minutes": how long a vote has left. */
 export function timeLeft(endsAt: string, now: number): string {
@@ -265,6 +265,7 @@ function Poll({ tripId, trip, view, poll, readOnly }: { tripId: string; trip: Tr
 
 /** What I can spend, which only I see, and the number that works for everyone. */
 function Limit({ tripId, trip, view, isOwner, readOnly }: { tripId: string; trip: TripDetail["trip"]; view: BudgetLimitView; isOwner: boolean; readOnly: boolean }) {
+  const { roughCad } = useMoney();
   const save = useSetBudgetLimit(tripId);
   const qc = useQueryClient();
   const toast = useToast();

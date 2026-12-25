@@ -515,7 +515,7 @@ export function createMemberActions(ctx: MemberActionsContext) {
           for (const [i, stop] of layout.stops.entries()) {
             const stopId = laid.stopIds[i]!;
             for (const mustDo of stop.mustDos ?? []) {
-              const day = mustDoDay(arrive, stop.nights, mustDo.from);
+              const day = mustDoDay(arrive, stop.nights, mustDo.from, i === layout.stops.length - 1);
               try {
                 const when = mustDo.from === mustDo.to ? { on: mustDo.from } : { from: mustDo.from, to: mustDo.to };
                 const idea = await addIdea(view.route.tripId, { cityCode: mustDo.cityCode, title: mustDo.title, tags: ["must-do"], when });

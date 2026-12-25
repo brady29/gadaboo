@@ -55,7 +55,8 @@ function HopRow({ from, to }: { from: ItineraryItem; to: ItineraryItem }) {
 function DayHelp({ day, canEdit, plan, routeId, swap }: { day: ItineraryDay; canEdit: boolean; plan: Plan; routeId: string; swap?: RainSwapView }) {
   const { tripId, byId, cities } = useContext(Planned);
   const swapIt = useRainSwap(tripId, routeId);
-  const city = day.stopId ? cities.get(day.stopId) : undefined;
+  const { stopId } = planTarget(day);
+  const city = stopId ? cities.get(stopId) : undefined;
   const placed = day.items.flatMap((i) => {
     const a = byId.get(i.activityId);
     return a ? [{ item: i, a }] : [];
@@ -86,7 +87,7 @@ function DayHelp({ day, canEdit, plan, routeId, swap }: { day: ItineraryDay; can
             type="button"
             className="tap font-medium text-sky hover:underline"
             onClick={() => {
-              for (const t of shorter.times) plan.mutate({ stopId: day.stopId!, activityId: t.id, body: { startTime: t.startTime } });
+              for (const t of shorter.times) plan.mutate({ stopId: stopId!, activityId: t.id, body: { startTime: t.startTime } });
             }}
           >
             Use the shortest way round
@@ -239,6 +240,9 @@ function LegRow({ leg }: { leg: ItineraryLeg }) {
   );
 }
 
+/** The stop and day of it that plans on this day go to: where you sleep, or on the last day the stop you leave. */
+const planTarget = (day: ItineraryDay) => ({ stopId: day.stopId ?? day.leaving?.stopId ?? null, stopDay: day.stopDay ?? day.leaving?.stopDay ?? null });
+
 function DayCard({
   day,
   place,
@@ -264,8 +268,9 @@ function DayCard({
   /** Where to pick things to do in this day's city (its stop on the route). */
   pickHref?: string;
 }) {
-  const drop = useDroppable({ id: `day:${day.date}`, data: { stopId: day.stopId, stopDay: day.stopDay }, disabled: !day.stopId });
-  const stop = day.stopId ? stops.get(day.stopId) : undefined;
+  const target = planTarget(day);
+  const drop = useDroppable({ id: `day:${day.date}`, data: target, disabled: !target.stopId });
+  const stop = target.stopId ? stops.get(target.stopId) : undefined;
   const firstDayOfStop = stop && day.stopDay === 1;
   const [weekday, ...rest] = dayDate(day.date).split(" ");
   return (
@@ -334,6 +339,19 @@ function DayCard({
               </>
             ) : null}
           </p>
+        ) : day.leaving && canEdit ? (
+          <p className="mt-2 text-sm text-ink-soft" data-testid="last-day">
+            Time left before you go? This day can hold plans in {day.leaving.cityName} too.
+            {stop && (stop.unscheduled.length || stop.needsNewDay.length) ? " Drag one of the plans waiting above onto it." : ""}
+            {pickHref ? (
+              <>
+                {" "}
+                <Link href={pickHref} className="font-medium text-sky hover:underline">
+                  Pick things to do in {day.leaving.cityName}
+                </Link>
+              </>
+            ) : null}
+          </p>
         ) : null}
         <DayHelp day={day} canEdit={canEdit} plan={plan} routeId={routeId} swap={swap} />
         {firstDayOfStop && (stop.unscheduled.length || stop.needsNewDay.length) ? (
@@ -394,7 +412,7 @@ function Itinerary({ tripId }: { tripId: string }) {
     useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 6 } }),
   );
 
-  const itinerary = useMemo(() => (route.data ? buildItinerary(route.data.stops) : null), [route.data]);
+  const itinerary = useMemo(() => (route.data ? buildItinerary(route.data.stops, route.data.homeLegs) : null), [route.data]);
   const stops = useMemo(() => new Map((itinerary?.stops ?? []).map((s) => [s.stopId, s])), [itinerary]);
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
@@ -527,8 +545,8 @@ function Itinerary({ tripId }: { tripId: string }) {
                       plan={plan}
                       ticket={missingTicket(d)}
                       routeId={routeId}
-                      swap={swaps.data?.find((x) => x.stopId === d.stopId && x.stopDay === d.stopDay && d.items.some((i) => i.activityId === x.outId))}
-                      pickHref={d.stopId && routeId ? `${routeHref(tripId, routeId)}#stop-${d.stopId}` : undefined}
+                      swap={swaps.data?.find((x) => x.stopId === planTarget(d).stopId && x.stopDay === planTarget(d).stopDay && d.items.some((i) => i.activityId === x.outId))}
+                      pickHref={planTarget(d).stopId && routeId ? `${routeHref(tripId, routeId)}#stop-${planTarget(d).stopId}` : undefined}
                     />
                   ))}
                 </div>

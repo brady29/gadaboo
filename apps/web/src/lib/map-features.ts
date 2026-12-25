@@ -199,7 +199,7 @@ export function dayScope(itinerary: Itinerary, date: string, graph?: GraphJSON):
   const travelStopIds = new Set<string>(day.legs.map((l) => l.stopId));
   for (const s of itinerary.stops) if (s.days[0]?.date === date && order.indexOf(s.stopId) > 0) travelStopIds.add(s.stopId);
 
-  const stopIds = new Set<string>(day.stopId ? [day.stopId] : []);
+  const stopIds = new Set<string>(day.stopId ? [day.stopId] : day.leaving ? [day.leaving.stopId] : []);
   for (const id of travelStopIds) {
     stopIds.add(id);
     const prev = order[order.indexOf(id) - 1];

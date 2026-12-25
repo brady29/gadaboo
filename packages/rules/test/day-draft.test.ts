@@ -263,3 +263,33 @@ describe("times people choose", () => {
     expect(days[0]!.items[0]!.conflicts).toMatchObject([{ kind: "dark" }]);
   });
 });
+
+describe("drafting the day the trip ends", () => {
+  const ideas = Array.from({ length: 12 }, (_, n) => liked(`p${n}`, ["a", "b"], at(n / 10, 0)));
+  const home = (departAt: string) => [{ mode: "flight", departAt }];
+  const lastDay = (legsOut: DayDraftStop["legsOut"], over: Partial<DayDraftStop> = {}) => draftStop(stop({ last: true, ideas, legsOut, ...over })).days.at(-1)!;
+
+  it("uses the hours before an evening flight, and stops in time for it", () => {
+    const day = lastDay(home("2027-01-14T20:00+00:00"));
+    expect(day).toMatchObject({ stopDay: 4, date: "2027-01-14", kind: "leaving" });
+    expect(day.items.length).toBeGreaterThan(0);
+    for (const i of day.items) expect(mins(i.startTime) + i.durationMin!).toBeLessThanOrEqual(17 * 60);
+  });
+
+  it("leaves it empty for a morning flight, and keeps to the morning when there is no ticket yet", () => {
+    expect(lastDay(home("2027-01-14T09:00+00:00")).items).toEqual([]);
+    for (const i of lastDay([]).items) expect(mins(i.startTime) + i.durationMin!).toBeLessThanOrEqual(12 * 60);
+    expect(lastDay(home("2027-01-13T22:00+00:00")).kind).toBe("away");
+    expect(lastDay(home("2027-01-15T00:30+00:00")).kind).toBe("leaving");
+  });
+
+  it("only the last stop has it", () => {
+    expect(draftStop(stop({ ideas })).days).toHaveLength(3);
+    expect(draftStop(stop({ ideas, last: true, nights: 0 })).days).toHaveLength(1);
+  });
+
+  it("keeps what a person put there", () => {
+    const mine = liked("mine", ["a"], { plan: { day: 4, startTime: "10:00", durationMin: 60 } });
+    expect(lastDay(home("2027-01-14T20:00+00:00"), { ideas: [...ideas, mine] }).items.find((i) => i.activityId === "mine")).toMatchObject({ startTime: "10:00", kept: true });
+  });
+});

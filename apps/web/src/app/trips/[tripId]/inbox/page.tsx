@@ -15,6 +15,7 @@ import { api, upload } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useChatUnread } from "@/lib/chat";
 import { prepareUploads } from "@/lib/image-resize";
+import { useMoney } from "@/lib/money";
 import { inboxGroups, itemNote, sentBy, suggestionFacts, uploadProblem } from "@/lib/inbox";
 import { keys, useInbox, useRoute, useTrip } from "@/lib/queries";
 import { routeHref } from "@/lib/routes";
@@ -91,7 +92,8 @@ function LookupState({ item, tripId, canEdit }: { item: InboxItem; tripId: strin
 }
 
 function Details({ s, canSeePrivate, cities }: { s: InboxSuggestion; canSeePrivate: boolean; cities: Map<string, City> }) {
-  const shown = suggestionFacts(s, canSeePrivate);
+  const { real } = useMoney();
+  const shown = suggestionFacts(s, canSeePrivate, real);
   return (
     <>
       {shown.length ? <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-ink-soft">{shown.map((b, i) => <span key={i}>{b}</span>)}</div> : null}

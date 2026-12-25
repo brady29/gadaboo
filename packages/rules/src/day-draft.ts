@@ -10,6 +10,7 @@
  * - Every idea with a yes vote that didn't make it comes back with the reason.
  */
 import { addDays, shortDate, weekday } from "./dates";
+import { stopDayCount } from "./draft";
 import { hopBetween, type Hop, type Pinned } from "./hop";
 import type { TripPace } from "./setup";
 import { sunTimes, type SunTimes } from "./sun";
@@ -54,6 +55,8 @@ export interface DayDraftStop {
   tz: string | null;
   arrive: string;
   nights: number;
+  /** The route's last stop, whose departure day is planned too. */
+  last?: boolean;
   arriveMode: string;
   /** The tickets into this stop, and the ones out of it (to the next stop, or home). */
   legsIn: readonly DraftLeg[];
@@ -224,6 +227,11 @@ function frameFor(stop: DayDraftStop, stopDay: number, pace: TripPace): Frame {
     const mode = stop.legsOut.find((l) => l.departAt === leaves)?.mode ?? "train";
     end = Math.min(end, localMin(leaves) - (mode === "flight" ? 180 : 75));
     kind = "leaving";
+  } else if (stopDay > stop.nights && stop.nights > 0) {
+    // The day home with no ticket yet: assume the morning is left. A ticket for after midnight leaves the evening short.
+    const mode = stop.legsOut.find((l) => l.departAt === leaves)?.mode ?? "train";
+    end = Math.min(end, leaves && localDate(leaves) === addDays(date, 1) ? 24 * 60 + localMin(leaves) - (mode === "flight" ? 180 : 75) : h(12));
+    kind = "leaving";
   } else if (stop.nights === 0) {
     end = Math.min(end, h(18));
     kind = "leaving";
@@ -378,7 +386,7 @@ export function draftStop(stop: DayDraftStop, options: DraftOptions = {}, served
   const fill = options.fill ?? true;
   const yes = new Set(options.dayTrips ?? []);
   const no = new Set(options.noDayTrips ?? []);
-  const count = Math.max(stop.nights, 1);
+  const count = stopDayCount(stop.nights, stop.last ?? false);
   const days = Array.from({ length: count }, (_, i): DayState => {
     const frame = frameFor(stop, i + 1, pace);
     return { frame, slots: [], timeline: { visits: [], openMeals: [], cost: 0 }, lunch: null, dinner: null, loose: [], dayTrip: null };
@@ -417,7 +425,7 @@ export function draftStop(stop: DayDraftStop, options: DraftOptions = {}, served
   const wanted = stop.ideas.filter((i) => !placed.has(i.id) && !i.vetoed && (planned(i) || net(i) > 0));
   const leftOut: LeftOut[] = [];
   const leave = (i: DraftIdea, reason: LeftOutReason, message: string) => leftOut.push({ activityId: i.id, title: i.title, reason, message, ups: i.ups });
-  const stay = `${shortDate(stop.arrive)}${stop.nights > 1 ? ` to ${shortDate(addDays(stop.arrive, count - 1))}` : ""}`;
+  const stay = `${shortDate(stop.arrive)}${count > 1 ? ` to ${shortDate(addDays(stop.arrive, count - 1))}` : ""}`;
   for (const i of stop.ideas) {
     if (placed.has(i.id) || !i.ups) continue;
     if (i.vetoed) leave(i, "veto", "Someone used their veto on it.");

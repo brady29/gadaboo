@@ -6,7 +6,7 @@ const city = { code: "TYO", name: "Tokyo", lat: 35.6812, lon: 139.7671 };
 const hotel = { id: "h1", name: "Hotel Gracery", lat: 35.69456, lon: 139.70123 };
 const tonight = (stay: unknown) =>
   ({ stop: { id: "stop-1", city, arrive: "2027-04-05" }, night: 2, nights: 4, stay, checkIn: false }) as unknown as NonNullable<TodayPlan["tonight"]>;
-const during = { phase: "during" as const, date: "2027-04-06", tonight: tonight({ status: "booked", hotel }) };
+const during = { phase: "during" as const, date: "2027-04-06", tonight: tonight({ status: "booked", hotel }), day: null, checkOut: null };
 
 describe("near you now", () => {
   it("rounds a location to 3 decimals, about 100 m", () => {
@@ -40,6 +40,10 @@ describe("near you now", () => {
     expect(planNowTarget(during, { cityCode: "TYO" }, { ...ok, today: "2027-04-07" })).toBeNull();
     expect(planNowTarget({ ...during, phase: "before" }, { cityCode: "TYO" }, ok)).toBeNull();
     expect(planNowTarget({ ...during, tonight: null }, { cityCode: "TYO" }, ok)).toBeNull();
+    // The day the trip ends: no night, but the last city's extra day.
+    const stop = during.tonight.stop;
+    const lastDay = { ...during, tonight: null, checkOut: { stop, stay: null }, day: { leaving: { stopId: stop.id, stopDay: 5, cityName: "Tokyo" } } as unknown as TodayPlan["day"] };
+    expect(planNowTarget(lastDay, { cityCode: "TYO" }, ok)).toEqual({ stopId: "stop-1", body: { day: 5, startTime: "12:35" } });
   });
 
   it("fills in the question with the location attached", () => {

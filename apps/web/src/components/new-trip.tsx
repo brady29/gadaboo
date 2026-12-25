@@ -45,11 +45,12 @@ import { clearDraft, draftIdeas, type SignupDraft } from "@/lib/signup-draft";
 import { TasteQuizDialog } from "./taste-quiz";
 import { keys } from "@/lib/queries";
 import { routeHref } from "@/lib/routes";
-import { cad, forGroup } from "./budget-panel";
+import { forGroup } from "./budget-panel";
 import { CityField } from "./city-field";
 import { Button, ErrorNote, Input, Label } from "./ui";
 import { CityGuideBadge } from "./city-guide";
 import { refreshAfter } from "@/lib/query-keys";
+import { useMoney } from "@/lib/money";
 
 const STEPS = [
   { key: "trip", title: "The trip" },
@@ -263,6 +264,7 @@ export function NewTripWizard({
   /** Show the "Plan a new trip" button while closed. Off where something else opens it with START_TRIP_EVENT. */
   launcher?: boolean;
 }) {
+  const cad = useMoney().real;
   const router = useRouter();
   const qc = useQueryClient();
   // Open by default only while there are no trips. The list can arrive after a stale, empty copy of it (saved for

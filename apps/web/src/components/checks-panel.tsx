@@ -6,11 +6,12 @@ import { entryKindLabel, shortDate } from "@gadaboo/rules";
 import Link from "next/link";
 import { useAuth } from "@/lib/auth";
 import { countryName } from "@/lib/country-name";
-import { roughCad } from "./budget-panel";
 import { ChecksBadge, LevelIcon, Panel } from "./ui";
+import { useMoney } from "@/lib/money";
 
 /** What each country on the route needs to get in and the days used against what it allows, fixed-date events, and the return date. */
 export function ChecksPanel({ view, estimate = view.estimate }: { view: RouteView; estimate?: TripEstimate }) {
+  const { roughCad } = useMoney();
   const { checks } = view;
   const problems = checks.checks.filter((c) => c.kind !== "total-nights" && c.kind !== "return-date" && c.kind !== "visa-days");
   const { me } = useAuth();

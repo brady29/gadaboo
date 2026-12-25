@@ -1,5 +1,5 @@
 import type { ActivityRef, DayDraftView, RainSwapView, RouteView } from "@gadaboo/contracts";
-import { addDays, draftDays, PACES, rainSwap, sunTimes, type DayDraftStop, type DraftIdea, type DraftOptions, type TripPace } from "@gadaboo/rules";
+import { addDays, draftDays, PACES, rainSwap, stopDayCount, sunTimes, type DayDraftStop, type DraftIdea, type DraftOptions, type TripPace } from "@gadaboo/rules";
 import type { Repositories } from "../repositories";
 import type { DraftIdeaRow } from "../repositories/votes";
 import { versionConflict } from "../errors";
@@ -58,10 +58,11 @@ export function createDayDrafts(repos: Repos) {
         tz: s.city.tz ?? null,
         arrive: s.arrive,
         nights: s.nights,
+        last: n === view.stops.length - 1,
         arriveMode: s.arriveMode,
         legsIn: s.legs,
         legsOut: view.stops[n + 1]?.legs ?? view.homeLegs,
-        ideas: (byCity.get(s.city.code) ?? []).map((i) => toIdea(i, planned.get(i.id), Math.max(1, s.nights))),
+        ideas: (byCity.get(s.city.code) ?? []).map((i) => toIdea(i, planned.get(i.id), stopDayCount(s.nights, n === view.stops.length - 1))),
       };
     });
     return { view, stops };
@@ -134,7 +135,7 @@ export function createDayDrafts(repos: Repos) {
         const others = stop.ideas.filter((i) => !i.plan);
         const offered = new Set<string>();
         for (const day of new Set(planned.flatMap((i) => (i.day ? [i.day] : [])))) {
-          if (day > Math.max(1, stop.nights)) continue;
+          if (day > stopDayCount(stop.nights, stop.last ?? false)) continue;
           const date = addDays(found.view.stops[n]!.arrive, day - 1);
           const items = planned.filter((i) => i.day === day);
           // A different place for each day, so a wet week isn't the same museum every time.

@@ -113,6 +113,21 @@ describe("the day draft", () => {
     expect((await route()).stops).toEqual(before.stops);
   });
 
+  it("plans the day the trip ends, on the last stop only", async () => {
+    const view = await route();
+    const d = await draft();
+    const last = view.stops.at(-1)!;
+    for (const s of view.stops) expect(d.stops.find((x) => x.stopId === s.id)!.days).toHaveLength(s.id === last.id ? s.nights + 1 : Math.max(1, s.nights));
+    expect(d.stops.at(-1)!.days.at(-1)).toMatchObject({ stopDay: last.nights + 1, date: view.checks.returnDate });
+    // A person's plan that day stays there when the days are drafted again.
+    const [mine] = await inCity(last.city.code);
+    const planned = await owner.api.put<RouteView>(`/stops/${last.id}/plans/${encodeURIComponent(mine!.id)}`, { day: last.nights + 1, startTime: "09:00", durationMin: 60 });
+    expect(planned.status).toBe(200);
+    const again = (await draft()).stops.at(-1)!.days.at(-1)!;
+    expect(again.items.find((i) => i.activityId === mine!.id)).toMatchObject({ startTime: "09:00", kept: true });
+    await owner.api.del(`/stops/${last.id}/plans/${encodeURIComponent(mine!.id)}`);
+  });
+
   it("writes the draft once, keeps what people planned, and takes only its own work back", async () => {
     const before = await route();
     const byHand = before.stops.flatMap((s) => s.planned.map((p) => ({ stop: s.id, p })));

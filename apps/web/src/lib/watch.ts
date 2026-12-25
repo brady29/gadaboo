@@ -32,10 +32,10 @@ export function useChangeWatch(kind: WatchKind, id: string) {
   });
 }
 
-const money = (n: number) => `$${Math.round(n).toLocaleString("en-CA")}`;
+const inDollars = (n: number) => `$${Math.round(n).toLocaleString("en-CA")}`;
 
 /** "Tell me if it drops 15% or reaches $900": what a watch is waiting for, in a line. */
-export function watchSummary(watch: { thresholdPct: number; targetCad: number | null; baselineCad: number | null }, unit = ""): string {
+export function watchSummary(watch: { thresholdPct: number; targetCad: number | null; baselineCad: number | null }, unit = "", money: (n: number) => string = inDollars): string {
   const per = unit ? ` ${unit}` : "";
   const drop = watch.baselineCad != null ? `drops ${watch.thresholdPct}% below ${money(watch.baselineCad)}${per}` : `drops ${watch.thresholdPct}% from the first price found`;
   return watch.targetCad != null ? `You'll hear if it ${drop}, or reaches ${money(watch.targetCad)}${per}.` : `You'll hear if it ${drop}.`;

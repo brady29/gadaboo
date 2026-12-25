@@ -2,15 +2,10 @@
 
 import type { RouteView } from "@gadaboo/contracts";
 import { ESTIMATE_CATEGORIES, ESTIMATE_LABEL, PRICE_LEVELS_SOURCE, STYLE_LABELS, STYLE_MAX_FOR, STYLE_MIN, listNames, type BudgetStyle, type StyleKey, type TripEstimate } from "@gadaboo/rules";
+import Link from "next/link";
 import { FlightLines } from "./flight-prices";
 import { moneyNote, useMoney, type Money } from "@/lib/money";
 import { Panel } from "./ui";
-
-export const cad = (n: number) =>
-  n.toLocaleString("en-CA", { style: "currency", currency: "CAD", maximumFractionDigits: 0 });
-
-/** A rough figure reads better rounded: to the nearest $50 from $1,000 up, the nearest $10 below. */
-export const roughCad = (n: number) => cad(n >= 1000 ? Math.round(n / 50) * 50 : Math.round(n / 10) * 10);
 
 /** "for both" or "for all 5": how a group total is introduced. */
 export const forGroup = (people: number) => (people === 2 ? "for both" : `for all ${people}`);
@@ -20,7 +15,11 @@ export function MoneyNote({ money, className = "" }: { money: Money; className?:
   const text = moneyNote(money);
   return text ? (
     <p className={className} data-testid="money-note">
-      {text}
+      {text} You can pick another on{" "}
+      <Link href="/me" className="text-sky hover:underline">
+        your account page
+      </Link>
+      .
     </p>
   ) : null;
 }

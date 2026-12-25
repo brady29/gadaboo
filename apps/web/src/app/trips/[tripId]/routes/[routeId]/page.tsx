@@ -53,7 +53,7 @@ import { BetterOrder, MapOrLine } from "@/components/route-views";
 import { BookedPrompt, NextToBook, useBookedPrompt } from "@/components/next-to-book";
 import { BudgetFlow } from "@/components/budget-flow";
 import { ChangeHistory, ChangeNotices } from "@/components/change-history";
-import { BudgetPanel, roughCad } from "@/components/budget-panel";
+import { BudgetPanel } from "@/components/budget-panel";
 import { ChecksPanel } from "@/components/checks-panel";
 import { FlightNotices } from "@/components/flight-prices";
 import { ScreenError } from "@/components/screen-error";
@@ -75,6 +75,7 @@ import { useCitySearch, useClimate, useRoute, useRouteLibrary } from "@/lib/quer
 import { usePlanToggle, useRouteEdit, type SavedEdit } from "@/lib/route-save";
 import { changeBar, dragOrder, moveLabel as describeMove, nightsInverse, pushUndo, stepOrder } from "@/lib/route-edits";
 import { refreshAfter } from "@/lib/query-keys";
+import { useMoney } from "@/lib/money";
 
 // The drawers open on demand, so their code loads then rather than with the page.
 const ActivityDrawer = dynamic(() => import("@/components/activity-drawer").then((m) => m.ActivityDrawer), { ssr: false });
@@ -142,6 +143,7 @@ function JumpLinks({ label, lead, className = "", version }: { label: string; le
 }
 
 function Editor({ view }: { view: RouteView }) {
+  const { roughCad } = useMoney();
   const { me } = useAuth();
   const routeId = view.route.id;
   const canEdit = hasRole(view.role, "editor");

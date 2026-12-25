@@ -22,6 +22,22 @@ export function currencyForLocale(locale: string | null | undefined): string {
   return (region && BY_REGION[region]) || "CAD";
 }
 
+/** IANA time zones in Canada, the ones browsers report. */
+const CANADIAN_ZONES = new Set(
+  "St_Johns Halifax Glace_Bay Moncton Goose_Bay Blanc-Sablon Toronto Montreal Nipigon Thunder_Bay Iqaluit Pangnirtung Atikokan Winnipeg Rainy_River Resolute Rankin_Inlet Regina Swift_Current Edmonton Cambridge_Bay Yellowknife Inuvik Creston Dawson_Creek Fort_Nelson Whitehorse Dawson Vancouver"
+    .split(" ")
+    .map((z) => `America/${z}`),
+);
+
+/**
+ * The currency to start someone on, from their browser's language and time zone. Plenty of browsers in Canada are set to
+ * American English, so "en-US" on a Canadian clock is CAD.
+ */
+export function currencyForDevice(locale: string | null | undefined, timeZone: string | null | undefined): string {
+  const guess = currencyForLocale(locale);
+  return guess === "USD" && timeZone && CANADIAN_ZONES.has(timeZone) ? "CAD" : guess;
+}
+
 /** Rounded to about three figures, as an estimate should be: 1,234 becomes 1,230 and 45,678 becomes 45,700. */
 export function roughly(amount: number): number {
   const n = Math.abs(amount);

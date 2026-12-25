@@ -62,7 +62,7 @@ Seen something on TikTok or Instagram? Share it to the trip's **Inbox** (send a 
 
 The **What the trip will cost** panel on the route estimates the whole trip per person and for the group. Move the sliders (flights, stays, food, activities) to see the difference; the owner's choice is saved for everyone. Set a budget per person and Gadaboo says when you're over and what would bring it back.
 
-To see that budget in your own currency, pick it under **Budget currency** on your account page. It's converted at the day's rate, so it's approximate, and other pages stay in Canadian dollars.
+Estimates show in your own currency, going by your browser's language. Pick another under **Currency** on your account page. They're converted at the day's rate, so they're approximate. Bookings, fares and what you type stay in Canadian dollars, written CA$ when your estimates are in something else.
 
 Once you're spending, **Bookings → Expenses** tracks who paid what in any currency and the fewest payments to settle up. **From a picture** saves typing:
 

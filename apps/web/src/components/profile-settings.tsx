@@ -1,6 +1,7 @@
 "use client";
 
 import type { Me } from "@gadaboo/contracts";
+import { deviceCurrency } from "@/lib/money";
 import { CURRENCIES, DISPLAY_CURRENCIES } from "@gadaboo/rules";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
@@ -15,7 +16,7 @@ import { errorText } from "@/lib/trip-kit";
 import { useToast } from "./toast";
 import { Button, ErrorNote, Input, Label, Select } from "./ui";
 
-/** Settings about the person: their passports, the currency for the budget, and deleting the account. */
+/** Settings about the person: their passports, the currency for estimates, and deleting the account. */
 
 const card = "ticket p-4 sm:p-5";
 
@@ -93,14 +94,15 @@ export function CurrencySettings() {
     onSuccess: (user) => (updateMe(user), toast("Saved", "ok")),
   });
   return (
-    <section className={card} aria-label="Budget currency" data-testid="currency-settings">
-      <h2 className="text-sm font-semibold">Budget currency</h2>
+    <section className={card} aria-label="Currency" data-testid="currency-settings">
+      <h2 className="text-sm font-semibold">Currency</h2>
       <p className="mb-3 mt-1 text-xs text-ink-soft">
-        A route&apos;s budget panel shows its amounts in this currency, converted from Canadian dollars at the latest rate, so they&apos;re approximate. Other pages show Canadian dollars. A trip&apos;s expenses keep their own
-        currency.
+        Estimates are shown in this currency, converted from Canadian dollars at the latest rate, so they&apos;re approximate. Bookings, fares and what you type stay in Canadian dollars, and a trip&apos;s expenses keep
+        their own currency.
       </p>
-      <Label htmlFor="display-currency">Show the budget in</Label>
-      <Select id="display-currency" className="w-full sm:w-72" value={me?.displayCurrency ?? "CAD"} disabled={save.isPending} onChange={(e) => save.mutate(e.target.value === "CAD" ? null : e.target.value)}>
+      <Label htmlFor="display-currency">Show estimates in</Label>
+      <Select id="display-currency" className="w-full sm:w-72" value={me?.displayCurrency ?? ""} disabled={save.isPending} onChange={(e) => save.mutate(e.target.value || null)}>
+        <option value="">Match my device ({deviceCurrency()})</option>
         {DISPLAY_CURRENCIES.map((c) => (
           <option key={c} value={c}>
             {CURRENCIES[c]!.name} ({c})

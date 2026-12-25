@@ -71,7 +71,7 @@ export async function tripReminders(deps: ReminderDeps, tripId: string, today: s
     settleUp = ledger.settleUp.map((t) => `${name.get(t.from)} pays ${name.get(t.to)} ${formatMoney(t.cents, ledger.currency)}`);
   }
 
-  const days = buildItinerary(view.stops).days;
+  const days = buildItinerary(view.stops, view.homeLegs).days;
   // Unfinished to-dos with a due date, and who still has to do them.
   const memberName = new Map(members.map((m) => [m.id, m.name]));
   const todos = (await repos.todos.list(tripId)).flatMap((t) => {

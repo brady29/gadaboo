@@ -33,8 +33,6 @@ export function useLegFlightPrices(legId: string, enabled: boolean) {
   });
 }
 
-export const cad = (n: number | null | undefined) => (n == null ? "no price" : `$${Math.round(n).toLocaleString("en-CA")}`);
-
 /** The nearby day a fare is for, or null when it is for the planned date (or an older snapshot that does not say). */
 export const nearbyFareDay = (priceDate: string | null | undefined, plannedDate: string | null | undefined): string | null =>
   priceDate && plannedDate && priceDate !== plannedDate ? priceDate : null;

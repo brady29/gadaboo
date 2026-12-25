@@ -6,7 +6,6 @@ import { TRIP_SHAPE_LABEL, movesBetweenPlaces, shortDate, tripShape, type TripSh
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
-import { roughCad } from "@/components/budget-panel";
 import { WriteItUp } from "@/components/guides";
 import { Photo } from "@/components/photo";
 import { RouteLineGlobe } from "@/components/route-line-globe";
@@ -27,6 +26,7 @@ import { routeCityCovers } from "@/lib/photo";
 import { useRoute, useTrip } from "@/lib/queries";
 import { routeHref } from "@/lib/routes";
 import { PLANNER_NAME, useTripSetup } from "@/lib/setup";
+import { useMoney } from "@/lib/money";
 
 /** The line under the map: nights and stops on a tour, nights in one place on a stay, just the day on a day trip. */
 function routeCaption(shape: TripShape, route: RouteSummary): string {
@@ -169,6 +169,7 @@ function CoverStrip({ covers }: { covers: ReturnType<typeof routeCityCovers> }) 
 }
 
 function TripHome({ tripId }: { tripId: string }) {
+  const { roughCad } = useMoney();
   const trip = useTrip(tripId);
   // As everywhere: the route marked current, else the first.
   const current = trip.data?.routes.find((r) => r.isCurrent) ?? trip.data?.routes[0];

@@ -6,7 +6,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { cad, forGroup, roughCad } from "@/components/budget-panel";
+import { forGroup, MoneyNote } from "@/components/budget-panel";
 import { useConfirm } from "@/components/confirm";
 import { CheckIcon } from "@/components/icons";
 import { BoardHeader, RequireAuth } from "@/components/shell";
@@ -18,6 +18,7 @@ import { routeHref } from "@/lib/routes";
 import { LikedIdeas } from "@/components/liked-ideas";
 import { addSeedIdeas, seedIdeasLine, takePendingIdeas, type PendingIdeas } from "@/lib/seed";
 import { keys, refreshAfter } from "@/lib/query-keys";
+import { useMoney } from "@/lib/money";
 
 function StepRow({ step }: { step: SetupStep }) {
   const icon =
@@ -121,6 +122,8 @@ function Draft({ tripId, draft, steps }: { tripId: string; draft: TripSetupDraft
 }
 
 function Result({ tripId, result, travellers }: { tripId: string; result: TripSetupResult; travellers: number }) {
+  const money = useMoney();
+  const { cad, roughCad } = money;
   const nights = result.stops.reduce((n, s) => n + s.nights, 0);
   const byCity = new Map<string, { name: string; stays: TripSetupResult["stays"]; ideas: TripSetupResult["ideas"] }>();
   for (const s of result.stops) if (!byCity.has(s.cityCode)) byCity.set(s.cityCode, { name: s.cityName, stays: [], ideas: [] });
@@ -251,6 +254,7 @@ function Result({ tripId, result, travellers }: { tripId: string; result: TripSe
           ) : (
             <p className="mt-2 text-xs text-ink-faint">No budget set yet. Add one on the route&apos;s cost panel and I&apos;ll check the plan against it.</p>
           )}
+          <MoneyNote money={money} className="mt-2 text-xs text-ink-faint" />
         </Panel>
       </div>
 

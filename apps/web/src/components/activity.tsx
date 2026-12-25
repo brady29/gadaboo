@@ -20,6 +20,7 @@ import { PlaceRatingToggle } from "./place-rating";
 import { SwapIcon, usePulse } from "./motion";
 import { StrongVotes } from "./strong-votes";
 import { ActionMenu, Button, ErrorNote, Input, Label, Select, Spinner, Tag } from "./ui";
+import { useMoney } from "@/lib/money";
 
 function Comments({ activityId, canComment }: { activityId: string; canComment: boolean }) {
   const comments = useComments(activityId, true);
@@ -85,6 +86,7 @@ export function ActivityItem({
   /** The one place someone opened, not a row in a list: Google's rating is asked for straight away. */
   opened?: boolean;
 }) {
+  const { cad, converted } = useMoney();
   const vote = useVote();
   const remove = useDeleteActivity();
   const confirm = useConfirm();
@@ -132,7 +134,7 @@ export function ActivityItem({
                 {whenLabel(activity.when)}
               </span>
             ) : null}
-            {activity.costCad != null ? <span>${activity.costCad} CAD</span> : null}
+            {activity.costCad != null ? <span>{converted ? `≈${cad(activity.costCad)}` : `$${activity.costCad} CAD`}</span> : null}
             {activity.tags.map((t) => (
               <Tag key={t}>{t}</Tag>
             ))}

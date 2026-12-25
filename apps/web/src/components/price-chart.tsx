@@ -3,8 +3,8 @@
 import type { FlightPricePoint } from "@gadaboo/contracts";
 import { nearbyDayText, NEARBY_FARE_DAYS, shortDate } from "@gadaboo/rules";
 import { useRef, useState, type KeyboardEvent } from "react";
-import { cad } from "@/lib/flights";
 import { chartGeometry, nearestPoint, type ChartBox } from "@/lib/price-chart";
+import { useMoney } from "@/lib/money";
 
 const BOX: ChartBox = { width: 560, height: 190, left: 44, right: 14, top: 14, bottom: 26 };
 
@@ -19,6 +19,7 @@ const BOX: ChartBox = { width: 560, height: 190, left: 44, right: 14, top: 14, b
  * under the chart and the table say which day each one is for.
  */
 export function PriceChart({ points, label, plannedDate = null }: { points: FlightPricePoint[]; label: string; plannedDate?: string | null }) {
+  const cad = useMoney().real;
   const g = chartGeometry(points, BOX);
   /** The nearby day a point's fare is for, or null when it is for the planned date. */
   const nearby = (p: FlightPricePoint) => (p.priceDate && plannedDate && p.priceDate !== plannedDate ? p.priceDate : null);

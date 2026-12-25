@@ -186,9 +186,9 @@ export class User {
     await page.waitForTimeout(500);
   }
 
-  /** Sign in as the read-only demo visitor, from the welcome page, as a person would. */
+  /** Sign in as the read-only demo visitor, from the account card, where the welcome page offers it. */
   async signInDemo() {
-    await this.page.goto("/");
+    await this.page.goto("/#sign-in");
     await this.page.getByRole("button", { name: WAY_IN.demo }).filter({ visible: true }).first().click();
     // Signed in once the app has stored its token; some screens keep a demo button around afterwards.
     await expect

@@ -17,10 +17,22 @@ function ItemRow({ item, view, me, ops }: { item: PackingItemView; view: Packing
   // Whoever is bringing something can tick it off, whatever their role.
   const canTick = canEdit || item.bringer === me;
   const bringer = view.members.find((m) => m.id === item.bringer);
+  // Held locally from the click until the saved answer arrives, so the box never springs back.
+  const [pending, setPending] = useState<boolean | null>(null);
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2" data-testid="packing-item" data-packed={item.packed}>
       <label className={`flex min-h-8 min-w-0 flex-1 items-center gap-3 text-sm ${canTick ? "cursor-pointer" : ""}`}>
-        <input type="checkbox" className="h-4 w-4 shrink-0" checked={item.packed} disabled={!canTick} onChange={(e) => ops.check.mutate({ id: item.id, packed: e.target.checked })} />
+        <input
+          type="checkbox"
+          className="h-4 w-4 shrink-0"
+          checked={pending ?? item.packed}
+          disabled={!canTick || pending !== null}
+          onChange={(e) => {
+            const packed = e.target.checked;
+            setPending(packed);
+            ops.check.mutate({ id: item.id, packed }, { onSettled: () => setPending(null) });
+          }}
+        />
         <span className={`min-w-0 break-words ${item.packed ? "text-ink-faint line-through" : "font-medium"}`}>
           {item.label}
           {item.quantity && item.quantity > 1 ? <span className="ml-1.5 font-mono text-xs font-normal text-ink-soft">× {item.quantity}</span> : null}

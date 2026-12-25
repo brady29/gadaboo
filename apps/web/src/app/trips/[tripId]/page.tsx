@@ -14,6 +14,8 @@ import { SaveOffline } from "@/components/save-offline";
 import { ScreenError } from "@/components/screen-error";
 import { BoardHeader, BoardStat, RequireAuth } from "@/components/shell";
 import { Timeline } from "@/components/timeline";
+import { GoodToKnow } from "@/components/trip-home/good-to-know";
+import { KeepAtHand } from "@/components/trip-home/handy";
 import { NextUp, StageCard, useTripNow } from "@/components/trip-home/now";
 import { TravellersPanel } from "@/components/trip-home/people";
 import { AllRoutes } from "@/components/trip-home/routes";
@@ -223,8 +225,10 @@ function TripHome({ tripId }: { tripId: string }) {
             {/* An archived trip asks nothing of anyone, and afterwards the settling-up card already says what is left. */}
             {archived || (stage === "after" && now.spent) ? null : <NextUp tripId={tripId} now={now} />}
             <TripTiles tripId={tripId} now={now} />
+            <KeepAtHand tripId={tripId} stops={currentView.data?.stops ?? []} />
             <WriteItUp tripId={tripId} />
             {current ? <CurrentRoute trip={t} route={current} view={currentView.data} /> : null}
+            {current ? <GoodToKnow routeId={current.id} version={currentView.data?.route.version} /> : null}
             {showRoutes ? <AllRoutes trip={t} folded={stage !== "planning"} /> : null}
             <SetupCard tripId={tripId} isOwner={isOwner} part="done" />
           </div>

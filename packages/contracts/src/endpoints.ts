@@ -37,15 +37,18 @@ import type { WatchBody, WatchState } from "./watch";
 /**
  * Every endpoint the web or a Member action calls, named once with its path and types, apart from the ones listed
  * below. The web's `call` (apps/web/src/lib/call.ts) and the API's Member actions (`send` in
- * apps/api/src/services/members) build the request from an entry and type its answer, so a call site never spells a
- * path. An API test checks that each entry is a route.
+ * apps/api/src/services/members) build the request from an entry and type its answer, so their call sites never spell
+ * a path. An API test checks that each entry is a route.
  *
  * Not in the table:
  * - Route writes. `requestFor` (route-write.ts) turns one into a request, and `sendRouteWrite` in the web's
  *   lib/route-save.ts sends it.
- * - The event streams, which are in the web's lib/event-stream.ts.
- * - The public reads the web's server draws pages from, which are in its lib/public-api.ts and lib/share-server.ts.
- * - What the Assistant's tools and the MCP server read. They pass paths of their own to a Member's `read`.
+ * - The event streams. Their callers in the web give the path to `eventStream` (lib/event-stream.ts).
+ * - The public reads the web's server draws pages from. The Data page gives its paths to `fetchPublic`
+ *   (lib/public-api.ts), and lib/share-server.ts has the paths of shared trips.
+ *
+ * The Assistant and the MCP server spell their own paths and pass them to a Member's `read`, even for endpoints that
+ * are in the table. When a path changes here, look for it there too.
  */
 
 export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";

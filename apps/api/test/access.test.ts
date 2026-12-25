@@ -204,6 +204,19 @@ describe("refusals", () => {
     expect((await owner.api.post("/activities", { tripId: TRIP })).status).toBe(400);
   });
 
+  it("a stranger who sends a guarded id longer than any real one is told not found", async () => {
+    const long = "x".repeat(500);
+    for (const res of [await stranger.api.get(`/cities/TYO/areas?tripId=${long}`), await stranger.api.post("/activities", { tripId: long, cityCode: "TYO", title: "Tea" })]) {
+      expect([res.status, res.body.error.message]).toEqual([404, "Trip not found"]);
+    }
+  });
+
+  it("a request with no guarded id and another bad field hears about the id only", async () => {
+    for (const res of [await owner.api.get("/cities/not-a-city-code/areas"), await owner.api.post("/activities", { cityCode: "TYO", title: 7 })]) {
+      expect([res.status, res.body.error.details]).toEqual([400, { formErrors: [], fieldErrors: { tripId: ["Required"] } }]);
+    }
+  });
+
   it("a route guarded on two ids refuses someone who may see only the first", async () => {
     const theirs = await stranger.api.post<{ id: string; routeId: string }>("/trips", { name: "Access elsewhere", startDate: "2027-09-01" });
     expect(theirs.status).toBe(201);

@@ -184,6 +184,9 @@ describe("checkDeclared: a declaration as it is when the route registers", () =>
     ["from another place", { trip: "editor", from: "headers.trip" }],
     ["from with no name", { trip: "editor", from: "body." }],
     ["from with no place", { trip: "editor", from: "tripId" }],
+    ["from with a name inside another", { trip: "editor", from: "body.trip.id" }],
+    ["from with a space after the name", { trip: "editor", from: "body.tripId " }],
+    ["from with a line break after the name", { trip: "editor", from: "body.tripId\n" }],
     ["from that is not text", { trip: "editor", from: 7 }],
   ])("refuses %s, and names the route", (_what, access) => {
     expect(() => checkDeclared(access, "GET /x/:id")).toThrow("GET /x/:id");

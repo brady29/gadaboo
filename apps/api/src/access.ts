@@ -47,7 +47,7 @@ function isAccess(access: unknown): access is Access {
   const [key, value] = first;
   if (key === "own") return !("from" in access) && typeof value === "string" && value.trim() !== "";
   if (!(RESOURCES as readonly string[]).includes(key) || !roleSchema.safeParse(value).success) return false;
-  return !("from" in access) || (typeof from === "string" && /^(params|query|body)\../.test(from));
+  return !("from" in access) || (typeof from === "string" && /^(params|query|body)\.\w+$/.test(from));
 }
 
 /** Refuses a declaration that isn't one of the forms, for code the type didn't check. `route` is its method and URL. */

@@ -6,6 +6,7 @@ import { applySchema, createGraphClient, type AdminGraphClient } from "./db";
 import { migrateGraphExplorer } from "./db/explorer-migration";
 import { seedDatabase } from "./db/seed";
 import { seedDemoShare } from "./services/shares/demo";
+import { seedSampleTrips } from "./services/shares/samples";
 import { DEMO_USER_ID } from "./demo";
 import { cypher } from "./repositories/queries";
 
@@ -72,5 +73,10 @@ export async function prepareDatabase(db: AdminGraphClient, config: Config, log:
     // The demo as a listed shared trip (feature 13): a copy of the demo trip's route, names hidden. Made once.
     const share = await seedDemoShare(db, { tripId: config.DEMO_TRIP_ID });
     if (share?.created) log.info({ slug: share.slug }, "demo share made");
+  }
+  if (config.DB_AUTO_SEED && config.SHARES === "on") {
+    // Gadaboo's own sample trips for the gallery, labelled as such. Each is made once.
+    const { made } = await seedSampleTrips(db, { seedDir: config.SEED_DIR ?? repoPath("seed") });
+    if (made.length) log.info({ made }, "sample trips made");
   }
 }

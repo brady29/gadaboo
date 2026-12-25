@@ -29,8 +29,20 @@ const READ_ELSEWHERE: Record<string, string> = {
   BACKUP_KEEP_MONTHLY: "the backup job",
 };
 
-/** Settings deploy.yml gives a fixed value or a secret that always exists, so they never arrive empty. */
-const ALWAYS_SET = ["NODE_ENV", "APP_JWT_SECRET", "FALKORDB_URL", "SENTRY_RELEASE", "DB_AUTO_MIGRATE", "DB_AUTO_SEED"];
+/**
+ * Names deploy.yml gives a fixed value, a secret that always exists, or a variable production can't run without
+ * (its default is a local development address, so an empty value must not turn into it).
+ */
+const ALWAYS_SET = [
+  "NODE_ENV",
+  "APP_JWT_SECRET",
+  "FALKORDB_URL",
+  "SENTRY_RELEASE",
+  "DB_AUTO_MIGRATE",
+  "DB_AUTO_SEED",
+  "PUBLIC_WEB_URL",
+  "WEB_ORIGIN",
+];
 
 const root = join(import.meta.dirname, "../../..");
 const read = (path: string) => readFileSync(join(root, path), "utf8");

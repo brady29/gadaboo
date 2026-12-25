@@ -15,7 +15,7 @@
 - No endpoint changes its URL, body, answer or status code. The web and the mobile shell are not touched beyond `lib/route-save.ts`.
 - No `.cypher` file and no schema file changes.
 - Handler logic moves as it is. Every error keeps its status, code, message and details, and comes in the same order.
-- `apply` checks in this order: demo account, role, validation, version, then the write, one live update, the view.
+- `apply` checks in this order: demo account, role, the schema (`parseWrite`). Then the kind's own checks and the version check run in the order its handler has them today, which differs by kind (version first for `addStop`, `reorder` and `addLeg`. Hubs and a missing Stay first for `patchLeg` and `removeStay`). No 409 may become a 400: the browser and Member actions retry only on a conflict. Then the write, one live update, the view.
 - All 14 kinds need the editor role. A structure write needs the Route's version. `plan` and `unplan` take none.
 - A write is validated with its endpoint's own schema, so a refusal names the same fields as today. Member actions turn those details into the sentence the Assistant shows.
 - `pnpm test:integration` passes on FalkorDB and on Neo4j after every task.
@@ -26,8 +26,9 @@
 - Two Members add a Stop at the same version: one gets 409, and the other's `added` is its own Stop, never the first one's. Test in Task 2.
 - A plan with a field left out keeps the stored value, and with `null` clears it, by HTTP and directly. Test in Task 5.
 - The demo account through a Member action (the Assistant acting for it) is refused with 403 and nothing is written. Test in Task 2.
-- A stale version on any structure kind answers 409 with `currentVersion`, by HTTP and directly. Test in Tasks 2 to 4.
+- A stale version on any structure kind answers 409 with `currentVersion`, by HTTP and directly, also when the write is wrong in another way that its handler checks later (a reorder that drops a Stop). Test in Tasks 2 to 4.
 - A write that fails part way through a multi-step Member action (restore a Stop) still removes the half-made Stop. `test/members.test.ts` covers it and must pass unchanged in Task 6.
+- A paid booking whose buyer is no longer an editor is still marked booked. Test in Task 4.
 
 ---
 
@@ -97,7 +98,7 @@ Move every `requestFor` case from `apps/web/src/lib/route-save.test.ts` here. Ea
 
 - [ ] **Step 2:** Run `pnpm --filter @gadaboo/contracts test`. Expected: FAIL, `toWrite` is not exported.
 - [ ] **Step 3:** Implement `route-write.ts`. `toWrite` and `requestFor` are the web's current `requestFor` split in two. Nothing else decides anything.
-- [ ] **Step 4:** In `apps/web/src/lib/route-save.ts`, delete `SavedEdit`, `EditRequest`, `hubRef` and `requestFor`, import them from contracts, and send `requestFor(version, toWrite(routeId, withRealIds(edit, names)))`.
+- [ ] **Step 4:** In `apps/web/src/lib/route-save.ts`, delete `SavedEdit`, `EditRequest`, `hubRef` and `requestFor`, import them from contracts, and send `requestFor(version, toWrite(routeId, withRealIds(edit, names)))`. The rename in `apps/web/src/components/trip-home/routes.tsx` keeps its own mutation and builds its request with `requestFor(route.version, { kind: "patchRoute", routeId: route.id, body })`.
 - [ ] **Step 5:** Add **Route write** to `GLOSSARY.md` under Trips and routes: "A **Route edit** as the server takes it: what to change and where, by id, without what a **Preview** needs to draw it."
 - [ ] **Step 6:** Run `pnpm lint && pnpm typecheck && pnpm test`. Expected: PASS. Commit.
 
@@ -160,6 +161,7 @@ it.each([
   expect([e?.status, e?.code]).toEqual([status, code]);
   expect((await route()).route.version).toBe(before.route.version);
 });
+it("a stale version wins over a reorder that drops a Stop", async () => { /* 409, not 400: the handler checks the version first */ });
 it("refuses a stale version with the current one", async () => {
   const before = await route();
   const e = await refusal(h.routeEdits.apply(editor, nights(before.stops[0]!.id, 3), before.route.version - 1));
@@ -210,7 +212,18 @@ it("refuses a hub that doesn't exist", async () => { /* the status and message P
 - Create: `apps/api/src/services/route-edits/stays.ts`
 - Modify: `index.ts`, `apps/api/src/routes/explorer.ts`, the two test files as in Task 3
 
-**Produces:** `setStay` and `removeStay` through `apply`.
+**Files, also:** `apps/api/src/services/booking/service.ts`, `apps/api/src/modules.ts` (the settler gets `routeEdits`).
+
+**Produces:** `setStay` and `removeStay` through `apply`, and a second door for a paid booking:
+
+```ts
+/**
+ * Records on the Route something that already happened outside Gadaboo. No role check: the money has moved.
+ * Made at the Route's current version, tried 3 times if it moved, published as "system".
+ * null when the Stop or its Route is gone, or the Route kept changing.
+ */
+record(write: Extract<RouteWrite, { kind: "setStay" }>): Promise<Applied | null>;
+```
 
 - [ ] **Step 1: Failing tests.** Add `STAY_KINDS` to the table and the parity pass. Add:
 
@@ -219,10 +232,16 @@ it("refuses a hotel from another Trip as not found", async () => { /* 404 not_fo
 it("refuses a hotel in another city", async () => { /* 400, "<hotel> is in <its city>, not <the stop's city>" */ });
 it("a booking keeps the dates it had, and refuses check-out on or before check-in", async () => { /* 400 "Check-out has to be after check-in" */ });
 it("choosing one hotel sends the Stop's other chosen hotel back to the shortlist", async () => {});
+it("a missing Stay wins over a stale version on removeStay", async () => { /* 404 "Stay", as DELETE /stops/:id/stays/:hotelId answers now */ });
+it("records a paid booking for a buyer who is now a viewer, with the booking's dates or none", async () => {
+  // record({ kind: "setStay", stopId, hotelId, body: { status: "booked", rooms: 2 } }): booked, arrive and depart null,
+  // the other chosen hotel back on the shortlist, one live change by "system".
+});
 ```
 
 - [ ] **Step 2:** Run. Expected: FAIL with "not moved yet".
 - [ ] **Step 3:** Move the two handler bodies to `stays.ts`, with the second guard on the hotel. Make the handlers adapters. Delete `afterWrite` and `loadOrThrow` from `explorer.ts` if nothing uses them.
+- [ ] **Step 3b:** Implement `record` and make `bookStay` in `services/booking/service.ts` call it. `record` keeps the settler's dates rule (the booking's dates when it has both in order, else none), which is not `setStay`'s fallback to the Stop's dates. The settler stops publishing the Route change itself. `test/booking-checkout.test.ts` and `test/bookings.test.ts` pass unedited.
 - [ ] **Step 4:** Run the checks on both databases. Commit.
 
 ### Task 5: Plans
@@ -231,7 +250,7 @@ it("choosing one hotel sends the Stop's other chosen hotel back to the shortlist
 - Create: `apps/api/src/services/route-edits/plans.ts`
 - Modify: `index.ts`, `apps/api/src/routes/routes.ts`, the two test files
 
-**Produces:** `plan` and `unplan` through `apply`, with or without a version. After this task no kind throws "not moved yet".
+**Produces:** `plan` and `unplan` through `apply`, with or without a version. After this task no kind throws "not moved yet", and nothing outside `services/route-edits/` writes a Route.
 
 - [ ] **Step 1: Failing tests.**
 
@@ -245,6 +264,15 @@ it("refuses an Idea from another Trip as not found", async () => { /* 404 "Activ
 ```
 
 Add `plan` and `unplan` to the "refuse alike" table for a viewer and a stranger (they have no version to be stale), and to the parity pass.
+
+Also a unit test, `apps/api/test/route-writes-unit.test.ts`, that reads every `.ts` file under `apps/api/src` outside `services/route-edits/` and `repositories/` and expects no call to a write on the routes repository:
+
+```ts
+const WRITES = /\.routes\.(patch|addStop|reorder|setNights|patchStop|deleteStop|addLeg|addHomeLeg|patchLeg|setLegHub|reseqLegs|deleteLeg|setStay|demoteOtherStays|deleteStay|plan|unplan)\(/;
+it("only the route-edits module writes a Route", () => expect(filesMatching(WRITES)).toEqual([]));
+```
+
+`create`, `duplicate` and `delete` make and remove whole Routes. They are not Route writes and stay where they are.
 
 - [ ] **Step 2:** Run. Expected: FAIL with "not moved yet".
 - [ ] **Step 3:** Move the two handler bodies. `plan` goes by which keys the write's `body` has, so check `planBody` keeps an absent key absent after parsing. Make the handlers adapters.
@@ -270,7 +298,7 @@ it("a Member action makes no in-process request for a Route write", async () => 
 ```
 
 - [ ] **Step 2:** Run. Expected: FAIL, `inject` was called.
-- [ ] **Step 3:** In `members/index.ts`, add one private `apply(write: RouteWrite, version?: number): Promise<Applied>` that calls `ctx.routeEdits.apply` as the Member and turns an `AppError` under 500 into `MemberActionError(kindOf(e.status), oneSentence(e.message, e.details), e.details)`. Every Route write that went through `send` goes through it. `route()` uses `ctx.routeEdits.view`. `create()` reads `added`. Ideas, Areas, hotels, expenses, Trip settings and `read` still use `send`.
+- [ ] **Step 3:** In `members/index.ts`, add one private `apply(write: RouteWrite, version?: number): Promise<Applied>` that calls `ctx.routeEdits.apply` as the Member and turns an `AppError` under 500 into `MemberActionError(kindOf(e.status), oneSentence(e.message, e.details), e.details)`. The kinds stay exactly as they are: the Inbox, Trip setup and the Assistant branch on them. Every Route write that went through `send` goes through it. `route()` uses `ctx.routeEdits.view`. `create()` reads `added`. Ideas, Areas, hotels, expenses, Trip settings and `read` still use `send`.
 - [ ] **Step 4:** Delete `creating`, `guardedCreate` and the `AsyncLocalStorage` from `repositories/routes.ts`.
 - [ ] **Step 5:** Run `pnpm test:integration` on both databases. Expected: PASS with `members.test.ts`, `inbox.test.ts`, `setup.test.ts`, `assistant*.test.ts` and `changesets-unit.test.ts` unchanged. A test that fails only on a message's wording is a finding to report, not a test to edit.
 - [ ] **Step 6:** Update the Member action paragraph in `README.md` and the file's header comment: Route writes go through `routeEdits`, the rest through the API's own routes. In `CLAUDE.md`, the access rule gains "Route writes are checked in `services/route-edits`". Commit.

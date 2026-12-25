@@ -12,7 +12,8 @@
 
 ## Global Constraints
 
-- No route changes who may call it, its answers, or the order of its refusals: 401, then the demo and guest blocks, then 404 for a stranger, then 403 for too low a role, then the body.
+- No route changes who may call it. Refusals come in this order: 401, then the demo and guest blocks, then 404 for a stranger, then 403 for too low a role, then whatever the handler checks.
+- About 14 guarded handlers check something before their guard today, so two answers change, both for someone refused either way. Where the id is in the body or the query, a stranger who also sends a bad body gets 404, not 400. Where a feature is off (`chat.ts`, `booking-checkout.ts`, `seed.ts`), someone below the route's role gets 403, not the feature's 404. Nothing else changes, and a test in Task 1 pins both.
 - A stranger gets 404, never 403, so ids can't be probed.
 - A second check inside a handler (the Idea is in the same Trip as the Stop) stays where it is.
 - `ctx.guards` stays for those second checks and for services.
@@ -21,7 +22,8 @@
 ## Review Focus
 
 - The guarded id is in the query or the body, not `params.id` (`GET /cities/:code/areas?tripId=`, `POST /activities`). Test in Task 1.
-- The id is missing or not a string where `from` points: 400, never a 500 or a pass. Test in Task 1.
+- The id is missing or not a string where `from` points: `badRequest("Invalid request", { formErrors: [], fieldErrors: { <name>: ["Required"] } })`, the shape `ctx.parse` gives now. Never a 500 or a pass. Test in Task 1.
+- A route guarded on two ids (`GET /compare?a=&b=`): declare the first with `from`, and the handler keeps the guard on the second. Test in Task 2.
 - `HEAD` on a guarded `GET` route is refused the same way. Test in Task 1.
 - A Member action's in-process request goes through the same hook. `test/members.test.ts` passes unchanged in every task.
 - A route moved to `own` whose refusal no test covers. Tasks 2 to 4 write the missing test before listing it.
@@ -86,8 +88,13 @@ it("reads the id from the query and from the body", async () => {
   expect((await stranger.api.get(`/cities/TYO/areas?tripId=${TRIP}`)).status).toBe(404);
   expect((await stranger.api.post("/activities", { tripId: TRIP, cityCode: "TYO", title: "Tea" })).status).toBe(404);
 });
-it("a missing id where `from` points is a bad request", async () => {
-  expect((await owner.api.get("/cities/TYO/areas")).status).toBe(400);
+it("a missing id where `from` points is a bad request that names the field", async () => {
+  const res = await owner.api.get("/cities/TYO/areas");
+  expect([res.status, res.body.error.details.fieldErrors]).toEqual([400, { tripId: ["Required"] }]);
+});
+it("a stranger who sends a bad body is told not found", async () => {
+  expect((await stranger.api.post("/activities", { tripId: TRIP })).status).toBe(404);
+  expect((await owner.api.post("/activities", { tripId: TRIP })).status).toBe(400);
 });
 it("HEAD is refused like GET", async () => {
   expect((await h.app.inject({ method: "HEAD", url: `/trips/${TRIP}`, headers: { authorization: `Bearer ${stranger.token}` } })).statusCode).toBe(404);
@@ -115,14 +122,15 @@ How each handler is declared:
 
 - It never calls `ctx.user`: `"public"`.
 - It calls `ctx.user` and touches only the caller's own things or look-ups anyone signed in may read: `"user"`.
-- The first thing it does with the id is a `guards.<resource>(user, id, role)` call: `{ <resource>: role }`, with `from` when the id isn't `params.id`. Delete the call and read `ctx.granted(req)`.
+- Its first check on the id is a `guards.<resource>(user, id, role)` call, whether or not a body parse or a feature switch comes before it: `{ <resource>: role }`, with `from` when the id isn't `params.id`. Delete the call and read `ctx.granted(req)`. The feature switch and the parse stay in the handler.
+- It guards two ids (`GET /compare`): declare the first, keep the guard on the second.
 - The check is in a helper or a service (`guardTodo`, `repos.todos.get`, the Inbox, a change set's undo, a chat message's author, an admin list): `{ own: "<the thing>" }`, and add the route to `OWN` with the test file that proves a stranger is refused. If no test does, write that test first, in the feature's own test file.
 - The 14 Route write endpoints: `{ own: "route write" }`, with `route-edits.test.ts`.
 
 - [ ] **Step 1:** Lower `NOT_YET` by the number of routes in the group's files (0 after Task 4) and add the group's `own` routes to `OWN`. Run `access.test.ts`. Expected: FAIL on both.
 - [ ] **Step 2:** Declare each handler in the group as above. Merge with an existing `config` (`demoMessage`, `needsAccount`).
 - [ ] **Step 3:** Run `access.test.ts`. Expected: PASS, with the generic refusals now covering the group's guarded routes.
-- [ ] **Step 4:** Run `pnpm lint && pnpm typecheck && pnpm test:integration` on both databases. Expected: PASS with no other test edited. A route that turns out to have had no check, or the wrong role, is a finding: fix it in its own commit with a test, and say so in the pull request.
+- [ ] **Step 4:** Run `pnpm lint && pnpm typecheck && pnpm test:integration` on both databases. Expected: PASS with no other test edited, bar a test that expected one of the two answers Global Constraints says change. Name any such test in the pull request. A route that turns out to have had no check, or the wrong role, is a finding: fix it in its own commit with a test, and say so in the pull request.
 - [ ] **Step 5:** Commit.
 
 ### Task 5: Fail closed

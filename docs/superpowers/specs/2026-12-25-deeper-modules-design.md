@@ -7,7 +7,7 @@ Draft, 25 December 2026. Not approved yet.
 Four ideas are each spread over several places that are kept in step by hand.
 
 - **Settings.** 141 in `apps/api/src/config.ts`, 148 names in `.env.example`, 51 passed by `deploy.yml`. Nothing compares them. Eight settings are missing from `.env.example`. Commit 046abf2 fixed five switches deploy never passed. `docs/operations.md` still names settings deploy doesn't pass (`ANTHROPIC_API_KEY`, `VAPID_SUBJECT`, `FCM_SERVICE_ACCOUNT`, `AI_DAILY_BUDGET_USD`, `OPENVERSE_CLIENT_ID`, `OTEL_EXPORTER_OTLP_ENDPOINT`), and `--set-env-vars` wipes anything set by hand on each deploy.
-- **Route edits.** The browser has one way to make a Route edit (`useRouteEdit`). The server has 14 handlers with their own validation (`routes/routes.ts`, `routes/explorer.ts`), and Member actions that sign a token and call those handlers in-process (`services/members/index.ts`). The id of a new Stop or Leg comes back through `repos.routes.creating`, because the answer doesn't carry it. The Assistant's ops are translated twice, once to preview and once to run.
+- **Route edits.** The browser has one way to make a Route edit (`useRouteEdit`), bar a rename from Trip Home. The server has 14 handlers with their own validation (`routes/routes.ts`, `routes/explorer.ts`), and Member actions that sign a token and call those handlers in-process (`services/members/index.ts`). The id of a new Stop or Leg comes back through `repos.routes.creating`, because the answer doesn't carry it. The Assistant's ops are translated twice, once to preview and once to run. A paid booking marks its Stay booked by writing to the repository itself (`services/booking/service.ts`).
 - **Access.** About 200 routes. About 116 start with a `ctx.guards` call. The rest check in a helper or a service, are personal, or are public. No test proves a route has a check.
 - **API paths.** The web spells about 130 paths as strings in some 50 files and asserts each answer's type itself (`api<T>("/…")`). Member actions do the same for the paths they still call.
 
@@ -29,6 +29,8 @@ One test compares the three lists (`apps/api/test/settings-unit.test.ts`, no dat
 
 So a new setting can't be added without deciding how production gets it. The 90 settings deploy doesn't pass today are sorted once: passed through (unset until a repository variable or secret is set, as 046abf2 did), or listed with a reason.
 
+Deploy passes an unset variable as an empty string. So a fourth rule: every passed setting, given `""`, loads as its default. Today some would not. `INBOX_UNVERIFIED_DAILY_LIMIT` and `DB_QUERY_TIMEOUT_MS` would become 0, and `GEOCODER` and `SEARCH_VECTOR_PATH` would stop the API starting. None of those is passed yet.
+
 Approaches:
 1. **A test over the three files (picked).** Small, and it fails in CI where the mistake is made.
 2. Generate `.env.example` and the deploy list from one table. One source, but it rewrites a 531-line config and the deploy step for the same result.
@@ -39,10 +41,11 @@ Approaches:
 A **Route write** is a Route edit as the server takes it: what to change and where, by id, without what a Preview needs to draw it. One module makes them.
 
 - `RouteWrite` (14 kinds) lives in contracts with `parseWrite`, which checks one with its endpoint's own schema, so a refusal names the same fields as today. `toWrite(routeId, edit)` turns the browser's Route edit into one. `requestFor(version, write)` turns one into an HTTP request. It moves from the web to contracts, so the web and the API's tests share it.
-- `routeEdits.apply(editor, write, version)` in the API does, in order: the demo account's read-only block, the role check, validation, the version check, the write, one live update, and the Route view. It answers `{ view, added }`, where `added` is the id of the Stop or Leg it made. `routeEdits.view(editor, routeId)` is the one place a Route view is built for a Member.
+- `routeEdits.apply(editor, write, version)` in the API does, in order: the demo account's read-only block, the role check, the schema, then the kind's own checks and the version check in the order its handler has them today, the write, one live update, and the Route view. That order differs by kind, and keeping it means no 409 turns into a 400. It answers `{ view, added }`, where `added` is the id of the Stop or Leg it made. `routeEdits.view(editor, routeId)` is the one place a Route view is built for a Member.
 - The 14 endpoints keep their URLs, bodies, answers and status codes. Each becomes a few lines: read the request, build the write, call `apply`.
-- Member actions call `apply` for Route writes. For those, the token, the in-process request and the status mapping go, and so does `repos.routes.creating`. Multi-step actions (lay out, restore a Stop, set a Stay, add a Leg once) stay as they are, on top.
+- Member actions call `apply` for Route writes. For those, the token and the in-process request go, and so does `repos.routes.creating`. A refusal still becomes the same `MemberActionError` kind, which the Inbox, Trip setup and the Assistant branch on. Multi-step actions (lay out, restore a Stop, set a Stay, add a Leg once) stay as they are, on top.
 - The Assistant's ops map to a Route write once (`writeFor`). Preview and run both start from it.
+- A paid booking is not a Member action: the money has moved, whatever the buyer's role is now. It goes through a second, narrow door, `routeEdits.record(write)`, which takes only a `setStay`, makes no role check, and keeps the dates rule the settler has today. A test then fails when anything outside the module calls a write on `repos.routes`.
 
 Not in this part: Member actions still call the API in-process for Ideas, Areas, hotels, expenses and Trip settings. Those are not Route edits. The same treatment for them is a later project, and only then can `ctx.inject` go.
 
@@ -64,7 +67,9 @@ Every route says who may call it, in its route config, next to `demoMessage` and
 
 One test reads the route table. It fails when a route declares nothing. It sends every guarded route a request with no token (401), as a stranger (404) and as a viewer where more is asked (403), without knowing what the route does. The `own` routes are listed in the test with the test file that covers each, so a new one is a line someone has to write.
 
-Roles and answers don't change. A second guard in a handler (the Idea must be in the same Trip as the Stop) stays in the handler.
+Roles don't change. A second guard in a handler (the Idea must be in the same Trip as the Stop) stays in the handler.
+
+About 14 guarded handlers do something before their guard today, so two answers change, both for someone who is refused either way. Where the id is in the body or the query, a stranger who also sends a bad body is told 404, not 400. Where a feature is switched off (chat, bookings, seed), someone below the route's role is told 403, not the feature's 404. When `from` finds no id the answer is 400 with the field named, as now.
 
 Approaches:
 1. **Declare in route config, enforce in the app's hook (picked).** It follows `demoMessage` and `needsAccount`, and handlers barely change.

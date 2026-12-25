@@ -4,7 +4,9 @@ import {
   feedStep,
   noVotes,
   resumeOffset,
+  savedVote,
   tally,
+  toggleStrong,
   toggleVote,
   voteOn,
   votedSince,
@@ -25,6 +27,23 @@ describe("toggleVote", () => {
     expect(toggleVote(1, -1)).toBe(-1);
     expect(toggleVote(-1, -1)).toBe(0);
     expect(toggleVote(-1, 1)).toBe(1);
+  });
+});
+
+describe("must dos and vetoes", () => {
+  it("a must do pressed again is a plain yes, a veto pressed again is gone", () => {
+    expect(toggleStrong(0, 2)).toBe(2);
+    expect(toggleStrong(1, 2)).toBe(2);
+    expect(toggleStrong(2, 2)).toBe(1);
+    expect(toggleStrong(2, -2)).toBe(-2);
+    expect(toggleStrong(-2, -2)).toBe(0);
+  });
+
+  it("count as one vote, and an arrow takes them back", () => {
+    expect(tally({ votes: 2, myVote: 0, ups: 3, downs: 1 }, 2)).toEqual({ score: 3, ups: 4, downs: 1 });
+    expect(tally({ votes: 2, myVote: 0, ups: 3, downs: 1 }, -2)).toEqual({ score: 1, ups: 3, downs: 2 });
+    expect(toggleVote(2, 1)).toBe(0);
+    expect(savedVote({ myVote: -1, myStrong: true })).toBe(-2);
   });
 });
 
@@ -212,7 +231,7 @@ describe("voteStep", () => {
     return { q, sent };
   }
   const press = (id: string, value: Vote, saved: Vote = 0): VoteEvent => ({ type: "voted", id, value, saved, send: true });
-  const idea = (id: string, myVote: Vote = 0) => ({ id, myVote });
+  const idea = (id: string, myVote: -1 | 0 | 1 = 0) => ({ id, myVote });
 
   it("shows the server's vote until the member votes", () => {
     expect(voteOn(noVotes, idea("a", -1))).toBe(-1);

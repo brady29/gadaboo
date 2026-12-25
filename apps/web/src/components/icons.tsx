@@ -114,6 +114,14 @@ export const StarIcon = (p: P) => (
   </svg>
 );
 
+/** A circle with a line through it: the veto. */
+export const VetoIcon = (p: P) => (
+  <svg {...base(p)}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="m5.6 5.6 12.8 12.8" />
+  </svg>
+);
+
 export const PinIcon = (p: P) => (
   <svg {...base(p)}>
     <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z" />

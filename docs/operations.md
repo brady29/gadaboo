@@ -162,6 +162,10 @@ and by email to members who switch it on there, through Postmark when
 `POSTMARK_SERVER_TOKEN` (a secret) and `REMINDERS_FROM_EMAIL` (a sender
 signature in Postmark) are set.
 
+The job also ends voting deadlines that have passed on trips nobody has opened
+since, and drafts their days from the votes. Opening the trip does the same
+straight away, so a deadline is at most a day late.
+
 Each member's copy goes through notifications (section 7) as the daily
 digest: by email as above, and by push to members who turn the digest on for
 their devices. For push from the job, add
@@ -292,9 +296,11 @@ Locally, put `YOUTUBE_API_KEY=...` in `.env`.
 
 One place in the API sends a member a notice (`services/notify/`): mentions in
 a trip's chat, chat messages, price drops, plan changes the agent made for
-someone else, and the daily digest. Each member picks the channels for each
+someone else, voting (a deadline starts or ends, or an editor reminds them to
+vote), and the daily digest. Each member picks the channels for each
 kind under **Notifications** in the account menu (`/me`). The defaults are
-mentions and price drops by push, the digest by email, and the rest off. The
+mentions and price drops by push, voting by push and email, the digest by
+email, and the rest off. The
 same notice goes to a member at most once a day (`NoticeSent` nodes, pruned by
 the reminders job after a week).
 

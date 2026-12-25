@@ -26,6 +26,7 @@ type Change = (
   | { kind: "inbox" }
   | { kind: "expenses" }
   | { kind: "todos" }
+  | { kind: "votes" }
   | { kind: "deleted" }
   | ChangeSetLive
   | ChatLive
@@ -118,6 +119,9 @@ export function useTripLive(tripId: string | undefined): { present: Present[]; c
           break;
         case "todos":
           refreshAfter(qc, { kind: "todos", tripId });
+          break;
+        case "votes":
+          refreshAfter(qc, { kind: "groupVotes", tripId });
           break;
         case "changeset":
           window.dispatchEvent(new CustomEvent(CHANGESET_EVENT, { detail: { ...change, tripId } }));

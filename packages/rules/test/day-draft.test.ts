@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { draftDays, draftStop, rainSwap, shortestWalk, timeProblem, type DraftIdea, type DayDraftStop } from "../src/day-draft";
+import { draftDays, draftStop, rainSwap, shortestDay, timeProblem, type DraftIdea, type DayDraftStop } from "../src/day-draft";
 import { hopBetween, hopLabel } from "../src/hop";
 import { buildItinerary } from "../src/itinerary";
 import { sunTimes } from "../src/sun";
@@ -42,10 +42,21 @@ describe("getting between places", () => {
     expect(hopLabel(hopBetween(at(0, 0), at(1, 0))!)).toBe("About 17 min on foot");
   });
 
-  it("finds the shortest walk through a day", () => {
-    const walk = shortestWalk([{ id: "a", ...at(0, 0) }, { id: "c", ...at(1.6, 0) }, { id: "b", ...at(0.8, 0) }, { id: "x" }]);
-    expect(walk.items.map((i) => i.id)).toEqual(["a", "b", "c", "x"]);
-    expect(walk.savedMinutes).toBeGreaterThan(5);
+  it("reorders a day's places to save getting about, and leaves meals and other fixed times alone", () => {
+    const place = (id: string, startTime: string, km: number, fixed = false) => ({ id, startTime, durationMin: 60, fixed, ...at(km, 0) });
+    // Out, back, lunch in the middle, out again: the far ones belong together.
+    const day = [place("a", "09:00", 0), place("far", "10:30", 1.8), place("lunch", "12:30", 0.2, true), place("b", "14:00", 0.1), place("far2", "15:30", 1.7)];
+    const better = shortestDay(day)!;
+    expect(better.savedMinutes).toBeGreaterThanOrEqual(5);
+    expect(better.times.map((t) => t.id)).not.toContain("lunch");
+    const after = day.map((p) => ({ ...p, startTime: better.times.find((t) => t.id === p.id)?.startTime ?? p.startTime })).sort((x, y) => x.startTime.localeCompare(y.startTime));
+    const order = after.map((p) => p.id);
+    expect(Math.abs(order.indexOf("far") - order.indexOf("far2"))).toBe(1);
+    for (const [n, p] of after.slice(1).entries()) expect(mins(p.startTime)).toBeGreaterThanOrEqual(mins(after[n]!.startTime) + 60 + hopBetween(after[n], p)!.minutes);
+    // Nothing to gain, or nowhere it would be open: no suggestion.
+    expect(shortestDay(after)).toBeNull();
+    expect(shortestDay(day, () => false)).toBeNull();
+    expect(shortestDay(day.slice(0, 1))).toBeNull();
   });
 });
 

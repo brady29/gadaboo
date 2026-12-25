@@ -98,6 +98,28 @@ An **Idea** in the same city with the same link, or the same title once accents,
 **Must-do**:
 A dated **Idea** the plan has to keep.
 
+**Must do vote**:
+A yes that counts double when the days are drafted. Each **Member** has three in a city. It says how much a Member wants an **Idea**; a **Must-do** is a dated Idea the plan has to keep.
+
+**Veto**:
+A **Member**'s one no per **Trip** that keeps an **Idea** out of the **Day draft**. The group sees that it was used, never by whom.
+
+**Voting deadline**:
+24 hours for the group to vote. When it passes, or every Member has finished voting, the **Day draft** is put on the **Current route**.
+
+**Day draft**:
+The group's votes worked into days and times at each **Stop**, around opening hours, daylight, meals and what is close together. What a person planned or changed by hand is never moved.
+_Avoid_: Route draft (that is a Route before its dates are worked out)
+
+**Left out**:
+An **Idea** the group liked that the **Day draft** has no place for, always with its reason.
+
+**Group poll**:
+Dates or places the group is choosing between, each answered yes, maybe or no.
+
+**Budget limit**:
+The most a **Member** can spend on the **Trip**, which only they see. The group sees the lowest one, once enough have answered. The **Budget** is the target everyone sees.
+
 **Missed must-do**:
 A **Must-do** that can't go on the Route, because it falls outside the dates or its city is unknown.
 

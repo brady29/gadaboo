@@ -139,6 +139,7 @@ export function ActivityItem({
           </div>
           <EnrichmentBlock activity={activity} />
           <PlaceLinks activity={activity} className="mt-1.5 text-xs" />
+          <StrongVotes activity={activity} />
           {footer}
         </div>
         {/* Each vote is a full 36px square (it was the 16px icon), lit and filled when it's yours. */}

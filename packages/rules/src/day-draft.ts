@@ -644,47 +644,6 @@ export function draftDays(stops: readonly DayDraftStop[], options: DraftOptions 
 
 // --- one day at a time --------------------------------------------------------------------------------------------
 
-export interface WalkItem extends Pinned {
-  id: string;
-}
-
-/** The order that walks least from one place to the next; places with no pin keep their turn at the end. */
-export function shortestWalk<T extends WalkItem>(items: readonly T[]): { items: T[]; minutes: number; savedMinutes: number } {
-  const pinned = items.filter((i) => i.lat != null && i.lon != null);
-  const rest = items.filter((i) => i.lat == null || i.lon == null);
-  const length = (list: readonly T[]) => list.slice(1).reduce((n, x, i) => n + (hopBetween(list[i], x)?.minutes ?? 0), 0);
-  let best = [...pinned];
-  let bestLength = length(best);
-  const was = bestLength;
-  const consider = (list: T[]) => {
-    const n = length(list);
-    if (n < bestLength - 0.5) {
-      best = list;
-      bestLength = n;
-    }
-  };
-  if (pinned.length <= 8) {
-    const walk = (left: T[], done: T[], soFar: number) => {
-      if (soFar >= bestLength) return;
-      if (!left.length) consider(done);
-      for (const x of left) walk(left.filter((o) => o !== x), [...done, x], soFar + (done.length ? (hopBetween(done.at(-1), x)?.minutes ?? 0) : 0));
-    };
-    walk(pinned, [], 0);
-  } else {
-    // Nearest next from every start, for a day nobody could walk anyway.
-    for (const first of pinned) {
-      const left = pinned.filter((x) => x !== first);
-      const out = [first];
-      while (left.length) {
-        left.sort((a, b) => (hopBetween(out.at(-1), a)?.minutes ?? 0) - (hopBetween(out.at(-1), b)?.minutes ?? 0));
-        out.push(left.shift()!);
-      }
-      consider(out);
-    }
-  }
-  return { items: [...best, ...rest], minutes: bestLength, savedMinutes: Math.max(0, was - bestLength) };
-}
-
 export interface RainSwap {
   outId: string;
   outTitle: string;
@@ -736,3 +695,52 @@ export function timeProblem(p: VisitPlace, date: string, startTime: string, minu
 }
 
 const DAY_NAMES = ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"];
+
+export interface TimedPlace extends Pinned {
+  id: string;
+  startTime: string;
+  durationMin: number | null;
+  /** Stays at its time: a meal, or something on a date of its own. */
+  fixed: boolean;
+}
+
+/**
+ * The day's timed places in the order with the least getting about. Fixed ones keep their time, the others trade
+ * places with each other, and nothing starts before the group can be there. `fits` turns down a time that doesn't
+ * suit a place (closed, or dark). Null when no order saves at least five minutes.
+ */
+export function shortestDay(items: readonly TimedPlace[], fits: (id: string, startTime: string, minutes: number) => boolean = () => true): { times: { id: string; startTime: string }[]; savedMinutes: number } | null {
+  const day = [...items].sort((a, b) => a.startTime.localeCompare(b.startTime));
+  const free = day.filter((i) => !i.fixed && i.lat != null && i.lon != null);
+  if (free.length < 2 || free.length > 7) return null;
+  const movable = new Set(free);
+  const cost = (list: readonly TimedPlace[]) => list.slice(1).reduce((n, x, i) => n + (hopBetween(list[i], x)?.minutes ?? 0), 0);
+  const was = cost(day);
+  let best: { times: { id: string; startTime: string }[]; cost: number } | null = null;
+  const settle = (list: TimedPlace[]) => {
+    const total = cost(list);
+    if (total > was - 5 || (best && total >= best.cost)) return;
+    const times: { id: string; startTime: string }[] = [];
+    let ready = 0;
+    for (const [n, place] of list.entries()) {
+      const slot = toMin(day[n]!.startTime);
+      const there = n ? ready + (hopBetween(list[n - 1], place)?.minutes ?? 0) : slot;
+      const start = movable.has(place) ? Math.ceil(Math.max(slot, there) / 5) * 5 : toMin(place.startTime);
+      const minutes = place.durationMin ?? 60;
+      if (start < there || start + minutes > 24 * 60) return;
+      if (movable.has(place) && !fits(place.id, toTime(start), minutes)) return;
+      if (toTime(start) !== place.startTime) times.push({ id: place.id, startTime: toTime(start) });
+      ready = start + minutes;
+    }
+    best = { times, cost: total };
+  };
+  const place = (n: number, left: readonly TimedPlace[], done: TimedPlace[]) => {
+    if (n === day.length) return settle(done);
+    const here = day[n]!;
+    if (!movable.has(here)) return place(n + 1, left, [...done, here]);
+    for (const x of left) place(n + 1, left.filter((o) => o !== x), [...done, x]);
+  };
+  place(0, free, []);
+  const found = best as { times: { id: string; startTime: string }[]; cost: number } | null;
+  return found && found.times.length ? { times: found.times, savedMinutes: was - found.cost } : null;
+}

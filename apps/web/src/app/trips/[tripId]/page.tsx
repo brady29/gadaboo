@@ -14,6 +14,7 @@ import { SaveOffline } from "@/components/save-offline";
 import { ScreenError } from "@/components/screen-error";
 import { BoardHeader, BoardStat, RequireAuth } from "@/components/shell";
 import { Timeline } from "@/components/timeline";
+import { DecideTogether } from "@/components/trip-home/group";
 import { NextUp, StageCard, useTripNow } from "@/components/trip-home/now";
 import { TravellersPanel } from "@/components/trip-home/people";
 import { AllRoutes } from "@/components/trip-home/routes";
@@ -222,6 +223,8 @@ function TripHome({ tripId }: { tripId: string }) {
             <StageCard tripId={tripId} now={now} />
             {/* An archived trip asks nothing of anyone, and afterwards the settling-up card already says what is left. */}
             {archived || (stage === "after" && now.spent) ? null : <NextUp tripId={tripId} now={now} />}
+            {/* Voting, dates and money are settled before the trip, by more than one person. */}
+            {!archived && stage !== "on" && stage !== "after" && (t.members.length > 1 || (t.trip.travellers ?? 1) > 1) ? <DecideTogether trip={t} hasStops={Boolean(current?.stopCount)} /> : null}
             <TripTiles tripId={tripId} now={now} />
             <WriteItUp tripId={tripId} />
             {current ? <CurrentRoute trip={t} route={current} view={currentView.data} /> : null}

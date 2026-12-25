@@ -32,6 +32,7 @@ export const keys = {
   pushKey: ["push-key"] as const,
   fx: ["fx"] as const,
   username: (name: string) => ["username", name] as const,
+  inviteIdeas: (token: string) => ["invite", token, "ideas"] as const,
   invite: (token: string) => ["invite", token] as const,
   file: (fileId: string) => ["file", fileId] as const,
   taste: {
@@ -78,6 +79,12 @@ export const keys = {
   telegram: (tripId: string) => ["telegram", tripId] as const,
   expenses: (tripId: string) => ["expenses", tripId] as const,
   todos: (tripId: string) => ["todos", tripId] as const,
+  /** Who has voted, the voting deadline, and what is left of my own votes. */
+  votes: (tripId: string) => ["votes", tripId] as const,
+  /** The dates and place polls. */
+  polls: (tripId: string) => ["polls", tripId] as const,
+  /** My private limit, and the group's number once enough have answered. */
+  budgetLimit: (tripId: string) => ["budget-limit", tripId] as const,
   chat: (tripId: string) => ["chat", tripId] as const,
   chatUnread: (tripId: string) => ["chat-unread", tripId] as const,
   /** My conversation with the Assistant on a Trip. */
@@ -108,6 +115,9 @@ export const keys = {
   // ---- a Route ----
   route: (id: string) => ["route", id] as const,
   library: (routeId: string) => ["library", routeId] as const,
+  /** What the votes would make of the Route's days; `options` is the pace, filling and day trips asked for. */
+  dayDraft: (routeId: string, options: string) => ["day-draft", routeId, options] as const,
+  rainSwaps: (routeId: string) => ["rain-swaps", routeId] as const,
   routeShare: (routeId: string) => ["route-share", routeId] as const,
   compare: (a: string, b: string) => ["compare", a, b] as const,
   legPrivate: (legId: string) => ["leg-private", legId] as const,
@@ -144,6 +154,9 @@ export const keys = {
     paths: ["path"] as const,
     cities: ["cities"] as const,
     invites: ["invite"] as const,
+    dayDrafts: ["day-draft"] as const,
+    rainSwaps: ["rain-swaps"] as const,
+    votes: ["votes"] as const,
     travelOptions: ["travel-options"] as const,
   },
 };
@@ -188,6 +201,8 @@ export type Change =
   /** Expenses; without `tripId` (the offline outbox sends to any Trip) every ledger. */
   | { kind: "expenses"; tripId?: string }
   | { kind: "todos"; tripId: string }
+  /** Who has finished voting, a voting deadline, a poll, or the group's budget limit. */
+  | { kind: "groupVotes"; tripId: string }
   /** My own taste answers, which show in every Trip I am on. */
   | { kind: "taste" };
 
@@ -204,6 +219,8 @@ function routeKeys(tripId: string, routeId: string | undefined): QueryKey[] {
     keys.all.graphs,
     // Hotels show whether they are a Stay on the Route.
     keys.all.hotels,
+    keys.all.dayDrafts,
+    keys.all.rainSwaps,
   ];
 }
 
@@ -222,18 +239,18 @@ function table(change: Change): QueryKey[] {
       return [keys.trip(change.tripId), keys.trips, keys.all.routes, keys.all.compares];
     case "members":
       // A Route view carries my role. The list shows who is on each Trip.
-      return [keys.trip(change.tripId), keys.trips, keys.all.routes, keys.taste.trip(change.tripId)];
+      return [keys.trip(change.tripId), keys.trips, keys.all.routes, keys.taste.trip(change.tripId), keys.votes(change.tripId), keys.polls(change.tripId), keys.budgetLimit(change.tripId)];
     case "route":
       return routeKeys(change.tripId, change.routeId);
     case "plans":
       return [...routeKeys(change.tripId, change.routeId), keys.all.activities];
     case "idea":
       // A planned Idea shows on its Route (title, time, cost, pin), and every Idea is a node on the map's graph.
-      return [keys.all.libraries, keys.all.activities, keys.all.routes, keys.all.graphs, ...(change.tripId ? [keys.trip(change.tripId)] : [])];
+      return [keys.all.libraries, keys.all.activities, keys.all.routes, keys.all.graphs, keys.all.dayDrafts, keys.all.rainSwaps, keys.all.votes, ...(change.tripId ? [keys.trip(change.tripId)] : [])];
     case "ideaTally":
       // The lists, and the map's graph, whose nodes carry the tally. Route views show no tally and are on screen
       // almost everywhere, and votes come one per swipe, so they are deliberately left alone.
-      return [keys.all.libraries, keys.all.activities, keys.all.graphs];
+      return [keys.all.libraries, keys.all.activities, keys.all.graphs, keys.all.dayDrafts, keys.all.votes];
     case "stayOptions":
       return [keys.all.hotels, keys.all.areas, keys.all.graphs, keys.all.routes];
     case "stayVote":
@@ -255,6 +272,8 @@ function table(change: Change): QueryKey[] {
       return [change.tripId ? keys.expenses(change.tripId) : keys.all.expenses];
     case "todos":
       return [keys.todos(change.tripId)];
+    case "groupVotes":
+      return [keys.votes(change.tripId), keys.polls(change.tripId), keys.budgetLimit(change.tripId)];
     case "taste":
       return [keys.all.tripTastes];
   }

@@ -2,7 +2,7 @@
 
 import { acceptAttribute, MB, type SeedResult } from "@gadaboo/contracts";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { readSeed, saveSeed, seedBodyFor, type SeedSource } from "@/lib/seed";
 import { useStartGuest } from "./guest";
@@ -31,7 +31,7 @@ export function StartFromLinkButton({ className = "" }: { className?: string }) 
 /** A seed with something to start from goes to the wizard; one without says why and stays here. */
 export const seedUsable = (seed: SeedResult) => seed.cities.length > 0 || seed.places.length > 0;
 
-export function SeedStartForm({ initial, onCancel, onRead }: { initial?: SeedSource; onCancel?: () => void; onRead?: () => void }) {
+export function SeedStartForm({ initial, auto = false, onCancel, onRead }: { initial?: SeedSource; /** Read `initial` straight away: they already pressed the button on the homepage. */ auto?: boolean; onCancel?: () => void; onRead?: () => void }) {
   const router = useRouter();
   const { status, me } = useAuth();
   const guest = useStartGuest();
@@ -68,6 +68,15 @@ export function SeedStartForm({ initial, onCancel, onRead }: { initial?: SeedSou
       setBusy(false);
     }
   }
+
+  const started = useRef(false);
+  useEffect(() => {
+    if (!auto || started.current || empty || status === "loading") return;
+    started.current = true;
+    void go();
+    // Once, when the page knows who is here; later edits wait for the button.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [auto, status, empty]);
 
   return (
     <form

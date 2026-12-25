@@ -1,12 +1,13 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "@/lib/auth";
+import { saveDescription } from "@/lib/describe-trip";
 import { alignBoard, flapSequence } from "@/lib/flaps";
 import { usePageTitle } from "@/lib/title";
-import { PlanATripButton } from "./guest";
+import { GuestFinish, PlanATripButton } from "./guest";
 import { JoinCard } from "./join";
 import { Spinner } from "./ui";
 
@@ -190,8 +191,13 @@ export function BoardStat({
  * sees it in the first paint, before any script has run.
  */
 export function RequireAuth({ children, compact = false, lead }: { children: ReactNode; compact?: boolean; lead?: ReactNode }) {
-  const { status } = useAuth();
+  const { status, config } = useAuth();
   const path = usePathname();
+  const router = useRouter();
+  const readTrip = (text: string) => {
+    saveDescription(text);
+    router.push("/start");
+  };
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const checking = !mounted || status === "loading";
@@ -206,8 +212,14 @@ export function RequireAuth({ children, compact = false, lead }: { children: Rea
           <SampleFallback />
         )}
         <div className={checking ? "auth-guess" : undefined}>
-          <Welcome guest={<PlanATripButton variant="secondary" />}>
-            <JoinCard starts />
+          <Welcome
+            guest={<PlanATripButton variant="secondary" />}
+            guests={config ? Boolean(config.guests) : undefined}
+            finish={<GuestFinish />}
+            onRead={config?.guests && config.seed !== false ? readTrip : undefined}
+          >
+            {/* Where guests are welcome they start above the card, so it is only the account. */}
+            <JoinCard starts={!config?.guests} />
           </Welcome>
         </div>
       </>

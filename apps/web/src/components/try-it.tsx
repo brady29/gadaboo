@@ -1,14 +1,16 @@
 "use client";
 
 import { balances, formatMoney, parseMoney, settleUp, splitEqual, type LedgerEntry, type Transfer } from "@gadaboo/rules";
-import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ThumbDownIcon, ThumbUpIcon, XIcon } from "./icons";
+import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { CityDemo } from "./city-demo";
+import { XIcon } from "./icons";
+import { useHomeContent } from "./public/home-content";
 import { Button, Input } from "./ui";
 
 /*
- * "Try it yourself" on the welcome page: a sample group planning a long weekend in Lisbon, so someone signed out can
- * vote on ideas and split a bill before making an account. Nothing leaves the page and nothing is saved. The money
- * is worked out by the same rules the trip ledger uses, so the sums are the ones the real app would show.
+ * "Try it yourself" on the welcome page: plan a few days in any city Gadaboo has ideas for (city-demo.tsx), or split a
+ * made-up group's bills. Nothing leaves the page. The money is worked out by the same rules the trip ledger uses, so
+ * the sums are the ones the real app would show.
  */
 
 export type PersonId = "you" | "maya" | "jonah" | "priya";
@@ -21,57 +23,6 @@ export const PEOPLE: { id: PersonId; name: string; color: string }[] = [
 const NAME = Object.fromEntries(PEOPLE.map((p) => [p.id, p.name])) as Record<PersonId, string>;
 const COLOR = Object.fromEntries(PEOPLE.map((p) => [p.id, p.color])) as Record<PersonId, string>;
 const EVERYONE = PEOPLE.map((p) => p.id);
-
-type Vote = -1 | 0 | 1;
-
-export interface DemoIdea {
-  id: string;
-  title: string;
-  /** How the rest of the group has already voted. */
-  votes: Partial<Record<Exclude<PersonId, "you">, Vote>>;
-}
-
-/** The ideas the group has gathered so far. The top three make the plan. */
-export const IDEAS: DemoIdea[] = [
-  { id: "sunset", title: "Sunset at Senhora do Monte", votes: { maya: 1, jonah: 1 } },
-  { id: "pasteis", title: "Pastéis de Belém, warm from the oven", votes: { maya: 1, priya: 1 } },
-  { id: "fado", title: "Fado dinner in Alfama", votes: { jonah: 1 } },
-  { id: "sintra", title: "Day trip to the palaces of Sintra", votes: { maya: 1, jonah: -1, priya: 1 } },
-  { id: "surf", title: "Surf lesson at Carcavelos", votes: { maya: -1, jonah: 1, priya: -1 } },
-];
-export const PLAN_SIZE = 3;
-
-export interface RankedIdea extends DemoIdea {
-  score: number;
-  ups: number;
-  downs: number;
-  mine: Vote;
-}
-
-/** The ideas best first: most votes, then fewest votes against, then the order they were added in. */
-export function rankIdeas(ideas: readonly DemoIdea[], mine: Readonly<Record<string, Vote>>): RankedIdea[] {
-  return ideas
-    .map((idea, i) => {
-      const all = [...Object.values(idea.votes), mine[idea.id] ?? 0];
-      const ups = all.filter((v) => v === 1).length;
-      const downs = all.filter((v) => v === -1).length;
-      return { ...idea, score: ups - downs, ups, downs, mine: mine[idea.id] ?? 0, i };
-    })
-    .sort((a, b) => b.score - a.score || a.downs - b.downs || a.i - b.i)
-    .map(({ i: _i, ...rest }) => rest);
-}
-
-/** What changed on the plan between two rankings, said in one line; null when the plan is the same. */
-export function planChange(before: readonly RankedIdea[], after: readonly RankedIdea[]): string | null {
-  const was = new Set(before.slice(0, PLAN_SIZE).map((i) => i.id));
-  const now = new Set(after.slice(0, PLAN_SIZE).map((i) => i.id));
-  const joined = after.slice(0, PLAN_SIZE).find((i) => !was.has(i.id));
-  const left = before.slice(0, PLAN_SIZE).find((i) => !now.has(i.id));
-  if (joined && left) return `Your vote put “${joined.title}” on the plan, and “${left.title}” dropped off.`;
-  if (joined) return `Your vote put “${joined.title}” on the plan.`;
-  if (left) return `“${left.title}” dropped off the plan.`;
-  return null;
-}
 
 export interface DemoExpense {
   id: string;
@@ -105,122 +56,17 @@ export function settle(expenses: readonly DemoExpense[]): { net: Record<PersonId
 }
 
 const euros = (cents: number) => `€${formatMoney(Math.abs(cents), "EUR", { code: false })}`;
-const reducedMotion = () => typeof window !== "undefined" && (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false);
 
-function Avatar({ id, size = "md", vote }: { id: PersonId; size?: "sm" | "md"; vote?: Vote }) {
+function Avatar({ id, size = "md" }: { id: PersonId; size?: "sm" | "md" }) {
   const dim = size === "sm" ? "h-6 w-6 text-[11px]" : "h-8 w-8 text-xs";
   return (
     <span
       className={`relative inline-flex ${dim} shrink-0 items-center justify-center rounded-full border-2 bg-card font-semibold text-ink`}
       style={{ borderColor: COLOR[id] }}
-      title={vote === undefined ? NAME[id] : `${NAME[id]} voted ${vote > 0 ? "for" : "against"} it`}
+      title={NAME[id]}
     >
       {NAME[id][0]}
-      {vote ? (
-        <span
-          className={`absolute -bottom-1.5 -right-1.5 flex h-3.5 w-3.5 items-center justify-center rounded-full text-[9px] leading-none text-white ${vote > 0 ? "bg-ok" : "bg-err"}`}
-          aria-hidden
-        >
-          {vote > 0 ? "+" : "−"}
-        </span>
-      ) : null}
     </span>
-  );
-}
-
-/** Slides rows to their new places when the order changes (first, last, invert, play). */
-function useReorderMotion(order: string) {
-  const list = useRef<HTMLOListElement>(null);
-  const tops = useRef(new Map<string, number>());
-  useLayoutEffect(() => {
-    const rows = [...(list.current?.querySelectorAll<HTMLElement>("[data-row]") ?? [])];
-    const next = new Map(rows.map((el) => [el.dataset.row!, el.getBoundingClientRect().top]));
-    if (!reducedMotion()) {
-      for (const el of rows) {
-        const was = tops.current.get(el.dataset.row!);
-        const now = next.get(el.dataset.row!)!;
-        if (was === undefined || Math.abs(was - now) < 1) continue;
-        el.animate([{ transform: `translateY(${was - now}px)` }, { transform: "translateY(0)" }], { duration: 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
-      }
-    }
-    tops.current = next;
-  }, [order]);
-  return list;
-}
-
-/** A vote button: yellow once pressed, outlined to suit the black plan board or the page under it. */
-const voteButton = (pressed: boolean, onBoard: boolean) =>
-  `flex h-10 w-10 items-center justify-center rounded-lg border transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.97] ${
-    pressed ? "border-[#ffc71f] bg-[#ffc71f] text-[#0a0a0a]" : onBoard ? "border-white/30 text-white hover:border-white" : "border-line text-ink-soft hover:border-ink hover:text-ink"
-  }`;
-
-function VotePanel({ onSay }: { onSay: (text: string) => void }) {
-  const [mine, setMine] = useState<Record<string, Vote>>({});
-  const [note, setNote] = useState<string | null>(null);
-  const ranked = useMemo(() => rankIdeas(IDEAS, mine), [mine]);
-  const list = useReorderMotion(ranked.map((i) => i.id).join());
-
-  const vote = (id: string, v: Vote) => {
-    const nextMine = { ...mine, [id]: mine[id] === v ? 0 : v };
-    const said = planChange(ranked, rankIdeas(IDEAS, nextMine));
-    setMine(nextMine);
-    setNote(said);
-    if (said) onSay(said);
-  };
-
-  return (
-    <div>
-      <ol ref={list} aria-label="Ideas, best first">
-        {ranked.map((idea, rank) => {
-          const onPlan = rank < PLAN_SIZE;
-          return (
-            <li
-              key={idea.id}
-              data-row={idea.id}
-              data-testid={`idea-${idea.id}`}
-              className={`flex items-center gap-3 px-4 sm:gap-5 sm:px-6 ${onPlan ? `bg-[#1c1c1c] py-5 text-white ${rank === 0 ? "rounded-t-xl" : "border-t border-white/15"} ${rank === PLAN_SIZE - 1 ? "rounded-b-xl" : ""}` : `py-4 ${rank === PLAN_SIZE ? "mt-4" : "border-t border-line"}`}`}
-            >
-              <span className="min-w-0 flex-1">
-                {rank === 0 || rank === PLAN_SIZE ? <span className={`mb-3 block text-sm font-medium ${rank ? "text-ink-soft" : "text-[#ffc71f]"}`}>{rank ? "Not on the plan yet" : "On the plan"}</span> : null}
-                <span className={onPlan ? "title block text-2xl leading-[1.05] sm:text-4xl" : "block text-base font-semibold leading-snug text-ink"}>{idea.title}</span>
-                <span className="mt-2 flex items-center gap-2" aria-label={`${idea.ups} for, ${idea.downs} against`}>
-                  {(Object.entries(idea.votes) as [PersonId, Vote][]).map(([who, v]) => (
-                    <Avatar key={who} id={who} size="sm" vote={v} />
-                  ))}
-                  {idea.mine ? <Avatar id="you" size="sm" vote={idea.mine} /> : null}
-                </span>
-              </span>
-              <span className="w-8 shrink-0 text-center font-mono text-sm font-medium tabular-nums" aria-hidden>
-                {idea.score > 0 ? `+${idea.score}` : idea.score < 0 ? `−${-idea.score}` : 0}
-              </span>
-              <span className="flex shrink-0 flex-col gap-1 sm:flex-row">
-                <button
-                  type="button"
-                  aria-pressed={idea.mine === 1}
-                  aria-label={`Vote for ${idea.title}`}
-                  onClick={() => vote(idea.id, 1)}
-                  className={voteButton(idea.mine === 1, onPlan)}
-                >
-                  <ThumbUpIcon />
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={idea.mine === -1}
-                  aria-label={`Vote against ${idea.title}`}
-                  onClick={() => vote(idea.id, -1)}
-                  className={voteButton(idea.mine === -1, onPlan)}
-                >
-                  <ThumbDownIcon />
-                </button>
-              </span>
-            </li>
-          );
-        })}
-      </ol>
-      <p className="mt-3 min-h-[1.5rem] text-sm font-medium text-accent-text" data-testid="plan-note">
-        {note ?? (Object.values(mine).some(Boolean) ? "The plan stays the same." : "")}
-      </p>
-    </div>
   );
 }
 
@@ -430,13 +276,14 @@ function SplitPanel({ onSay }: { onSay: (text: string) => void }) {
 }
 
 const TABS = [
-  { id: "vote", label: "Vote on ideas" },
+  { id: "vote", label: "Plan some days" },
   { id: "split", label: "Split the costs" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
-/** The sample trip to play with, under the globe, before the footer. */
-export function TryIt({ startLabel, onStart }: { startLabel: string; onStart: () => void }) {
+/** The demo to play with. `onPlan` goes on with the demo's city, dates and votes, already in the sign-up draft. */
+export function TryIt({ startLabel, onStart, onPlan = onStart }: { startLabel: string; onStart: () => void; onPlan?: () => void }) {
+  const demo = useHomeContent()?.demo ?? null;
   const [tab, setTab] = useState<TabId>("vote");
   const [said, setSaid] = useState("");
   const [round, setRound] = useState(0);
@@ -456,9 +303,13 @@ export function TryIt({ startLabel, onStart }: { startLabel: string; onStart: ()
     <section id="try-it" aria-labelledby={`${base}-title`} className="mx-auto grid w-full max-w-[96rem] scroll-mt-6 px-4 pt-16 sm:px-6 sm:pt-24 xl:grid-cols-[minmax(0,5fr)_minmax(0,8fr)] xl:grid-rows-[auto_1fr] xl:gap-x-16">
       <div>
       <h2 id={`${base}-title`} className="title text-4xl leading-none text-ink sm:text-6xl">
-        Try it on a weekend in Lisbon
+        Try it on a city you like
       </h2>
-      <p className="mt-4 max-w-xl text-base text-ink-soft">Maya, Jonah and Priya are made up. Your votes and costs change their plan, and nothing is saved.</p>
+      <p className="mt-4 max-w-xl text-base text-ink-soft">
+        {tab === "vote"
+          ? "Pick a city and dates, vote on a few ideas, and the ones you like are laid out by day. No account needed."
+          : "Maya, Jonah and Priya are made up. Add what you paid and see who owes whom. Nothing is saved."}
+      </p>
 
         <div className="mt-8 flex flex-wrap items-center justify-between gap-3 xl:flex-col xl:items-start xl:gap-5">
           <div role="tablist" aria-label="What to try" className="flex gap-1 rounded-xl bg-paper-2 p-1">
@@ -481,7 +332,7 @@ export function TryIt({ startLabel, onStart }: { startLabel: string; onStart: ()
               </button>
             ))}
           </div>
-          <div className="flex items-center gap-3">
+          {tab === "split" ? <div className="flex items-center gap-3">
             <span className="flex -space-x-1.5" aria-label="The group: you, Maya, Jonah and Priya">
               {PEOPLE.map((p) => (
                 <Avatar key={p.id} id={p.id} size="sm" />
@@ -497,20 +348,20 @@ export function TryIt({ startLabel, onStart }: { startLabel: string; onStart: ()
             >
               Start over
             </button>
-          </div>
+          </div> : null}
         </div>
       </div>
       <div className="xl:col-start-2 xl:row-span-2 xl:row-start-1">
         {TABS.map((t) => (
           <div
-            key={`${t.id}-${round}`}
+            key={t.id === "split" ? `split-${round}` : t.id}
             role="tabpanel"
             id={`${base}-panel-${t.id}`}
             aria-labelledby={`${base}-tab-${t.id}`}
             hidden={tab !== t.id}
             className="pt-6 xl:pt-0"
           >
-            {t.id === "vote" ? <VotePanel onSay={setSaid} /> : <SplitPanel onSay={setSaid} />}
+            {t.id === "vote" ? <CityDemo initial={demo} onSay={setSaid} onPlan={onPlan} /> : <SplitPanel onSay={setSaid} />}
           </div>
         ))}
       </div>
@@ -518,9 +369,9 @@ export function TryIt({ startLabel, onStart }: { startLabel: string; onStart: ()
         {said}
       </p>
 
-      <Button type="button" variant="primary" className="mt-8 h-14 justify-self-start self-start px-7 !text-lg font-semibold" onClick={onStart}>
+      {tab === "split" ? <Button type="button" variant="primary" className="mt-8 h-14 justify-self-start self-start px-7 !text-lg font-semibold" onClick={onStart}>
         {startLabel}
-      </Button>
+      </Button> : null}
     </section>
   );
 }

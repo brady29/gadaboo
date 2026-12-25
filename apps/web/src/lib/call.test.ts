@@ -27,7 +27,7 @@ describe("call: an endpoint from the table, called", () => {
 
   it("sends the body as JSON", async () => {
     const idea = await call(endpoints.activities.vote, { params: { id: "a1" }, body: { value: 1 } });
-    expectTypeOf(idea).toEqualTypeOf<LibraryActivity>();
+    expectTypeOf(idea).toEqualTypeOf<LibraryActivity | null>();
     expect(fetch).toHaveBeenCalledWith(`${API_URL}/activities/a1/vote`, expect.objectContaining({ method: "PUT", body: '{"value":1}' }));
   });
 

@@ -434,7 +434,7 @@ export function GraphExplorer({ tripId }: { tripId: string }) {
             </div>
             {selectedNode ? (
               <aside
-                className="fixed inset-x-0 bottom-0 z-40 max-h-[60dvh] overflow-hidden rounded-t-2xl border-t border-line bg-card shadow-2xl lg:static lg:z-auto lg:max-h-none lg:w-[360px] lg:rounded-none lg:border-l lg:border-t-0 lg:shadow-none"
+                className="fixed inset-x-0 bottom-[var(--phone-bar,0px)] z-40 max-h-[60dvh] overflow-hidden rounded-t-2xl border-t border-line bg-card shadow-2xl lg:static lg:z-auto lg:max-h-none lg:w-[360px] lg:rounded-none lg:border-l lg:border-t-0 lg:shadow-none"
                 data-testid="graph-details"
               >
                 <DetailsPanel

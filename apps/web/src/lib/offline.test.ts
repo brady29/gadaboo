@@ -17,7 +17,7 @@ vi.mock("./offline-store", () => ({
 
 const { ApiError } = await import("./api");
 const { enqueue, flushOutbox, listOutbox, discard } = await import("./outbox");
-const { mergeStates, restore, shouldPersist, snapshot, cacheKey } = await import("./persist");
+const { mergeStates, restore, shouldPersist, snapshot, cacheKey, CACHE_VERSION, startPersisting } = await import("./persist");
 
 beforeEach(() => store.clear());
 
@@ -42,6 +42,42 @@ describe("saved answers", () => {
     expect(await restore(b, "u1")).toEqual({ savedAt: 1 });
     expect(b.getQueryData(["route", "r1"])).toEqual({ name: "Main" });
     expect(await restore(new QueryClient(), "someone-else")).toBeNull();
+  });
+
+  it("reads back only a copy saved in this release's shape", async () => {
+    const a = new QueryClient();
+    a.setQueryData(["route", "r1"], { name: "Main" });
+    const state = snapshot(a);
+    // Saved before versions existed: the shape of version 1.
+    store.set(cacheKey("u1"), { savedAt: 1, state });
+    expect(await restore(new QueryClient(), "u1")).toEqual(CACHE_VERSION === 1 ? { savedAt: 1 } : null);
+    // Saved by a release with another shape: left unread, so no page gets an answer it can't handle.
+    store.set(cacheKey("u1"), { savedAt: 2, version: CACHE_VERSION + 1, state });
+    const b = new QueryClient();
+    expect(await restore(b, "u1")).toBeNull();
+    expect(b.getQueryData(["route", "r1"])).toBeUndefined();
+  });
+
+  it("replaces a copy in another shape instead of merging into it", async () => {
+    vi.useFakeTimers();
+    // These tests run in Node: saving only needs the page-hidden listener to attach.
+    vi.stubGlobal("document", { visibilityState: "visible", addEventListener: () => {}, removeEventListener: () => {} });
+    try {
+      const old = new QueryClient();
+      old.setQueryData(["taste", "t1"], { counts: 3 });
+      store.set(cacheKey("u1"), { savedAt: 1, version: CACHE_VERSION + 1, state: snapshot(old) });
+      const client = new QueryClient();
+      const stop = startPersisting(client, "u1");
+      client.setQueryData(["route", "r1"], { name: "Main" });
+      await vi.advanceTimersByTimeAsync(2500);
+      stop();
+      const saved = store.get(cacheKey("u1")) as { version: number; state: { queries: { queryKey: unknown[] }[] } };
+      expect(saved.version).toBe(CACHE_VERSION);
+      expect(saved.state.queries.map((q) => q.queryKey[0])).toEqual(["route"]);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("merges what two tabs saved, keeping the newer answer for each query", () => {

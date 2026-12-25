@@ -121,21 +121,37 @@ test("with reduced motion the Home map shows the route and nothing moves", async
   await expect(map.getByTestId("night-map-vehicles")).toHaveCount(0);
 });
 
-test("the left menu folds to icons and slides out on a phone @phone", async ({ page, isMobile }) => {
-  test.skip(!isMobile, "On a laptop the menu starts open");
+test("on a phone, a bar along the bottom has the main pages, and Menu slides out the rest @phone", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "On a laptop the menu is down the left");
   await page.goto("/trips/asia-2027");
+  const bar = page.getByTestId("phone-bar");
   const menu = page.getByTestId("sidebar");
-  await expect(menu).toHaveAttribute("data-fold", "in");
-  // Folded: one icon per group, and a group's pages open beside it.
-  await expect(menu.getByRole("link", { name: "Trippr Taste", exact: true })).toBeVisible();
-  await menu.getByRole("button", { name: "Bookings", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Expenses" }).click();
-  await expect(page).toHaveURL(/\/trips\/asia-2027\/expenses/);
-  await page.getByTestId("fold-menu").click();
-  await expect(menu).toHaveAttribute("data-fold", "out");
-  await menu.getByRole("link", { name: "Map", exact: true }).click();
+  // No rail down the left: the page has the whole width, and the bar the bottom.
+  await expect(menu).toHaveCount(0);
+  expect((await page.locator("main").first().boundingBox())!.x).toBeLessThan(8);
+  await expect(bar.getByRole("link", { name: "Home", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(bar.getByRole("link", { name: "Trippr Taste", exact: true })).toBeVisible();
+  await expect(bar.getByTestId("ask-button")).toBeVisible();
+
+  await bar.getByRole("link", { name: "Map", exact: true }).click();
   await expect(page).toHaveURL(/\/trips\/asia-2027\/map/);
-  await expect(menu).toHaveAttribute("data-fold", "in");
+  await expect(bar.getByRole("link", { name: "Map", exact: true })).toHaveAttribute("aria-current", "page");
+
+  // Menu: every page, as on a laptop. Following a link puts it away.
+  await page.getByTestId("phone-menu").click();
+  await expect(menu).toHaveAttribute("data-fold", "out");
+  await menu.getByRole("button", { name: "Bookings", exact: true }).click();
+  await menu.getByRole("link", { name: "Expenses", exact: true }).click();
+  await expect(page).toHaveURL(/\/trips\/asia-2027\/expenses/);
+  await expect(menu).toHaveCount(0);
+
+  // Escape puts it away too.
+  await page.getByTestId("phone-menu").click();
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
 });
 
 test("the menu sorts the pages into dropdowns and remembers which are open", async ({ page, isMobile }) => {
@@ -149,6 +165,14 @@ test("the menu sorts the pages into dropdowns and remembers which are open", asy
   await expect(menu.getByRole("link", { name: "Trippr Taste", exact: true })).toBeVisible();
   await expect(menu.getByRole("link", { name: "Booked", exact: true })).toHaveCount(0);
   for (const gone of ["Today", "Itinerary", "To-dos", "Swipe ideas"]) await expect(menu.getByRole("link", { name: gone, exact: true })).toHaveCount(0);
+
+  // The days' own pages have a dropdown of their own (they used to be reachable only from Home).
+  const days = menu.getByRole("button", { name: "Day by day", exact: true });
+  await days.click();
+  for (const name of ["Itinerary", "Today", "To-dos"]) await expect(menu.getByRole("link", { name, exact: true })).toBeVisible();
+  await expect(menu.getByRole("link", { name: "Itinerary", exact: true })).toHaveAttribute("href", /\/trips\/asia-2027\/itinerary\?route=/);
+  await days.click();
+  await expect(menu.getByRole("link", { name: "Itinerary", exact: true })).toHaveCount(0);
 
   await menu.getByRole("button", { name: "Bookings", exact: true }).click();
   await expect(menu.getByRole("link", { name: "Booked", exact: true })).toBeVisible();

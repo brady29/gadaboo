@@ -7,8 +7,10 @@ const config: NextConfig = {
   poweredByHeader: false,
   // Lets the e2e server build alongside a running dev server.
   distDir: process.env.NEXT_DIST_DIR ?? ".next",
-  // The left menu's account button sits in the bottom-left corner.
-  devIndicators: { position: "bottom-right" },
+  // No development badge: every corner holds a control on some screen (the account button bottom-left on a laptop,
+  // Home and Menu at either end of a phone's bottom bar, drawers' Close top-right), and over one it swallows the tap.
+  // Build and runtime errors still open Next's overlay.
+  devIndicators: false,
   // Hardening headers on every page. No CSP yet: Clerk, MapLibre's workers and Sentry need a carefully tuned one.
   async headers() {
     return [

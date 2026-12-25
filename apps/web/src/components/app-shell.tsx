@@ -12,7 +12,27 @@ import { useTripLive } from "@/lib/live";
 import { useTrip, useTrips } from "@/lib/queries";
 import { routeHref, tripContext, tripTile } from "@/lib/routes";
 import { applyTheme, readTheme, type ThemeChoice } from "@/lib/theme";
-import { CardsIcon, ChatIcon, CheckIcon, CompassIcon, DatabaseIcon, DownIcon, HomeIcon, InfoIcon, LogOutIcon, MonitorIcon, MoonIcon, PanelIcon, SuitcaseIcon, SunIcon, TicketIcon } from "./icons";
+import {
+  CalendarIcon,
+  CardsIcon,
+  ChatIcon,
+  CheckIcon,
+  CompassIcon,
+  DatabaseIcon,
+  DownIcon,
+  HomeIcon,
+  InfoIcon,
+  LogOutIcon,
+  MapIcon,
+  MenuIcon,
+  MonitorIcon,
+  MoonIcon,
+  PanelIcon,
+  RouteIcon,
+  SuitcaseIcon,
+  SunIcon,
+  TicketIcon,
+} from "./icons";
 
 // The Ask panel (and its streaming code) loads only when someone opens it.
 const AssistantPanel = dynamic(() => import("./assistant-panel"), { ssr: false });
@@ -354,6 +374,18 @@ function TripLinks({ tripId, routeId, path, open }: { tripId: string; routeId?: 
       page("map", "Map"),
     ],
   };
+  // The pages for the days themselves. They were only reachable from Home's "More for this trip", so on the road
+  // (where Today is the page you want) it took a trip to Home first.
+  const days: NavSection = {
+    id: "days",
+    label: "Day by day",
+    icon: CalendarIcon,
+    items: [
+      { href: `${base}/itinerary${route ? `?route=${encodeURIComponent(route.id)}` : ""}`, label: "Itinerary", active: at("itinerary") || at("print") },
+      page("today", "Today"),
+      page("todos", "To-dos"),
+    ],
+  };
   const bookings: NavSection = {
     id: "bookings",
     label: "Bookings",
@@ -366,13 +398,14 @@ function TripLinks({ tripId, routeId, path, open }: { tripId: string; routeId?: 
     icon: CompassIcon,
     items: [page("library", "Activities"), page("inbox", "Inbox"), page("compare", "Compare routes"), page("paths", "Find a path"), page("graph", "Graph")],
   };
-  const sections = [overview, bookings, explore];
+  const sections = [overview, days, bookings, explore];
   const { shown, toggle } = useSections(sections.find((s) => s.items.some((i) => i.active))?.id);
   const group = (s: NavSection) => <NavGroup section={s} open={open} shown={Boolean(shown[s.id])} onToggle={() => toggle(s.id)} />;
   return (
     <nav aria-label="Trip" className="grid gap-1">
       {group(overview)}
       <NavItem {...page("swipe", "Trippr Taste")} icon={CardsIcon} open={open} />
+      {group(days)}
       {group(bookings)}
       {group(explore)}
     </nav>
@@ -417,7 +450,7 @@ function Presence({ tripId, open }: { tripId: string; open: boolean }) {
   );
 }
 
-function AskButton({ tripId, open }: { tripId: string; open: boolean }) {
+function AskButton({ tripId, open, bar = false }: { tripId: string; open: boolean; bar?: boolean }) {
   const [show, setShow] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   // Closing hands focus back to the button that opened it, not the page.
@@ -427,18 +460,25 @@ function AskButton({ tripId, open }: { tripId: string; open: boolean }) {
   }, []);
   return (
     <>
-      <button
-        ref={button}
-        onClick={() => setShow(true)}
-        aria-haspopup="dialog"
-        aria-label={open ? undefined : "Ask about this trip"}
-        title={open ? undefined : "Ask about this trip"}
-        data-testid="ask-button"
-        className={`flex h-9 items-center gap-2.5 rounded-lg bg-amber font-medium text-board hover:bg-amber-soft ${open ? "px-2.5" : "justify-center"}`}
-      >
-        <ChatIcon className="h-[18px] w-[18px] shrink-0" />
-        {open ? <span className="truncate">Ask about this trip</span> : null}
-      </button>
+      {bar ? (
+        <button ref={button} onClick={() => setShow(true)} aria-haspopup="dialog" aria-label="Ask about this trip" data-testid="ask-button" className={`${TAB} text-amber`}>
+          <ChatIcon className="h-5 w-5" />
+          <span>Ask</span>
+        </button>
+      ) : (
+        <button
+          ref={button}
+          onClick={() => setShow(true)}
+          aria-haspopup="dialog"
+          aria-label={open ? undefined : "Ask about this trip"}
+          title={open ? undefined : "Ask about this trip"}
+          data-testid="ask-button"
+          className={`flex h-9 items-center gap-2.5 rounded-lg bg-amber font-medium text-board hover:bg-amber-soft ${open ? "px-2.5" : "justify-center"}`}
+        >
+          <ChatIcon className="h-[18px] w-[18px] shrink-0" />
+          {open ? <span className="truncate">Ask about this trip</span> : null}
+        </button>
+      )}
       {show ? <AssistantPanel tripId={tripId} onClose={close} /> : null}
     </>
   );
@@ -524,6 +564,14 @@ function AccountMenu({ open }: { open: boolean }) {
   );
 }
 
+/** The trip the address names, unless it isn't there or isn't yours (then the plain menu: its links would each 404). */
+function useMenuTrip(path: string) {
+  const { tripId: namedTrip, routeId } = tripContext(path);
+  const named = useTrip(namedTrip ?? "");
+  const status = named.error && "status" in named.error ? Number((named.error as { status: unknown }).status) : null;
+  return { tripId: status === 404 || status === 403 ? undefined : namedTrip, routeId };
+}
+
 function Sidebar({
   open,
   phone,
@@ -535,18 +583,26 @@ function Sidebar({
   onFold: () => void;
   path: string;
 }) {
-  const { tripId: namedTrip, routeId } = tripContext(path);
-  // An address that names a trip which isn't there (or isn't yours) gets the plain menu: the trip's own links
-  // would each lead to another "not found".
-  const named = useTrip(namedTrip ?? "");
-  const status = named.error && "status" in named.error ? Number((named.error as { status: unknown }).status) : null;
-  const tripId = status === 404 || status === 403 ? undefined : namedTrip;
+  const { tripId, routeId } = useMenuTrip(path);
+  const ref = useRef<HTMLElement>(null);
+  // On a phone the menu slides out over the page: the keyboard goes into it, and Escape puts it away.
+  useEffect(() => {
+    if (!phone || !open) return;
+    ref.current?.querySelector<HTMLElement>("a[href], button")?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onFold();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [phone, open, onFold]);
+  // On a phone, the bar along the bottom stands in for the folded menu (it used to be a 56 px icon rail down the
+  // left of every screen, about a seventh of a phone's width); the menu itself is only there when slid out.
+  if (phone && !open) return null;
   const size = phone
-    ? `fixed inset-y-0 left-0 z-40 ${open ? "w-64 shadow-2xl" : "w-14"}`
+    ? "fixed inset-y-0 left-0 z-40 w-64 shadow-2xl"
     : // Sticky always makes its own stacking layer, so it needs a z-index for its menus to sit above the page.
       `sticky top-0 z-40 shrink-0 ${open ? "w-60" : "w-14"}`;
   return (
     <aside
+      ref={ref}
       className={`${size} flex h-dvh flex-col gap-3 overflow-y-auto overflow-x-hidden bg-board px-2 py-3 text-amber-soft transition-[width] duration-200 ease-out print:hidden`}
       aria-label="Main menu"
       data-testid="sidebar"
@@ -559,9 +615,9 @@ function Sidebar({
         </Link>
         <button
           onClick={onFold}
-          aria-label={open ? "Fold menu" : "Unfold menu"}
+          aria-label={phone ? "Close menu" : open ? "Fold menu" : "Unfold menu"}
           aria-expanded={open}
-          title={open ? "Fold menu" : "Unfold menu"}
+          title={phone ? "Close menu" : open ? "Fold menu" : "Unfold menu"}
           data-testid="fold-menu"
           className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-amber-soft hover:bg-board-3 hover:text-amber"
         >
@@ -586,12 +642,76 @@ function Sidebar({
         {tripId ? (
           <>
             <Presence tripId={tripId} open={open} />
-            <AskButton tripId={tripId} open={open} />
+            {/* On a phone, Ask is on the bottom bar. */}
+            {phone ? null : <AskButton tripId={tripId} open={open} />}
           </>
         ) : null}
         <AccountMenu open={open} />
       </div>
     </aside>
+  );
+}
+
+/** One place on the phone bar: an icon over a short name, the full width of a thumb. */
+const TAB = "flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-lg py-1 text-[10px] leading-none";
+
+function BarLink({ href, icon: I, label, name, active }: { href: string; icon: Icon; label: string; name?: string; active: boolean }) {
+  return (
+    <Link
+      href={href}
+      aria-label={name}
+      aria-current={active ? "page" : undefined}
+      className={`${TAB} ${active ? "bg-board-3 font-medium text-amber" : "text-amber-soft hover:text-amber"}`}
+    >
+      <I className="h-5 w-5" />
+      <span className="max-w-full truncate">{label}</span>
+    </Link>
+  );
+}
+
+/**
+ * On a phone, the most used pages along the bottom, where a thumb reaches, and Menu for the rest. It replaces the
+ * icon rail, which took the left 56 px of every screen and had only icons to go by.
+ */
+function PhoneBar({ path, menuOpen, onMenu }: { path: string; menuOpen: boolean; onMenu: () => void }) {
+  const { tripId, routeId } = useMenuTrip(path);
+  const trip = useTrip(tripId ?? "");
+  const base = `/trips/${tripId}`;
+  const route = selectedRoute(trip.data?.routes, routeId);
+  const at = (seg: string) => navActive(path, base, seg);
+  return (
+    <nav
+      aria-label="Main"
+      data-testid="phone-bar"
+      data-phone-bar
+      className="fixed inset-x-0 bottom-0 z-30 flex h-[var(--phone-bar)] items-start gap-1 border-t border-board-3 bg-board px-1.5 pb-[env(safe-area-inset-bottom)] pt-1.5 print:hidden"
+    >
+      {tripId ? (
+        <>
+          <BarLink href={base} icon={HomeIcon} label="Home" active={path === base} />
+          <BarLink href={route ? routeHref(tripId, route.id) : base} icon={RouteIcon} label="Route" active={at("routes")} />
+          <BarLink href={`${base}/map`} icon={MapIcon} label="Map" active={at("map")} />
+          <BarLink href={`${base}/swipe`} icon={CardsIcon} label="Taste" name="Trippr Taste" active={at("swipe")} />
+          <AskButton tripId={tripId} open={false} bar />
+        </>
+      ) : (
+        <>
+          <BarLink href="/" icon={SuitcaseIcon} label="My trips" active={path === "/"} />
+          <BarLink href="/guide" icon={InfoIcon} label="Guide" name="Quick guide" active={path.startsWith("/guide")} />
+          <BarLink href="/data" icon={DatabaseIcon} label="Data" name="Data sources" active={path.startsWith("/data")} />
+        </>
+      )}
+      <button
+        onClick={onMenu}
+        aria-expanded={menuOpen}
+        aria-label="Menu: every page, and your account"
+        data-testid="phone-menu"
+        className={`${TAB} text-amber-soft hover:text-amber`}
+      >
+        <MenuIcon className="h-5 w-5" />
+        <span>Menu</span>
+      </button>
+    </nav>
   );
 }
 
@@ -619,6 +739,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const fold = useFold();
   const { phone, set } = fold;
+  const open = fold.open;
+  const toggle = useCallback(() => set(!open), [set, open]);
 
   // On a phone, following a link closes the menu.
   useEffect(() => {
@@ -652,11 +774,13 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         Skip to the page
       </a>
-      <Sidebar open={fold.open} phone={phone} onFold={() => set(!fold.open)} path={path} />
+      <Sidebar open={fold.open} phone={phone} onFold={toggle} path={path} />
+      {phone ? <PhoneBar path={path} menuOpen={fold.open} onMenu={toggle} /> : null}
       {phone && fold.open ? (
-        <button aria-label="Close menu" className="fixed inset-0 z-30 bg-board/50" onClick={() => set(false)} />
+        <button aria-label="Close menu" tabIndex={-1} className="fixed inset-0 z-30 bg-board/50" onClick={() => set(false)} />
       ) : null}
-      <div className={`min-w-0 flex-1 ${phone ? "pl-14 print:pl-0" : ""}`}>
+      {/* On a phone the page keeps clear of the bar along the bottom. */}
+      <div className={`min-w-0 flex-1 ${phone ? "pb-[var(--phone-bar)] print:pb-0" : ""}`}>
         <OfflineBanner />
         <OfflineManager />
         {children}

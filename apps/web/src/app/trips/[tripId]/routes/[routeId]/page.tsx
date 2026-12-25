@@ -264,12 +264,15 @@ function Editor({ view }: { view: RouteView }) {
   };
   const undo = () => {
     const top = stack[stack.length - 1];
-    if (!top) return;
+    // One undo at a time: a second click before the first is saved would reverse the same change twice.
+    if (!top || edit.isPending) return;
     setStack((s) => s.slice(0, -1));
     edit.mutate(top.inverse, { onSuccess: () => setNotice(`Undone: ${top.message}`) });
   };
-  const barState = changeBar({ paused: edit.isPaused, notice, undoable: stack.length });
-  const bar: Change | null = barState ? { id: 0, message: barState.message, undo: barState.canUndo ? undo : undefined } : null;
+  const barState = changeBar({ paused: edit.isPaused, notice, undoable: stack.length, next: stack[stack.length - 1]?.message ?? null });
+  const bar: Change | null = barState
+    ? { id: 0, message: barState.message, undo: barState.canUndo ? undo : undefined, undoes: barState.undoes, busy: edit.isPending }
+    : null;
 
   const setNights = (next: NightsChange[], impact: EditImpact) => {
     const message = nightsMessage(view.stops, next, impact, hasBookings);

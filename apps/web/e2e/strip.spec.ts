@@ -56,6 +56,28 @@ test("dragging the line between two stops moves a night, with Undo", async ({ pa
   await expect(nights(page, "TYO")).toHaveText("4 nights");
 });
 
+test("after one Undo, the bar names the change the next Undo would reverse", async ({ page }) => {
+  await open(page);
+  await handle(page, 0).focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(nights(page, "TYO")).toHaveText("3 nights");
+  await page.keyboard.press("ArrowLeft");
+  await expect(nights(page, "TYO")).toHaveText("2 nights");
+  const bar = page.getByTestId("change-bar");
+  await expect(bar.getByTestId("undo-next")).toHaveCount(0);
+
+  await bar.getByTestId("undo").click();
+  await expect(nights(page, "TYO")).toHaveText("3 nights");
+  await expect(bar).toContainText("Undone");
+  // The message is about the change just undone; the button reverses the one before, and says so.
+  await expect(bar.getByTestId("undo-next")).toBeVisible();
+  await expect(bar.getByTestId("undo")).toHaveAttribute("aria-label", /^Undo: /);
+
+  await bar.getByTestId("undo").click();
+  await expect(nights(page, "TYO")).toHaveText("4 nights");
+  await expect(bar.getByTestId("undo")).toHaveCount(0);
+});
+
 test("the keyboard moves a line too, and a booked date asks first, saying it's still free to change", async ({ page }) => {
   await open(page);
   await handle(page, 0).focus();

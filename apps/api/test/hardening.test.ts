@@ -112,7 +112,8 @@ describe("live hub across instances", () => {
     a.publish(tripId, { kind: "activities" }, ana.id);
     const deadline = Date.now() + 3000;
     while (!onB.last("change") && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
-    expect(onB.last("change")).toEqual({ kind: "activities", by: ana.id });
+    // Counted, not named: Ben isn't told it was Ana (live.ts).
+    expect(onB.last("change")).toEqual({ kind: "activities", by: "system" });
     expect(b.presence(tripId).map((p) => p.name)).toEqual(["Ana", "Ben"]);
     a.closeAll();
     b.closeAll();

@@ -1,4 +1,4 @@
-import type { AiUsageMetrics, DataSourcesResponse, MediaCoverage, OnlineRecommendationMetrics } from "@gadaboo/contracts";
+import type { AiUsageMetrics, DataReleasesResponse, DataSourcesResponse, MediaCoverage, OnlineRecommendationMetrics } from "@gadaboo/contracts";
 import { onlineMetrics } from "../services/recommend/online";
 import { chooseProvider } from "../ai/provider";
 import type { Purpose } from "../ai/model";
@@ -23,6 +23,12 @@ export function dataRoutes(app: FastifyInstance, ctx: AppContext) {
   app.get("/data/sources", async (): Promise<DataSourcesResponse> => {
     return { ...(await ctx.repos.data.sources()), notes: NOTES };
   });
+
+  /**
+   * What the publishers have now, to set beside the versions loaded: apart from the sources, so a slow publisher never
+   * holds up the page. Asked at most once a day (services/releases). Public like the rest of the page.
+   */
+  app.get("/data/releases", async (): Promise<DataReleasesResponse> => ({ releases: await ctx.releases.current() }));
 
   /**
    * Photos and clips on idea cards, for the Data page: of the ideas looked up so far, how many have any. Counts only,

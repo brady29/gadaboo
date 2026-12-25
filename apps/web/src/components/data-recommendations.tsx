@@ -1,6 +1,6 @@
 import type { OnlineRecommendationMetrics } from "@gadaboo/contracts";
 import { fetchPublic } from "@/lib/public-api";
-import { Panel } from "./static";
+import { Fold } from "./static";
 
 const REASON: Record<string, string> = {
   similar: "Like a place the group liked",
@@ -18,7 +18,11 @@ export async function DataRecommendations() {
   const m = await fetchPublic<OnlineRecommendationMetrics>("/data/recommendations");
   if (!m) return null;
   return (
-    <Panel title="Recommendations in use">
+    <Fold
+      title="Recommendations in use"
+      testId="fold-recommendations"
+      line={m.shown ? `${m.shown.toLocaleString("en-CA")} suggestions shown, ${pct(m.takenRate)} taken` : "None shown yet"}
+    >
       <div className="space-y-3 text-sm" data-testid="data-recommendations">
         {m.shown === 0 ? (
           <p className="text-ink-soft">No suggestions have been shown yet. Once people open “Suggested for this stop”, this shows how many they go on to like or plan.</p>
@@ -59,6 +63,6 @@ export async function DataRecommendations() {
           </>
         )}
       </div>
-    </Panel>
+    </Fold>
   );
 }

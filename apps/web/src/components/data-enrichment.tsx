@@ -1,13 +1,13 @@
 import type { DataLoadView } from "@gadaboo/contracts";
 import { coverage, evalRows } from "@/lib/enrichment";
-import { Panel } from "./static";
+import { Fold } from "./static";
 
 /** What the AI enrichment stage did for the latest bundle: coverage, model, date and its eval scores. */
 export function EnrichmentStats({ load }: { load: DataLoadView }) {
   const e = load.enrichment;
   const scores = evalRows(load.evals);
   return (
-    <Panel title="AI enrichment">
+    <Fold title="AI summaries" testId="fold-enrichment" line={e ? `${e.withSummary.toLocaleString("en-CA")} places have one, each labelled as written by AI` : "None in this load"}>
       {e ? (
         <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-4" data-testid="enrichment-stats">
           <div>
@@ -65,6 +65,6 @@ export function EnrichmentStats({ load }: { load: DataLoadView }) {
           </p>
         )
       ) : null}
-    </Panel>
+    </Fold>
   );
 }

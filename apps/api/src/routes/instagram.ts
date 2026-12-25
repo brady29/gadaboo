@@ -69,7 +69,7 @@ export function instagramRoutes(app: FastifyInstance, ctx: AppContext) {
   };
 
   /** The Inbox's Instagram panel: whether the bot is on, this member's link code, and the linked accounts. */
-  app.get("/trips/:id/instagram", async (req): Promise<InstagramStatus> => {
+  app.get("/trips/:id/instagram", { config: { needsAccount: true } }, async (req): Promise<InstagramStatus> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     await guards.trip(user, id, "editor");
@@ -77,7 +77,7 @@ export function instagramRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** A new link code; the old one stops working (accounts already linked stay linked). */
-  app.post("/trips/:id/instagram/code", async (req): Promise<InstagramStatus> => {
+  app.post("/trips/:id/instagram/code", { config: { needsAccount: true } }, async (req): Promise<InstagramStatus> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     await guards.trip(user, id, "editor");
@@ -86,7 +86,7 @@ export function instagramRoutes(app: FastifyInstance, ctx: AppContext) {
     return status(id, user.id, true);
   });
 
-  app.delete("/trips/:id/instagram/accounts/:igsid", async (req): Promise<InstagramStatus> => {
+  app.delete("/trips/:id/instagram/accounts/:igsid", { config: { needsAccount: true } }, async (req): Promise<InstagramStatus> => {
     const user = ctx.user(req);
     const { id, igsid } = ctx.parse(accountParams, req.params);
     await guards.trip(user, id, "editor");

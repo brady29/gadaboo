@@ -53,6 +53,8 @@ CREATE INDEX FOR (n:FlightPrice) ON (n.routeKey);
 // (:Activity)-[:FROM_SOURCE {sourceId, fetchedAt, licence}]->(:DataSource); one DataLoad per bundle loaded.
 GRAPH.CONSTRAINT CREATE UNIQUE NODE DataSource PROPERTIES 1 id;
 GRAPH.CONSTRAINT CREATE UNIQUE NODE DataLoad PROPERTIES 1 id;
+// The newest release a source's publisher has, as last asked (the Data page).
+GRAPH.CONSTRAINT CREATE UNIQUE NODE SourceRelease PROPERTIES 1 id;
 CREATE INDEX FOR (n:Activity) ON (n.category);
 
 // LLM enrichment (data pipeline): the Activities page filters on these; summary, duration and the rest are plain properties.
@@ -112,6 +114,7 @@ GRAPH.CONSTRAINT CREATE UNIQUE NODE BookingClick PROPERTIES 1 id;
 GRAPH.CONSTRAINT CREATE UNIQUE NODE Share PROPERTIES 1 id;
 GRAPH.CONSTRAINT CREATE UNIQUE NODE Share PROPERTIES 1 slug;
 CREATE INDEX FOR (n:Share) ON (n.routeId);
+CREATE INDEX FOR (n:Share) ON (n.tripId);
 
 // Trip chat (feature 7): (:User)-[:WROTE]->(:Message)-[:IN]->(:Trip), and (:User)-[:READ_UP_TO {at}]->(:Trip) for unread counts.
 GRAPH.CONSTRAINT CREATE UNIQUE NODE Message PROPERTIES 1 id;

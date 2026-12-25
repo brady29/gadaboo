@@ -91,7 +91,8 @@ Activity gains `catalogue`, `category`, `score`, `rank`, `listed`, `nameLocal`, 
 | `GET /trips/:id/activities` | Unchanged for existing callers: the group's own ideas, plus catalogue places it voted on, commented on or planned. Every activity read (list, page, a stop's library, the result of a vote or edit) carries `enrichment` when the place was enriched |
 
 Enrichment filters: `bestTime` (`morning`, `afternoon`, `evening`, `night`, `any`; places best at any time always match), `indoor` (`true` or `false`), `durationMax` (minutes, at most) and `priceLevel` (`free`, `$`, `$$`, `$$$`, exact). A place the model could not tell (no duration, no indoor flag) is left out of that filter.
-| `GET /data/sources` | Public. Sources with licences and attribution, counts, freshness, the latest load and its checks |
+| `GET /data/sources` | Public. Sources with licences and attribution, counts, freshness, the latest load and its checks, and `places` (listed places by city and by category, and how many more than one source lists) |
+| `GET /data/releases` | Public. What the publishers have now: Overture's newest release (asked at most once a day, kept in `(:SourceRelease)`) and the day of the Bank of Canada rates expenses use. `ok: false` when the last check failed; a source nobody asks isn't listed |
 
 The stop drawers and the route editor's library show catalogue places only once the group has engaged with them, so a city's few hundred places do not bury its ideas.
 

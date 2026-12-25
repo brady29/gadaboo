@@ -15,8 +15,9 @@ import { ICON_PATHS } from "@/lib/graph-palette";
 import { describeItem, inBounds, toFeatureCollections, type MapItem, type MapShape } from "@/lib/map-features";
 import type { StayFeatureProps } from "@/lib/stay-cells";
 import { useNight } from "@/lib/use-night";
-import { addRouteLayers, createMap, EMPTY, fitTo, MAP_FONT, mapInk, reducedMotion, stopMarker, webglAvailable } from "./base";
+import { addRouteLayers, createMap, EMPTY, fitTo, MAP_FONT, mapInk, reducedMotion, stopMarker } from "./base";
 import { addStayLayers, onStayClick, setStayData } from "./stay-layer";
+import { useMapLibre, type MapTrouble } from "./use-maplibre";
 
 export type Bounds = [[number, number], [number, number]];
 
@@ -37,6 +38,12 @@ export interface TripMapProps {
   stay?: { data: GeoJSON.FeatureCollection | null; visible: boolean };
   onStayPick?(cell: StayFeatureProps): void;
 }
+
+const NO_MAP: Record<MapTrouble, string> = {
+  "no-webgl": "This browser can't draw the map (no WebGL). Everything is in the list instead.",
+  failed: "I couldn't load the map. Everything is in the list instead.",
+  stopped: "The map stopped drawing in this browser. Everything is in the list instead.",
+};
 
 const CLUSTER_MAX_ZOOM = 9;
 /** Areas to stay in show from about the scale of a city and its surroundings. */
@@ -101,34 +108,18 @@ function drawIcon(shape: MapShape, color: string): ImageData | null {
 const iconExpr = ["concat", ["get", "shape"], "|", ["get", "color"]] as unknown as maplibregl.ExpressionSpecification;
 
 export default function TripMap({ items, explore = [], segments, selected, fit, fly, onSelect, onView, onUnavailable, stay, onStayPick }: TripMapProps) {
-  const container = useRef<HTMLDivElement>(null);
-  const map = useRef<maplibregl.Map | null>(null);
-  const markers = useRef<maplibregl.Marker[]>([]);
-  const keyPins = useRef<maplibregl.Marker[]>([]);
-  const [loaded, setLoaded] = useState(false);
   // Counts camera moves, so the keyboard's pins follow what is in view.
   const [moves, setMoves] = useState(0);
-  const handlers = useRef({ onSelect, onView, onUnavailable, onStayPick });
-  handlers.current = { onSelect, onView, onUnavailable, onStayPick };
+  const handlers = useRef({ onSelect, onView, onStayPick });
+  handlers.current = { onSelect, onView, onStayPick };
   const stayState = useRef(stay);
   stayState.current = stay;
   // A dark basemap at night. The basemap is the map's style, so switching theme starts the map again
   // (the data effects below fill it once it has loaded).
   const night = useNight();
 
-  useEffect(() => {
-    if (!container.current) return;
-    if (!webglAvailable()) {
-      handlers.current.onUnavailable("This browser can't draw the map (no WebGL). Everything is in the list instead.");
-      return;
-    }
-    let m: maplibregl.Map;
-    try {
-      m = createMap(container.current, { night, points: fitPoints.current });
-    } catch {
-      handlers.current.onUnavailable("I couldn't load the map. Everything is in the list instead.");
-      return;
-    }
+  /** Everything drawn on the map, and what a click does; the effects below fill it. */
+  const draw = (m: maplibregl.Map) => {
     const report = () => {
       const b = m.getBounds();
       handlers.current.onView([
@@ -136,220 +127,215 @@ export default function TripMap({ items, explore = [], segments, selected, fit, 
         [b.getEast(), b.getNorth()],
       ]);
     };
-    m.on("styleimagemissing", (e: { id: string }) => {
-      const [shape, color] = e.id.split("|");
-      if (!shape || !color || !ICON_SHAPES.includes(shape as MapShape) || m.hasImage(e.id)) return;
-      const img = drawIcon(shape as MapShape, color);
-      if (img) m.addImage(e.id, img, { pixelRatio: 2 });
-    });
     const ink = mapInk(night);
-    m.on("load", () => {
-      addRouteLayers(m, "route", night);
-      m.addLayer(
-        {
-          id: "route-focus",
-          type: "line",
-          source: "route",
-          filter: ["==", ["get", "focus"], 1],
-          layout: { "line-cap": "round" },
-          paint: { "line-color": ink.focus, "line-width": 9, "line-opacity": 0.6 },
-        },
-        "route-rail",
-      );
+    addRouteLayers(m, "route", night);
+    m.addLayer(
+      {
+        id: "route-focus",
+        type: "line",
+        source: "route",
+        filter: ["==", ["get", "focus"], 1],
+        layout: { "line-cap": "round" },
+        paint: { "line-color": ink.focus, "line-width": 9, "line-opacity": 0.6 },
+      },
+      "route-rail",
+    );
 
-      m.addSource("m-places", { type: "geojson", data: EMPTY });
-      m.addSource("m-acts", { type: "geojson", data: EMPTY, cluster: true, clusterMaxZoom: CLUSTER_MAX_ZOOM, clusterRadius: 40 });
-      m.addSource("m-selected", { type: "geojson", data: EMPTY });
-      m.addSource("m-explore", { type: "geojson", data: EMPTY });
+    m.addSource("m-places", { type: "geojson", data: EMPTY });
+    m.addSource("m-acts", { type: "geojson", data: EMPTY, cluster: true, clusterMaxZoom: CLUSTER_MAX_ZOOM, clusterRadius: 40 });
+    m.addSource("m-selected", { type: "geojson", data: EMPTY });
+    m.addSource("m-explore", { type: "geojson", data: EMPTY });
 
-      // Areas: translucent circles with a label, under everything else. A neighbourhood means nothing on a map
-      // of a continent, where its circle (a fixed size on screen) buried the stop it belongs to: city scale only.
-      m.addLayer({
-        id: "m-areas",
-        type: "circle",
-        source: "m-places",
-        minzoom: AREA_MIN_ZOOM,
-        filter: ["==", ["get", "shape"], "area"],
-        paint: {
-          "circle-radius": ["get", "radius"],
-          "circle-color": ["get", "color"],
-          "circle-opacity": 0.16,
-          "circle-stroke-color": ["get", "color"],
-          "circle-stroke-width": 1.5,
-          "circle-stroke-opacity": 0.6,
-        },
-      });
-      // Stay prices: hexagons under the basemap's labels (hidden until the toggle is on).
-      addStayLayers(m);
-      onStayClick(m, (cell) => handlers.current.onStayPick?.(cell));
-      setStayData(m, stayState.current?.data ?? null, stayState.current?.visible ?? false);
-      m.addLayer({
-        id: "m-area-labels",
-        type: "symbol",
-        source: "m-places",
-        minzoom: AREA_MIN_ZOOM,
-        filter: ["==", ["get", "shape"], "area"],
-        layout: { "text-field": ["get", "label"], "text-font": MAP_FONT, "text-size": 11, "text-optional": true, "text-max-width": 8 },
-        paint: { "text-color": ink.label, "text-halo-color": ink.halo, "text-halo-width": 1.5 },
-      });
-      m.addLayer({
-        id: "m-places-icons",
-        type: "symbol",
-        source: "m-places",
-        filter: ["!=", ["get", "shape"], "area"],
-        layout: { "icon-image": iconExpr, "icon-allow-overlap": true, "icon-ignore-placement": true },
-      });
+    // Areas: translucent circles with a label, under everything else. A neighbourhood means nothing on a map
+    // of a continent, where its circle (a fixed size on screen) buried the stop it belongs to: city scale only.
+    m.addLayer({
+      id: "m-areas",
+      type: "circle",
+      source: "m-places",
+      minzoom: AREA_MIN_ZOOM,
+      filter: ["==", ["get", "shape"], "area"],
+      paint: {
+        "circle-radius": ["get", "radius"],
+        "circle-color": ["get", "color"],
+        "circle-opacity": 0.16,
+        "circle-stroke-color": ["get", "color"],
+        "circle-stroke-width": 1.5,
+        "circle-stroke-opacity": 0.6,
+      },
+    });
+    // Stay prices: hexagons under the basemap's labels (hidden until the toggle is on).
+    addStayLayers(m);
+    onStayClick(m, (cell) => handlers.current.onStayPick?.(cell));
+    setStayData(m, stayState.current?.data ?? null, stayState.current?.visible ?? false);
+    m.addLayer({
+      id: "m-area-labels",
+      type: "symbol",
+      source: "m-places",
+      minzoom: AREA_MIN_ZOOM,
+      filter: ["==", ["get", "shape"], "area"],
+      layout: { "text-field": ["get", "label"], "text-font": MAP_FONT, "text-size": 11, "text-optional": true, "text-max-width": 8 },
+      paint: { "text-color": ink.label, "text-halo-color": ink.halo, "text-halo-width": 1.5 },
+    });
+    m.addLayer({
+      id: "m-places-icons",
+      type: "symbol",
+      source: "m-places",
+      filter: ["!=", ["get", "shape"], "area"],
+      layout: { "icon-image": iconExpr, "icon-allow-overlap": true, "icon-ignore-placement": true },
+    });
 
-      // Activities and their clusters.
-      const single = ["!", ["has", "point_count"]] as maplibregl.ExpressionSpecification;
-      m.addLayer({
-        id: "m-clusters",
+    // Activities and their clusters.
+    const single = ["!", ["has", "point_count"]] as maplibregl.ExpressionSpecification;
+    m.addLayer({
+      id: "m-clusters",
+      type: "circle",
+      source: "m-acts",
+      filter: ["has", "point_count"],
+      paint: {
+        "circle-radius": ["step", ["get", "point_count"], 13, 10, 17, 40, 22],
+        "circle-color": "#1F2B4D",
+        "circle-stroke-color": PAPER,
+        "circle-stroke-width": 2,
+      },
+    });
+    m.addLayer({
+      id: "m-cluster-count",
+      type: "symbol",
+      source: "m-acts",
+      filter: ["has", "point_count"],
+      layout: { "text-field": ["get", "point_count_abbreviated"], "text-font": MAP_FONT, "text-size": 11, "text-allow-overlap": true },
+      paint: { "text-color": "#FFFFFF" },
+    });
+    m.addLayer({
+      id: "m-act-ideas",
+      type: "circle",
+      source: "m-acts",
+      filter: ["all", single, ["==", ["get", "shape"], "ring"]],
+      paint: {
+        "circle-radius": ["get", "radius"],
+        "circle-color": PAPER,
+        "circle-opacity": 0.85,
+        "circle-stroke-color": ["get", "color"],
+        "circle-stroke-width": 2.5,
+      },
+    });
+    m.addLayer({
+      id: "m-act-planned",
+      type: "circle",
+      source: "m-acts",
+      filter: ["all", single, ["==", ["get", "shape"], "circle"]],
+      paint: { "circle-radius": ["get", "radius"], "circle-color": ["get", "color"], "circle-stroke-color": PAPER, "circle-stroke-width": 1.5 },
+    });
+    m.addLayer({
+      id: "m-act-events",
+      type: "symbol",
+      source: "m-acts",
+      filter: ["all", single, ["==", ["get", "shape"], "diamond"]],
+      layout: { "icon-image": iconExpr, "icon-allow-overlap": true, "icon-ignore-placement": true },
+    });
+
+    // Places with no pin of their own, at their city's centre: a wide, faint ring says "about here".
+    m.addLayer({
+      id: "m-approx",
+      type: "circle",
+      source: "m-acts",
+      filter: ["all", single, ["==", ["get", "approx"], 1]],
+      paint: {
+        "circle-radius": ["+", ["min", ["get", "radius"], 12], 5],
+        "circle-color": "rgba(0,0,0,0)",
+        "circle-stroke-color": APPROX,
+        "circle-stroke-width": 1.5,
+        "circle-stroke-opacity": 0.85,
+      },
+    });
+    // Explore: small grey dots, under the trip's own places.
+    m.addLayer(
+      {
+        id: "m-explore-pins",
         type: "circle",
-        source: "m-acts",
-        filter: ["has", "point_count"],
-        paint: {
-          "circle-radius": ["step", ["get", "point_count"], 13, 10, 17, 40, 22],
-          "circle-color": "#1F2B4D",
-          "circle-stroke-color": PAPER,
-          "circle-stroke-width": 2,
-        },
-      });
+        source: "m-explore",
+        paint: { "circle-radius": ["get", "radius"], "circle-color": ["get", "color"], "circle-stroke-color": PAPER, "circle-stroke-width": 1.5, "circle-opacity": 0.9 },
+      },
+      "m-clusters",
+    );
+
+    // Focus (from the assistant) and selection rings.
+    const ring = (id: string, source: string, filter: maplibregl.FilterSpecification) =>
       m.addLayer({
-        id: "m-cluster-count",
-        type: "symbol",
-        source: "m-acts",
-        filter: ["has", "point_count"],
-        layout: { "text-field": ["get", "point_count_abbreviated"], "text-font": MAP_FONT, "text-size": 11, "text-allow-overlap": true },
-        paint: { "text-color": "#FFFFFF" },
-      });
-      m.addLayer({
-        id: "m-act-ideas",
+        id,
         type: "circle",
-        source: "m-acts",
-        filter: ["all", single, ["==", ["get", "shape"], "ring"]],
+        source,
+        filter,
         paint: {
-          "circle-radius": ["get", "radius"],
-          "circle-color": PAPER,
-          "circle-opacity": 0.85,
-          "circle-stroke-color": ["get", "color"],
+          "circle-radius": ["+", ["min", ["get", "radius"], 14], 6],
+          "circle-color": "rgba(0,0,0,0)",
+          "circle-stroke-color": FOCUS,
           "circle-stroke-width": 2.5,
         },
       });
-      m.addLayer({
-        id: "m-act-planned",
-        type: "circle",
-        source: "m-acts",
-        filter: ["all", single, ["==", ["get", "shape"], "circle"]],
-        paint: { "circle-radius": ["get", "radius"], "circle-color": ["get", "color"], "circle-stroke-color": PAPER, "circle-stroke-width": 1.5 },
-      });
-      m.addLayer({
-        id: "m-act-events",
-        type: "symbol",
-        source: "m-acts",
-        filter: ["all", single, ["==", ["get", "shape"], "diamond"]],
-        layout: { "icon-image": iconExpr, "icon-allow-overlap": true, "icon-ignore-placement": true },
-      });
-
-      // Places with no pin of their own, at their city's centre: a wide, faint ring says "about here".
-      m.addLayer({
-        id: "m-approx",
-        type: "circle",
-        source: "m-acts",
-        filter: ["all", single, ["==", ["get", "approx"], 1]],
-        paint: {
-          "circle-radius": ["+", ["min", ["get", "radius"], 12], 5],
-          "circle-color": "rgba(0,0,0,0)",
-          "circle-stroke-color": APPROX,
-          "circle-stroke-width": 1.5,
-          "circle-stroke-opacity": 0.85,
-        },
-      });
-      // Explore: small grey dots, under the trip's own places.
-      m.addLayer(
-        {
-          id: "m-explore-pins",
-          type: "circle",
-          source: "m-explore",
-          paint: { "circle-radius": ["get", "radius"], "circle-color": ["get", "color"], "circle-stroke-color": PAPER, "circle-stroke-width": 1.5, "circle-opacity": 0.9 },
-        },
-        "m-clusters",
-      );
-
-      // Focus (from the assistant) and selection rings.
-      const ring = (id: string, source: string, filter: maplibregl.FilterSpecification) =>
-        m.addLayer({
-          id,
-          type: "circle",
-          source,
-          filter,
-          paint: {
-            "circle-radius": ["+", ["min", ["get", "radius"], 14], 6],
-            "circle-color": "rgba(0,0,0,0)",
-            "circle-stroke-color": FOCUS,
-            "circle-stroke-width": 2.5,
-          },
-        });
-      ring("m-focus-acts", "m-acts", ["all", single, ["==", ["get", "focused"], 1]]);
-      ring("m-focus-places", "m-places", ["all", ["==", ["get", "focused"], 1], ["!=", ["get", "shape"], "area"]]);
-      m.addLayer({
-        id: "m-selected",
-        type: "circle",
-        source: "m-selected",
-        paint: { "circle-radius": 17, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": ink.selected, "circle-stroke-width": 3 },
-      });
-
-      const pick = (e: maplibregl.MapLayerMouseEvent) => {
-        const id = e.features?.[0]?.properties?.id;
-        if (id) handlers.current.onSelect(String(id));
-      };
-      const clickable = ["m-act-planned", "m-act-ideas", "m-act-events", "m-places-icons", "m-areas", "m-explore-pins"];
-      for (const layer of [...clickable, "m-clusters"]) {
-        m.on("mouseenter", layer, () => (m.getCanvas().style.cursor = "pointer"));
-        m.on("mouseleave", layer, () => (m.getCanvas().style.cursor = ""));
-      }
-      for (const layer of clickable) m.on("click", layer, pick);
-      m.on("click", "m-clusters", async (e) => {
-        const f = e.features?.[0];
-        const clusterId = f?.properties?.cluster_id;
-        if (clusterId == null || f?.geometry.type !== "Point") return;
-        try {
-          const zoom = await (m.getSource("m-acts") as GeoJSONSource).getClusterExpansionZoom(clusterId);
-          m.easeTo({ center: f.geometry.coordinates as [number, number], zoom, duration: reducedMotion() ? 0 : 500 });
-        } catch {
-          // The cluster went away while zooming; nothing to do.
-        }
-      });
-      m.on("moveend", () => {
-        report();
-        setMoves((n) => n + 1);
-      });
-      report();
-      setLoaded(true);
+    ring("m-focus-acts", "m-acts", ["all", single, ["==", ["get", "focused"], 1]]);
+    ring("m-focus-places", "m-places", ["all", ["==", ["get", "focused"], 1], ["!=", ["get", "shape"], "area"]]);
+    m.addLayer({
+      id: "m-selected",
+      type: "circle",
+      source: "m-selected",
+      paint: { "circle-radius": 17, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": ink.selected, "circle-stroke-width": 3 },
     });
-    m.on("webglcontextlost", () => handlers.current.onUnavailable("The map stopped drawing in this browser. Everything is in the list instead."));
-    map.current = m;
-    return () => {
-      markers.current.forEach((mk) => mk.remove());
-      markers.current = [];
-      keyPins.current.forEach((mk) => mk.remove());
-      keyPins.current = [];
-      m.remove();
-      map.current = null;
-      setLoaded(false);
+
+    const pick = (e: maplibregl.MapLayerMouseEvent) => {
+      const id = e.features?.[0]?.properties?.id;
+      if (id) handlers.current.onSelect(String(id));
     };
-  }, [night]);
+    const clickable = ["m-act-planned", "m-act-ideas", "m-act-events", "m-places-icons", "m-areas", "m-explore-pins"];
+    for (const layer of [...clickable, "m-clusters"]) {
+      m.on("mouseenter", layer, () => (m.getCanvas().style.cursor = "pointer"));
+      m.on("mouseleave", layer, () => (m.getCanvas().style.cursor = ""));
+    }
+    for (const layer of clickable) m.on("click", layer, pick);
+    m.on("click", "m-clusters", async (e) => {
+      const f = e.features?.[0];
+      const clusterId = f?.properties?.cluster_id;
+      if (clusterId == null || f?.geometry.type !== "Point") return;
+      try {
+        const zoom = await (m.getSource("m-acts") as GeoJSONSource).getClusterExpansionZoom(clusterId);
+        m.easeTo({ center: f.geometry.coordinates as [number, number], zoom, duration: reducedMotion() ? 0 : 500 });
+      } catch {
+        // The cluster went away while zooming; nothing to do.
+      }
+    });
+    m.on("moveend", () => {
+      report();
+      setMoves((n) => n + 1);
+    });
+    report();
+  };
+  const { container, map, drawn, setMarkers } = useMapLibre({
+    night,
+    make: (el) => {
+      const m = createMap(el, { night, points: fit?.points ?? [] });
+      m.on("styleimagemissing", (e: { id: string }) => {
+        const [shape, color] = e.id.split("|");
+        if (!shape || !color || !ICON_SHAPES.includes(shape as MapShape) || m.hasImage(e.id)) return;
+        const img = drawIcon(shape as MapShape, color);
+        if (img) m.addImage(e.id, img, { pixelRatio: 2 });
+      });
+      return m;
+    },
+    drawOn: "load",
+    draw,
+    onUnavailable: (trouble) => onUnavailable(NO_MAP[trouble]),
+  });
 
   // Data: points, route lines and stop markers.
   useEffect(() => {
     const m = map.current;
-    if (!m || !loaded) return;
+    if (!m || !drawn) return;
     const { activities, places } = toFeatureCollections(items);
     (m.getSource("m-acts") as GeoJSONSource | undefined)?.setData(activities);
     (m.getSource("m-places") as GeoJSONSource | undefined)?.setData(places);
     (m.getSource("m-explore") as GeoJSONSource | undefined)?.setData(toFeatureCollections(explore).explore);
     (m.getSource("route") as GeoJSONSource | undefined)?.setData(segments);
-    markers.current.forEach((mk) => mk.remove());
-    markers.current = items
+    const stops = items
       .filter((i) => i.type === "stop")
       .map((i) => {
         const mk = stopMarker(
@@ -368,15 +354,15 @@ export default function TripMap({ items, explore = [], segments, selected, fit, 
         }
         return mk;
       });
-  }, [items, explore, segments, selected, loaded]);
+    setMarkers("stops", stops);
+  }, [items, explore, segments, selected, map, drawn, setMarkers]);
 
   // Keyboard: once the pins stop clustering, each one in view (up to KEY_PINS_MAX) gets a button over it, so Tab
   // reaches it and Enter opens its card. With more in view, the list beside the map is the way through.
   useEffect(() => {
     const m = map.current;
-    keyPins.current.forEach((mk) => mk.remove());
-    keyPins.current = [];
-    if (!m || !loaded || m.getZoom() <= CLUSTER_MAX_ZOOM) return;
+    setMarkers("keys", []);
+    if (!m || !drawn || m.getZoom() <= CLUSTER_MAX_ZOOM) return;
     const b = m.getBounds();
     const box: Bounds = [
       [b.getWest(), b.getSouth()],
@@ -384,7 +370,7 @@ export default function TripMap({ items, explore = [], segments, selected, fit, 
     ];
     const inView = [...items, ...explore].filter((i) => i.type !== "stop" && inBounds([i.lon, i.lat], box));
     if (inView.length > KEY_PINS_MAX) return;
-    keyPins.current = inView.map((i) => {
+    const pins = inView.map((i) => {
       const el = document.createElement("button");
       el.type = "button";
       el.className = "key-pin h-6 w-6 rounded-full opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[#ffc71f] focus-visible:ring-offset-2";
@@ -394,26 +380,27 @@ export default function TripMap({ items, explore = [], segments, selected, fit, 
       el.onclick = () => handlers.current.onSelect(i.id);
       return new maplibregl.Marker({ element: el }).setLngLat([i.lon, i.lat]).addTo(m);
     });
-  }, [items, explore, loaded, moves]);
+    setMarkers("keys", pins);
+  }, [items, explore, map, drawn, setMarkers, moves]);
 
   // Stay prices: the hexagons and whether they show.
   const stayData = stay?.data ?? null;
   const stayVisible = stay?.visible ?? false;
   useEffect(() => {
     const m = map.current;
-    if (!m || !loaded) return;
+    if (!m || !drawn) return;
     setStayData(m, stayData, stayVisible);
-  }, [stayData, stayVisible, loaded]);
+  }, [stayData, stayVisible, map, drawn]);
 
   // Selection ring.
   useEffect(() => {
     const m = map.current;
-    if (!m || !loaded) return;
+    if (!m || !drawn) return;
     const item = selected ? items.find((i) => i.id === selected && i.type !== "stop") : undefined;
     (m.getSource("m-selected") as GeoJSONSource | undefined)?.setData(
       item ? { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [item.lon, item.lat] }, properties: {} }] } : EMPTY,
     );
-  }, [selected, items, loaded]);
+  }, [selected, items, map, drawn]);
 
   // Camera: frame the view when the route, day or focus changes.
   const fitKey = fit?.key;
@@ -423,11 +410,11 @@ export default function TripMap({ items, explore = [], segments, selected, fit, 
   fitPadLeft.current = fit?.padLeft ?? 0;
   useEffect(() => {
     const m = map.current;
-    if (!m || !loaded || !fitKey) return;
+    if (!m || !drawn || !fitKey) return;
     // Padding the map can't afford (a narrow canvas) would be refused, so only as much as leaves room for the route.
     const left = Math.min(fitPadLeft.current, Math.max(0, m.getContainer().clientWidth - 260));
     fitTo(m, fitPoints.current, { padding: { top: 56, bottom: 56, right: 56, left: 56 + left }, maxZoom: 12 });
-  }, [fitKey, loaded]);
+  }, [fitKey, map, drawn]);
 
   // Camera: fly to a row picked in the list.
   const flyKey = fly?.key;
@@ -435,7 +422,7 @@ export default function TripMap({ items, explore = [], segments, selected, fit, 
   flyItems.current = items;
   useEffect(() => {
     const m = map.current;
-    if (!m || !loaded || !fly) return;
+    if (!m || !drawn || !fly) return;
     const item = flyItems.current.find((i) => i.id === fly.id);
     if (!item) return;
     const zoom = Math.max(m.getZoom(), item.type === "stop" ? 9 : 13);
@@ -443,7 +430,7 @@ export default function TripMap({ items, explore = [], segments, selected, fit, 
     else m.flyTo({ center: [item.lon, item.lat], zoom, speed: 1.4 });
     // Only a new request should move the camera.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [flyKey, loaded]);
+  }, [flyKey, drawn]);
 
   // The backing colour shows until the first tiles arrive: the page's own, so a dark page doesn't flash white.
   return <div ref={container} className="h-full w-full bg-paper-2" data-testid="map-canvas" />;

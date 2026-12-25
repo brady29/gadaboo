@@ -2,5 +2,5 @@
 MATCH (a:InstagramUser {igsid: $igsid})-[:FEEDS]->(t:Trip)
 OPTIONAL MATCH (a)-[:LINKED_BY]->(u:User)
 OPTIONAL MATCH (u)-[m:MEMBER_OF]->(t)
-RETURN t.id AS tripId, t.name AS tripName, u.id AS userId, u.name AS userName, m.role AS role, a.username AS username, a.name AS name
+RETURN t.id AS tripId, t.name AS tripName, u.id AS userId, u.name AS userName, u.guest AS userGuest, m.role AS role, a.username AS username, a.name AS name
 LIMIT 1

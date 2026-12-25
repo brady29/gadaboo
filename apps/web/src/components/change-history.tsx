@@ -134,7 +134,7 @@ export function ChangeNotices({ tripId, canUndo, onSee }: { tripId: string; canU
   if (!notices.length) return null;
   const dismiss = (id: string) => setNotices((all) => all.filter((n) => n.id !== id));
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-20 z-40 flex flex-col items-center gap-2 px-4" aria-live="polite">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--phone-bar,0px)+5rem)] z-40 flex flex-col items-center gap-2 px-4" aria-live="polite">
       {notices.map((n) => (
         <div key={n.id} className="pointer-events-auto flex max-w-md items-center gap-3 rounded-xl bg-board px-4 py-2.5 text-sm text-amber-soft shadow-lg" data-testid="change-notice">
           <span className="min-w-0 flex-1">{n.text}</span>

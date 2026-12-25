@@ -42,10 +42,13 @@ test("two members chat live, with a mention and a badge", async ({ browser }) =>
   await friend.getByTestId("chat-input").press("Enter");
   await expect(owner.getByTestId("chat-message").filter({ hasText: "Yes please" })).toBeVisible();
 
-  // Away from the chat, a new message shows as unread on the Chat tab.
+  // Away from the chat, a new message shows as unread.
   await friend.goto(`/trips/${tripId}/todos`);
   await owner.getByTestId("chat-input").fill("Booking it now");
   await owner.getByTestId("chat-send").click();
+  // The friend is on a phone: a dot on Menu, and the count on Chat inside it.
+  await expect(friend.getByTestId("menu-unread")).toBeVisible();
+  await friend.getByTestId("phone-menu").click();
   await expect(friend.getByTestId("chat-unread")).toHaveText("1");
 
   await owner.context().close();

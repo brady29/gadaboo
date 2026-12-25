@@ -123,6 +123,11 @@ export const createTripBody = z
     styleFlight: flightLevel.optional(),
     /** The rest of the quiz; with it, POST /trips/:id/setup can set the trip up. */
     setup: tripSetupBody.optional(),
+    /**
+     * Names this press of Create. Sent again by the same person with the same trip in it (the answer never arrived,
+     * say), it gets the trip already made instead of a second one.
+     */
+    requestId: z.string().min(8).max(100).optional(),
   })
   .refine((t) => !t.latestReturn || t.latestReturn > t.startDate || (t.shape === "day" && t.latestReturn === t.startDate), {
     message: "The latest return has to be after the start",

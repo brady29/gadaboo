@@ -4,7 +4,7 @@ import type { CityActivity } from "../src/repositories/recommend";
 import type { PairCandidate } from "../src/repositories/taste";
 import { TUNING, mergeTags, quizTags, suggestForCity, unit, withQuizSignals, type QuizTaste } from "../src/services/recommend/core";
 import { whatTheGroupDid } from "../src/services/recommend/explain";
-import { guestMayCall, guestsOpen } from "../src/services/guests/access";
+import { guestsOpen } from "../src/services/guests/access";
 import { verifyTurnstile } from "../src/services/guests/turnstile";
 import { pickPairs, PAIR_TEMPLATES, seedOf } from "../src/services/taste/pairs";
 import { cleanPersona, personaPrompt } from "../src/services/taste/persona";
@@ -193,17 +193,6 @@ describe("persona line", () => {
 });
 
 describe("guest checks", () => {
-  it("blocks the account-only routes", () => {
-    expect(guestMayCall("POST", "/trips/:id/invites")).toBe(false);
-    expect(guestMayCall("get", "/trips/:id/calendar")).toBe(false);
-    expect(guestMayCall("POST", "/trips/:id/telegram/code")).toBe(false);
-    expect(guestMayCall("POST", "/routes/:id/share")).toBe(false);
-    expect(guestMayCall("DELETE", "/routes/:id/share")).toBe(false);
-    expect(guestMayCall("GET", "/routes/:id/share")).toBe(true);
-    expect(guestMayCall("POST", "/trips")).toBe(true);
-    expect(guestMayCall("PUT", "/me/taste")).toBe(true);
-  });
-
   it("guests are open in development and need Turnstile in production", () => {
     expect(guestsOpen({ GUESTS: undefined, NODE_ENV: "development", TURNSTILE_SECRET: undefined })).toBe(true);
     expect(guestsOpen({ GUESTS: undefined, NODE_ENV: "production", TURNSTILE_SECRET: undefined })).toBe(false);

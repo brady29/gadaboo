@@ -1,7 +1,8 @@
 import type { AuthToken, ClaimResult, ExpenseView, LibraryActivity, Me, TasteView, TripListItem } from "@gadaboo/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createRepositories } from "../src/repositories";
-import { deleteStaleGuests } from "../src/services/guests/service";
+import { mapRepository } from "../src/repositories/map";
+import { claimGuest, deleteStaleGuests } from "../src/services/guests/service";
 import { client, signIn, startHarness, type Harness } from "./harness";
 
 /** Guests (spec feature 2): starting without an account, what needs one, signing up with everything kept, and cleanup. */
@@ -129,6 +130,97 @@ describe("signing up keeps everything", () => {
   });
 });
 
+describe("signing up with an account that has the same things", () => {
+  const [early, middle, late] = ["2027-01-01T08:00:00.000Z", "2027-01-02T08:00:00.000Z", "2027-01-03T08:00:00.000Z"];
+
+  /** A guest's trip with two ideas and two areas, and an account that is on it too. */
+  async function bothOn(name: string) {
+    const repos = createRepositories(h.db);
+    const map = mapRepository(h.db);
+    const g = await newGuest();
+    const account = await signIn(h.app, name);
+    const { id: tripId } = await repos.trips.create(g.id, { name, startDate: "2027-08-01" });
+    await repos.trips.setMemberRole(tripId, account.id, "editor");
+    const idea = (title: string) => repos.activities.create(g.id, { tripId, cityCode: "TYO", title, tags: [] });
+    const area = (title: string) => repos.explorer.createArea(g.id, { tripId, cityCode: "TYO", name: title, vibes: [] });
+    return { repos, map, g, account, tripId, ideas: [await idea("One"), await idea("Two")] as const, areas: [await area("One"), await area("Two")] as const };
+  }
+
+  it("keeps a place both saved once, with the first date", async () => {
+    const { repos, map, g, account, ideas } = await bothOn("Saving Sam");
+    await map.save(g.id, ideas[0], early);
+    await map.save(account.id, ideas[0], late);
+    await map.save(g.id, ideas[1], late);
+    await map.save(account.id, ideas[1], middle);
+    await claimGuest(repos, g.id, account.id);
+    const saved = (await map.saved(account.id)).map((p) => [p.id, p.savedAt]);
+    expect(saved.sort()).toEqual([[ideas[0], early], [ideas[1], middle]].sort());
+  });
+
+  it("keeps the account's own price watch where both watch, and brings the others", async () => {
+    const { repos, g, account, areas } = await bothOn("Watching Wes");
+    await repos.watches.set("area", areas[0], g.id, { thresholdPct: 30, targetCad: 90, baselineCad: 200 });
+    await repos.watches.set("area", areas[0], account.id, { thresholdPct: 10, targetCad: null, baselineCad: 150 });
+    await repos.watches.set("area", areas[1], g.id, { thresholdPct: 25, targetCad: 80, baselineCad: 100 });
+    await claimGuest(repos, g.id, account.id);
+    expect(await repos.watches.list("area", areas[0])).toMatchObject([{ userId: account.id, thresholdPct: 10, targetCad: null, baselineCad: 150 }]);
+    expect(await repos.watches.list("area", areas[1])).toMatchObject([{ userId: account.id, thresholdPct: 25, targetCad: 80, baselineCad: 100 }]);
+  });
+
+  it.each([
+    ["the guest", late, early],
+    ["the account", early, late],
+  ])("keeps the later chat position when %s had read further", async (_who, guestAt, accountAt) => {
+    const { repos, g, account, tripId } = await bothOn("Reading Ros");
+    await repos.chat.markRead(tripId, g.id, guestAt);
+    await repos.chat.markRead(tripId, account.id, accountAt);
+    await claimGuest(repos, g.id, account.id);
+    expect((await repos.chat.unread(tripId, account.id)).readUpTo).toBe(late);
+  });
+
+  it("names the account once in a message and a to-do that had both, and makes the guest's messages its own", async () => {
+    const { repos, g, account, tripId } = await bothOn("Mentioned Mo");
+    for (const [n, ids] of [[g.id, account.id, "x"], [account.id, g.id], [g.id]].entries()) {
+      await repos.chat.create({ id: `msg_${tripId}_${n}`, tripId, kind: "member", text: "Hi", createdAt: early, authorId: g.id, mentionsJson: JSON.stringify(ids) });
+      await repos.todos.create(tripId, { id: `todo_${tripId}_${n}`, title: "Pack", scope: "each", assignee: null, done: false, doneAt: null, completedBy: null, doneBy: JSON.stringify(ids), createdBy: g.id, createdAt: early } as Parameters<typeof repos.todos.create>[1]);
+    }
+    await claimGuest(repos, g.id, account.id);
+    const messages = (await repos.chat.page(tripId, null, 10)).sort((a, b) => a.id.localeCompare(b.id));
+    expect(messages.map((m) => JSON.parse(m.mentionsJson!))).toEqual([[account.id, "x"], [account.id], [account.id]]);
+    expect(new Set(messages.map((m) => m.authorId))).toEqual(new Set([account.id]));
+    const todos = (await repos.todos.list(tripId)).sort((a, b) => a.id.localeCompare(b.id));
+    expect(todos.map((t) => t.doneBy)).toEqual([[account.id, "x"], [account.id], [account.id]]);
+  });
+
+  it("keeps the account's own settings, and one record of a notice or a suggestion both got", async () => {
+    const { repos, g, account, tripId, ideas } = await bothOn("Settled Sol");
+    for (const id of [g.id, account.id]) {
+      await repos.users.setUsername(id, id === g.id ? "sol-guest" : "sol-account");
+      await repos.notify.setSettings(id, JSON.stringify({ of: id }));
+      await repos.reminders.setEmail(tripId, id, id === g.id);
+      await repos.notify.claim(`${id}|2027-01-01|same`, id, "2027-01-01", "claim");
+      await repos.recommend.recordShown({ tripId, stopId: "stop-x", userId: id, basis: "votes", rows: [{ activityId: ideas[0], position: 0, because: "votes" }], now: early });
+    }
+    await claimGuest(repos, g.id, account.id);
+    expect(await repos.users.byUsername("sol-account")).toMatchObject({ id: account.id });
+    expect(await repos.users.byUsername("sol-guest")).toBeNull();
+    expect((await repos.notify.settings(account.id))?.json).toBe(JSON.stringify({ of: account.id }));
+    expect((await repos.reminders.settings(tripId))?.members).toMatchObject([{ id: account.id, digestEmail: false }]);
+    const notices = await h.db.query<{ id: string }>("MATCH (n:NoticeSent) WHERE n.id ENDS WITH '|same' RETURN n.id AS id", {});
+    expect(notices.map((n) => n.id)).toEqual([`${account.id}|2027-01-01|same`]);
+    const shown = await h.db.query<{ userId: string; times: number }>("MATCH (s:SuggestionShown {tripId: $tripId}) RETURN s.userId AS userId, s.times AS times", { tripId });
+    expect(shown.map((s) => [s.userId, Number(s.times)])).toEqual([[account.id, 2]]);
+  });
+
+  it("does nothing more when the same claim is sent again", async () => {
+    const { repos, map, g, account, ideas } = await bothOn("Twice Tia");
+    await map.save(g.id, ideas[0], early);
+    await claimGuest(repos, g.id, account.id);
+    await claimGuest(repos, g.id, account.id);
+    expect(await map.saved(account.id)).toHaveLength(1);
+  });
+});
+
 describe("cleanup", () => {
   it("deletes guests not seen for 30 days with the trips only they were on", async () => {
     const old = await newGuest();
@@ -145,6 +237,15 @@ describe("cleanup", () => {
     expect(await count("MATCH (u:User {id: $id}) RETURN count(u) AS n", { id: old.id })).toBe(0);
     expect(await count("MATCH (t:Trip {id: $id}) RETURN count(t) AS n", { id: oldTrip })).toBe(0);
     expect(await count("MATCH (u:User {id: $id}) RETURN count(u) AS n", { id: fresh.id })).toBe(1);
+  });
+
+  it("takes the mail held for a guest with them", async () => {
+    const repos = createRepositories(h.db);
+    const old = await newGuest();
+    const held = await repos.inbox.holdMessage({ userId: old.id, from: "a@example.test", fromName: null, subject: "Hotel", text: "Booked", items: null, verified: false, travellers: 1, note: null });
+    await repos.guests.remove(old.id);
+    const left = await h.db.query<{ n: number }>("MATCH (m:HeldMessage {id: $held}) RETURN count(m) AS n", { held });
+    expect(Number(left[0]!.n)).toBe(0);
   });
 });
 

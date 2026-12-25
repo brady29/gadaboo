@@ -15,7 +15,7 @@ import { AppError, notFound } from "../../errors";
 import { newId, nowIso } from "../../ids";
 import type { StoredChangeSet } from "../../repositories/changesets";
 import { MemberActionError, type At, type LegTarget, type MemberSession } from "../members";
-import { bookedLosses, findLeg, inverseOf, legDraft, legsLosingPrivate, opsFor, stayDraft, StaleChange, type Op } from "./ops";
+import { bookedLosses, findLeg, inverseOf, legDraft, legsLosingPrivate, opsFor, stayDraft, StaleChange, withNewLegIds, type InverseExtra, type Op } from "./ops";
 
 /** How long an undo's claim holds before another undo may take it over (one that crashed part way). */
 const UNDO_CLAIM_MS = 2 * 60_000;
@@ -107,7 +107,7 @@ export function createChangeSets(ctx: ChangeSetsContext) {
     session: MemberSession,
     op: Op,
     view: RouteView | null,
-  ): Promise<{ view: RouteView | null; note?: string; createdActivityId?: string; filledActivityId?: string }> {
+  ): Promise<{ view: RouteView | null; note?: string; filledActivityId?: string } & Omit<InverseExtra, "privates">> {
     // Route writes are for the route as this run last saw it (no route: version 0, which nothing is at).
     const at: At = { version: view?.route.version ?? 0 };
     /** Where the leg is on the route as it stands: on a stop, or among the legs home. */
@@ -119,8 +119,10 @@ export function createChangeSets(ctx: ChangeSetsContext) {
     switch (op.op) {
       case "patch_stop":
         return { view: (await session.patchStop(op.stopId, op.fields, at)).view };
-      case "add_stop":
-        return { view: (await session.addStop(op.routeId, { cityCode: op.cityCode, nights: op.nights, position: op.position }, at)).view };
+      case "add_stop": {
+        const added = await session.addStop(op.routeId, { cityCode: op.cityCode, nights: op.nights, position: op.position }, at);
+        return { view: added.view, createdStopId: added.stop.id };
+      }
       case "delete_stop":
         return { view: (await session.removeStop(op.stopId, at)).view };
       case "order":
@@ -131,9 +133,11 @@ export function createChangeSets(ctx: ChangeSetsContext) {
         return { view: (await session.plan(op.stopId, op.activityId, op.when)).view };
       case "unplan":
         return { view: (await session.unplan(op.stopId, op.activityId)).view };
-      case "add_leg":
+      case "add_leg": {
         // Always added, even next to one with the same number: an undo puts back exactly what was there.
-        return { view: (await session.addLeg(op.stopId ?? { home: op.routeId }, legDraft(op), at, { evenIfSame: true })).view };
+        const added = await session.addLeg(op.stopId ?? { home: op.routeId }, legDraft(op), at, { evenIfSame: true });
+        return { view: added.view, createdLegId: added.legId };
+      }
       case "patch_leg":
         return { view: (await session.patchLeg(legTarget(op.legId), op.legId, op.fields, at)).view };
       case "delete_leg":
@@ -186,7 +190,7 @@ export function createChangeSets(ctx: ChangeSetsContext) {
           at,
         );
         const gone = restored.missingIdeas.length;
-        return { view: restored.view, ...(gone ? { note: `${plural(gone, "planned idea")} in ${stop.cityName} no longer exist.` } : {}) };
+        return { view: restored.view, createdStopId: restored.stopId, ...(gone ? { note: `${plural(gone, "planned idea")} in ${stop.cityName} no longer exist.` } : {}) };
       }
     }
   }
@@ -231,20 +235,29 @@ export function createChangeSets(ctx: ChangeSetsContext) {
     const notes: string[] = [];
     const createdActivityIds: string[] = [];
     const focusActivityIds: string[] = [];
+    /** Tickets put back get a new id: the old one, to the new one. */
+    const renamed = new Map<string, string>();
+    const runStep = async (op: Op, now: RouteView | null) => {
+      const result = await runOp(session, op, now);
+      if (op.op === "add_leg" && op.was && result.createdLegId) renamed.set(op.was, result.createdLegId);
+      return result;
+    };
     try {
       for (const step of input.steps) {
         let ops: Op[];
         try {
           ops = "change" in step ? opsFor(step.change, view, input.tripId) : [step.op];
         } catch (e) {
-          if (e instanceof StaleChange) throw new AppError(409, "version_conflict", e.message);
+          // The route is still at the version the run began with, or its own writes left it at: nobody else changed it.
+          if (e instanceof StaleChange) throw new AppError(400, "bad_request", e.message);
           throw e;
         }
-        for (const op of ops) {
+        for (const stored of ops) {
+          const op = withNewLegIds(stored, renamed);
           const privates = await privatesFor(session, op, view);
-          const result = await runOp(session, op, view);
+          const result = await runStep(op, view);
           const after = result.view ?? view;
-          inverses.push(inverseOf(op, view, after, { createdActivityId: result.createdActivityId, privates }));
+          inverses.push(inverseOf(op, view, after, { ...result, privates }));
           ran.push(op);
           if (result.note) notes.push(result.note);
           if (result.createdActivityId) createdActivityIds.push(result.createdActivityId);
@@ -260,7 +273,7 @@ export function createChangeSets(ctx: ChangeSetsContext) {
       if (ran.length) {
         try {
           let current = input.routeId ? await session.route(input.routeId) : null;
-          for (const op of [...inverses].reverse().flat()) current = (await runOp(session, op, current)).view ?? current;
+          for (const op of [...inverses].reverse().flat()) current = (await runStep(withNewLegIds(op, renamed), current)).view ?? current;
         } catch (err) {
           rolledBack = false;
           ctx.log.warn({ err }, "change set: couldn't put back what had run");

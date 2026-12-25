@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { autoPlanDates, canAutoPlan, claimDraft, saveDraft, draftShape, draftSummary, draftTripName, EMPTY_DRAFT, hasAnswers, parseDraft, type SignupDraft } from "./signup-draft";
+import { describe, expect, it } from "vitest";
+import { autoPlanDates, canAutoPlan, draftShape, draftSummary, draftTripName, EMPTY_DRAFT, hasAnswers, parseDraft, type SignupDraft } from "./signup-draft";
 
 const toronto = { code: "YTO", name: "Toronto", lat: 43.71, lon: -79.4, countryIso: "CA", countryName: "Canada" };
 const lisbon = { code: "LIS", name: "Lisbon", lat: 38.72, lon: -9.13, countryIso: "PT", countryName: "Portugal" };
@@ -101,45 +101,5 @@ describe("the first trip's dates", () => {
   it("starts two weeks before a near \"home by\", and never before today", () => {
     expect(autoPlanDates({ startDate: "", latestReturn: "2027-02-20" }, "2027-01-10")).toEqual({ startDate: "2027-02-06", latestReturn: "2027-02-20", pencilled: true });
     expect(autoPlanDates({ startDate: "", latestReturn: "2027-01-15" }, "2027-01-10")).toEqual({ startDate: "2027-01-10", latestReturn: "2027-01-15", pencilled: true });
-  });
-});
-
-describe("claiming the draft to make the first trip", () => {
-  const memory = () => {
-    const kept = new Map<string, string>();
-    return { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
-  };
-  /** Web Locks as the browser runs them: one holder of a name at a time, the rest queued. */
-  const fakeLocks = () => {
-    let tail: Promise<unknown> = Promise.resolve();
-    return {
-      request: <T>(_name: string, run: () => T | Promise<T>): Promise<T> => {
-        const next = tail.then(async () => {
-          await new Promise((r) => setTimeout(r, 5));
-          return run();
-        });
-        tail = next.catch(() => undefined);
-        return next;
-      },
-    };
-  };
-  afterEach(() => vi.unstubAllGlobals());
-
-  it("hands the draft to one claim only, and takes it off the device", async () => {
-    vi.stubGlobal("window", { localStorage: memory() });
-    vi.stubGlobal("navigator", { locks: fakeLocks() });
-    saveDraft(full, Date.now());
-    const claims = await Promise.all([claimDraft(), claimDraft()]);
-    expect(claims.filter(Boolean)).toHaveLength(1);
-    expect(claims.find(Boolean)).toMatchObject({ places: full.places, startDate: full.startDate });
-    expect(await claimDraft()).toBeNull();
-  });
-
-  it("still claims once without Web Locks", async () => {
-    vi.stubGlobal("window", { localStorage: memory() });
-    vi.stubGlobal("navigator", {});
-    saveDraft(full, Date.now());
-    expect(await claimDraft()).not.toBeNull();
-    expect(await claimDraft()).toBeNull();
   });
 });

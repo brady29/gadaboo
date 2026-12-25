@@ -293,7 +293,7 @@ The bundle carries 1,797 stay units (5 city, 19 Area, 173 neighbourhood, 1,600 H
 
 ### The Data page
 
-`/data` is public and doubles as the portfolio summary: each source with its licence, attribution text, terms date, counts, freshness; the latest load and its check results; an AI enrichment panel (places enriched, the model, the prompt version, the eval scores recorded in the manifest); and a stay analytics section (coverage, snapshot dates by city, weights, attribution). It is also how the ODbL, CC BY-SA, CC BY and CDLA attribution requirements are met.
+`/data` is public and doubles as the portfolio summary: each source with its licence, attribution text, terms date, counts, freshness; the latest load and its check results; an AI enrichment panel (places enriched, the model, the prompt version, the eval scores recorded in the manifest); and a stay analytics section (coverage, snapshot dates by city, weights, attribution). It is also how the ODbL, CC BY-SA, CC BY and CDLA attribution requirements are met. The page leads with how current the data is: the API asks Overture's public release list at most once a day and says when it has a release newer than the one loaded. Sources it doesn't ask show only when they were fetched.
 
 ## Recommendations
 

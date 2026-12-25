@@ -286,9 +286,9 @@ export function inboxRepository(db: GraphClient) {
       const [row] = await db.query<{ count: number }>(q("inbox/inbound-count"), { userId, day });
       return Number(row?.count ?? 0);
     },
-    async memberByEmail(tripId: string, email: string): Promise<{ id: string; name: string | null; role: Role | null } | null> {
-      const [row] = await db.query<{ id: string; name: string | null; role: Role | null }>(q("inbox/member-by-email"), { tripId, email }, read);
-      return row ?? null;
+    async memberByEmail(tripId: string, email: string): Promise<{ id: string; name: string | null; role: Role | null; guest: boolean } | null> {
+      const [row] = await db.query<{ id: string; name: string | null; role: Role | null; guest: boolean | null }>(q("inbox/member-by-email"), { tripId, email }, read);
+      return row ? { ...row, guest: row.guest === true } : null;
     },
   };
 }

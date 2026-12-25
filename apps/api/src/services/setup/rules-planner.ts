@@ -45,9 +45,12 @@ export function createRulesPlanner(knownAreas: (cityCode: string) => KnownArea[]
       }));
       const mustCodes = new Set(input.mustDos.map((m) => m.cityCode));
 
-      // Countries share what's left of the slots; each gets at least one city.
-      const countries = answers.countries.filter((iso) => !named.some((c) => c.countryIso === iso));
-      let left = Math.max(countries.length, slots - chosen.filter((c) => !mustCodes.has(c.code)).length);
+      // Countries share what's left of the slots; each gets at least one city. A stay is one city: the first country's
+      // best-known one, unless a city or a must-do already says where it is.
+      const stay = input.shape === "stay";
+      const open = answers.countries.filter((iso) => !named.some((c) => c.countryIso === iso));
+      const countries = !stay ? open : named.length || input.mustDos.length ? [] : open.slice(0, 1);
+      let left = stay ? countries.length : Math.max(countries.length, slots - chosen.filter((c) => !mustCodes.has(c.code)).length);
       for (const [i, iso] of countries.entries()) {
         const share = Math.max(1, Math.round(left / (countries.length - i)));
         progress(`Choosing cities in ${iso}`);

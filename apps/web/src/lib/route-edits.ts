@@ -44,13 +44,21 @@ export function nightsInverse(stops: readonly Pick<StopView, "id" | "nights">[],
 export interface ChangeBarState {
   message: string;
   canUndo: boolean;
+  /** The change Undo would reverse, named whenever the bar's message is about something else. */
+  undoes: string | null;
 }
 
-/** What the change bar says: waiting for the connection wins over the last change's message. */
-export function changeBar(input: { paused: boolean; notice: string | null; undoable: number }): ChangeBarState | null {
-  if (input.paused) return { message: "You're offline. I'll save your changes, in order, when you're back online. Keep planning.", canUndo: false };
-  if (input.notice) return { message: input.notice, canUndo: input.undoable > 0 };
-  return null;
+/**
+ * What the change bar says: waiting for the connection wins over the last change's message. Undo always reverses the
+ * newest change on the stack, which isn't always the one the message is about (after "Undone: X", the next Undo
+ * reverses the change before X), so then the bar says which change it is rather than leave one Undo standing for two.
+ */
+export function changeBar(input: { paused: boolean; notice: string | null; undoable: number; next?: string | null }): ChangeBarState | null {
+  if (input.paused) return { message: "You're offline. I'll save your changes, in order, when you're back online. Keep planning.", canUndo: false, undoes: null };
+  if (!input.notice) return null;
+  const canUndo = input.undoable > 0;
+  const next = canUndo ? (input.next ?? null) : null;
+  return { message: input.notice, canUndo, undoes: next && next !== input.notice ? next : null };
 }
 
 /** The undo stack keeps the last 20 of this session's own edits. */

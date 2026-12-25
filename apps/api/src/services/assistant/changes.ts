@@ -8,13 +8,14 @@ import {
   type AssistantProposalTarget,
   type AssistantTurn,
   type ChangeSetVia,
+  type City,
   type FoundPlace,
   type Hotel,
   type Hub,
   type LibraryActivity,
   type RouteView,
 } from "@gadaboo/contracts";
-import { classifyLink, urlsIn } from "@gadaboo/rules";
+import { classifyLink, listNames, urlsIn } from "@gadaboo/rules";
 import type { AppContext } from "../../app";
 import type { AuthUser } from "../../auth";
 import { AppError, badRequest, notFound } from "../../errors";
@@ -25,7 +26,6 @@ import { findPlacesWithin, LOOKUP_BUDGET_MS, type LookupCity, type LookupInput }
 import {
   advanceVersions,
   askFirstReason,
-  checkProposal,
   describePlace,
   findProposal,
   hubKey,
@@ -42,10 +42,11 @@ import {
   type ProposalFacts,
   type ProposalInput,
 } from "./proposals";
+import { checkCards, checkChanges, type ChangeItem } from "./check";
 import { diffFor, type DiffFacts } from "./diff";
 import { trimRoute, type Seen } from "./helpers";
 import { ToolError } from "../../ai";
-import type { MemberSession } from "../members";
+import { MemberActionError, type MemberSession } from "../members";
 
 /** What propose_changes and change_plan need while one question is answered. */
 export interface ProposeContext {
@@ -163,15 +164,8 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
     return out;
   }
 
-  interface Checked {
-    view: RouteView;
-    facts: ProposalFacts;
-    accepted: { n: number; checked: CheckedProposal }[];
-    dropped: Dropped[];
-  }
-
-  /** Checks each change against the route and library as the editor sees them now. */
-  async function checkAll(routeId: string, items: { n: number; proposal: ProposalInput }[], dropped: Dropped[], pc: ProposeContext): Promise<Checked> {
+  /** What changes are checked against: the route and library as the editor sees them now. */
+  async function factsFor(routeId: string, items: ChangeItem[], pc: ProposeContext): Promise<ProposalFacts> {
     const inputs = items.map((i) => i.proposal);
     const needsLibrary = inputs.some((p) => NEEDS_LIBRARY.has(p.kind));
     const needsHotels = inputs.some((p) => p.kind === "choose_stay");
@@ -185,29 +179,14 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
       if (p.kind === "add_activity" || p.kind === "add_stop") codes.add(p.cityCode.toUpperCase());
       if (p.kind === "add_leg") for (const side of [p.from, p.to]) if (side.cityCode) codes.add(side.cityCode.toUpperCase());
     }
-    const cities = new Map<string, { code: string; name: string }>();
+    const cities = new Map<string, City>();
     await Promise.all(
       [...codes].map(async (c) => {
         const city = await repos.cities.get(c);
-        if (city) cities.set(c, { code: city.code, name: city.name });
+        if (city) cities.set(c, city);
       }),
     );
-    const facts: ProposalFacts = {
-      view,
-      activities,
-      cities,
-      hubs: await hubsFor(inputs),
-      hotels: new Map(hotels.map((h) => [h.id, { id: h.id, name: h.name, cityCode: h.cityCode, cityName: h.cityName }])),
-    };
-    const out: Dropped[] = [...dropped];
-    const accepted: { n: number; checked: CheckedProposal }[] = [];
-    for (const { n, proposal } of items) {
-      const checked = checkProposal(proposal, facts);
-      if ("reason" in checked) out.push({ n, kind: proposal.kind, reason: checked.reason });
-      else accepted.push({ n, checked });
-    }
-    out.sort((a, b) => a.n - b.n);
-    return { view, facts, accepted, dropped: out };
+    return { view, activities, cities, hubs: await hubsFor(inputs), hotels: new Map(hotels.map((h) => [h.id, h])) };
   }
 
   function pickRoute(wanted: string | undefined, pc: ProposeContext): string {
@@ -217,16 +196,22 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
     return routeId;
   }
 
-  /** Records checked changes as open cards on this answer, as many as there is room for; returns the cards and what didn't fit. */
-  async function makeCards(found: Checked, pc: ProposeContext, ask: string | null): Promise<{ made: AssistantProposal[]; dropped: Dropped[] }> {
+  /** Records changes as open cards on this answer, as many as there is room for; returns the cards and what was left out. */
+  async function makeCards(items: ChangeItem[], unread: Dropped[], facts: ProposalFacts, pc: ProposeContext, ask: string | null): Promise<{ made: AssistantProposal[]; dropped: Dropped[] }> {
     const room = Math.max(ASSISTANT_MAX_PROPOSALS - pc.made.length, 0);
-    const fits = found.accepted.slice(0, room);
-    const dropped = [
-      ...found.dropped,
-      ...found.accepted.slice(room).map(({ n, checked }) => ({ n, kind: checked.kind, reason: `That's the limit of ${ASSISTANT_MAX_PROPOSALS} suggestions per answer.` })),
-    ].sort((a, b) => a.n - b.n);
-    const places = await lookUp(fits, found.view, pc.question);
-    const made = fits.map(({ checked }): AssistantProposal => {
+    let found = checkCards(items, facts);
+    const over = found.cards.slice(room);
+    if (over.length) {
+      // Checked again without the ones that don't fit: a card can't lean on one that isn't there.
+      const kept = new Set(found.cards.slice(0, room).map((c) => c.n));
+      const { cards, dropped } = checkCards(items.filter((i) => kept.has(i.n)), facts);
+      const limit = over.map(({ n, checked }) => ({ n, kind: checked.kind, reason: `That's the limit of ${ASSISTANT_MAX_PROPOSALS} suggestions per answer.` }));
+      found = { cards, dropped: [...found.dropped, ...dropped, ...limit] };
+    }
+    const fits = found.cards;
+    const dropped = [...unread, ...found.dropped].sort((a, b) => a.n - b.n);
+    const places = await lookUp(fits, facts.view, pc.question);
+    const made = fits.map(({ checked, needs, facts: from }): AssistantProposal => {
       const place = places.get(checked);
       const change = checked.change.kind === "add_activity" && place ? { ...checked.change, place } : checked.change;
       return {
@@ -235,8 +220,8 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
         routeId: checked.routeId,
         version: checked.version,
         summary: checked.summary,
-        detail: describePlace(place),
-        diff: diffFor(change, found.facts),
+        detail: needs ?? describePlace(place),
+        diff: diffFor(change, from),
         status: "open",
         note: null,
         change,
@@ -263,8 +248,8 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
       : parseProposeInput(input, ASSISTANT_MAX_PROPOSALS - pc.made.length);
     if ("error" in parsed) throw new ToolError(parsed.error);
     const routeId = pickRoute(parsed.routeId, pc);
-    const found = await checkAll(routeId, parsed.items, parsed.dropped, pc);
-    const { made, dropped } = await makeCards(found, pc, null);
+    const facts = await factsFor(routeId, parsed.items, pc);
+    const { made, dropped } = await makeCards(parsed.items, parsed.dropped, facts, pc, null);
     return {
       suggested: made.map((p) => ({ id: p.id, summary: p.summary, detail: p.detail })),
       dropped,
@@ -282,22 +267,24 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
   }
 
   /**
-   * The change_plan tool. Checks the changes like propose_changes, then
-   * either makes them straight away as one change set (with an Undo), or,
-   * when a change must be approved first, returns cards instead. The result
-   * says which happened, so the model never claims a change that wasn't made.
+   * The change_plan tool. Checks the changes as one list, in the order they
+   * run, then either makes them straight away as one change set (with an
+   * Undo), or, when they must be approved first, returns cards instead. A list
+   * with a change that can't be made is refused whole, naming that change. The
+   * result says which happened, so the model never claims a change that wasn't
+   * made.
    */
   async function changePlan(input: unknown, pc: ChangeContext): Promise<unknown> {
     const parsed = parseChangeInput(input);
     if ("error" in parsed) throw new ToolError(parsed.error);
     const routeId = pickRoute(parsed.routeId, pc);
-    let found = await checkAll(routeId, parsed.items, parsed.dropped, pc);
+    let facts = await factsFor(routeId, parsed.items, pc);
     const shown = pc.versions.get(routeId);
-    let moved = shown != null && shown !== found.view.route.version;
+    let moved = shown != null && shown !== facts.view.route.version;
     const changedNote = () => (moved ? { planChanged: `${PLAN_CHANGED} The changes were checked again against the plan as it is now.` } : {});
 
     const asCards = async (ask: string) => {
-      const { made, dropped } = await makeCards(found, pc, ask);
+      const { made, dropped } = await makeCards(parsed.items, parsed.dropped, facts, pc, ask);
       return {
         applied: false,
         ...changedNote(),
@@ -311,24 +298,32 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
     };
 
     for (let attempt = 0; ; attempt++) {
-      if (!found.accepted.length) return { applied: false, ...changedNote(), dropped: found.dropped, note: "Nothing was changed. Fix the changes or explain why they can't be made." };
+      const { steps, refused, faults } = checkChanges(parsed.items, facts);
+      const dropped: Dropped[] = [...parsed.dropped, ...refused.map(({ n, kind, reason }) => ({ n, kind, reason })), ...faults.map(({ n, kind, reason }) => ({ n, kind, reason }))].sort((a, b) => a.n - b.n);
+      // A change the plan already has can be left out; any other that can't be made stops the list.
+      const wrong = [...parsed.dropped, ...refused.filter((r) => !r.already), ...faults].map((d) => d.n).sort((a, b) => a - b);
+      if (steps.length <= faults.length) return { applied: false, ...changedNote(), dropped, note: "Nothing was changed. Fix the changes or explain why they can't be made." };
       // Ids that no longer fit the plan after someone else's edit: ask rather than guess.
-      if (moved && found.dropped.length > parsed.dropped.length) return asCards(PLAN_CHANGED);
-      const checked = found.accepted.map((a) => a.checked);
+      if (moved && wrong.length > parsed.dropped.length) return asCards(PLAN_CHANGED);
+      if (wrong.length) {
+        const which = wrong.length === 1 ? `change ${wrong[0]}` : `changes ${listNames(wrong.map(String), wrong.length)}`;
+        return { applied: false, ...changedNote(), dropped, note: `Nothing was changed: the list is made whole or not at all, and ${which} can't be made. Fix or leave out ${which} and send the whole list again, or explain why it can't be done.` };
+      }
+      const checked = steps.map((s) => s.checked);
       const ask = pc.direct
-        ? askFirstReason(checked, found.facts, { currentRouteId: pc.currentRouteId, question: pc.question })
+        ? askFirstReason(checked, facts, { currentRouteId: pc.currentRouteId, question: pc.question })
         : "The member asked to approve every change first.";
       if (ask) return asCards(ask);
 
-      const places = await lookUp(found.accepted, found.view, pc.question);
+      const places = await lookUp(steps, facts.view, pc.question);
       const changes = checked.map((c) => (c.change.kind === "add_activity" && places.get(c) ? { ...c.change, place: places.get(c)! } : c.change));
       const session = await changeSets.sessionFor(pc.user);
       try {
-        const run = await changeSets.execute(session, { tripId: pc.tripId, routeId, expectVersion: found.view.route.version, steps: changes.map((change) => ({ change })) });
+        const run = await changeSets.execute(session, { tripId: pc.tripId, routeId, expectVersion: facts.view.route.version, steps: changes.map((change) => ({ change })) });
         const lines = checked.map((c) => pastTense(c.summary));
         const summary = changeSummary(lines, run.before, run.after);
         const changeSetId = await changeSets.record(pc.user, { tripId: pc.tripId, routeId, via: pc.via, lines, summary, run, actorName: pc.actorName });
-        const diffs = changes.map((change) => diffFor(change, found.facts)).filter((d): d is AssistantDiff => d !== null);
+        const diffs = changes.map((change, i) => diffFor(change, steps[i]!.facts)).filter((d): d is AssistantDiff => d !== null);
         const note = run.notes.join(" ") || null;
         pc.changed.push({ changeSetId, routeId, summary, lines, diffs, status: "applied", via: pc.via, note });
         if (run.after) pc.versions.set(routeId, run.after.route.version);
@@ -339,24 +334,25 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
           summary,
           changes: lines,
           ...(note ? { notes: note } : {}),
-          dropped: found.dropped,
+          dropped,
           route: run.after ? trimRoute(run.after, pc.seen) : null,
           note: "Done: the plan is changed, and the member sees it with an Undo button. Say what you changed in one line, then answer from this route (the plan as it is now: dates, checks and cost).",
         };
       } catch (e) {
         if (!(e instanceof RunFailed)) throw e;
         // The plan moved between the check and the write: check again once against the plan as it is now.
-        if (e.reason.status === 409 && e.ranBefore === 0 && attempt === 0) {
-          found = await checkAll(routeId, parsed.items, parsed.dropped, pc);
+        const changed = e.reason.status === 409 || (e.reason instanceof MemberActionError && e.reason.kind === "gone");
+        if (changed && e.ranBefore === 0 && attempt === 0) {
+          facts = await factsFor(routeId, parsed.items, pc);
           moved = true;
           continue;
         }
-        if (e.reason.status === 409) return asCards(PLAN_CHANGED);
+        if (changed) return asCards(PLAN_CHANGED);
         if (e.reason.status >= 500) throw e.reason;
         return {
           applied: false,
           error: `${e.reason.message} ${e.rolledBack ? "Nothing was changed." : "Part of it may have changed; look at the route before saying anything."}`,
-          dropped: found.dropped,
+          dropped,
         };
       }
     }

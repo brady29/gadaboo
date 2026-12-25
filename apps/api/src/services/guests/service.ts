@@ -10,6 +10,11 @@ type Log = { info(obj: unknown, msg?: string): void; warn(obj: unknown, msg?: st
  * follows the ledger merge (routes/expenses.ts): memberships (the higher role wins when both are on a trip), votes (the
  * account's own vote wins), comments, agent threads, change sets, who made what, to-dos, expenses and the taste quiz.
  * Each step is idempotent, so a claim cut short can simply be sent again.
+ *
+ * Saved places, price watches, chat (messages and how far they had read), bookings and settings come along too. Where
+ * the account has the same thing it is kept once: the account's own watch and settings, the first date a place was
+ * saved, the later chat position. repositories/ownership.ts lists all a person can have; test/ownership.test.ts
+ * fails when this leaves some of it behind.
  */
 export async function claimGuest(repos: Repositories, guestId: string, userId: string, log?: Log): Promise<ClaimResult> {
   const trips = await repos.guests.trips(guestId);
@@ -33,6 +38,15 @@ export async function claimGuest(repos: Repositories, guestId: string, userId: s
   }
   await repos.guests.moveMade(guestId, userId);
   await repos.guests.movePush(guestId, userId);
+  await repos.guests.moveSaved(guestId, userId);
+  await repos.guests.moveWatches(guestId, userId);
+  await repos.guests.moveRead(guestId, userId);
+  await repos.guests.moveMemberSettings(guestId, userId);
+  await repos.guests.moveOwn(guestId, userId);
+  await repos.guests.moveMessages(guestId, userId);
+  await repos.guests.moveNotices(guestId, userId);
+  await repos.guests.moveNamed(guestId, userId);
+  await repos.guests.moveSettings(guestId, userId);
   await repos.guests.moveCreatedBy(guestId, userId);
   await repos.guests.moveTodos(guestId, userId);
   await repos.guests.moveShown(guestId, userId);

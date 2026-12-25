@@ -9,6 +9,8 @@ export interface TelegramLink {
   tripName: string;
   userId: string | null;
   userName: string | null;
+  /** The member is a guest (one who linked before that took an account). */
+  userGuest?: boolean | null;
   role: Role | null;
   /** "Mirror chat" is on for this (group) chat. */
   mirror?: boolean | null;

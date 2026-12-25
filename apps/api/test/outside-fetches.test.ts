@@ -5,7 +5,7 @@ import { signIn, startHarness, type Harness } from "./harness";
 
 const TRIP = "asia-2027";
 const env = { APP_JWT_SECRET: "test-secret-test-secret-test-secret-123" };
-const none = { fx: null, media: null, climate: null, ideas: null, linkPreviews: null, shortLinks: null };
+const none = { fx: null, media: null, climate: null, ideas: null, linkPreviews: null, shortLinks: null, releases: null };
 
 describe("chooseFetches", () => {
   it("leaves every outside service off when NODE_ENV=test", () => {
@@ -26,8 +26,9 @@ describe("chooseFetches", () => {
       ideas: fetch,
       linkPreviews: fetch,
       shortLinks: fetch,
+      releases: fetch,
     });
-    const off = loadConfig({ ...env, NODE_ENV: "production", FX_RATES: "off", MEDIA: "off", CLIMATE: "off", IDEAS: "off", INBOX_LINK_PREVIEWS: "false" });
+    const off = loadConfig({ ...env, NODE_ENV: "production", FX_RATES: "off", MEDIA: "off", CLIMATE: "off", IDEAS: "off", DATA_RELEASES: "off", INBOX_LINK_PREVIEWS: "false" });
     expect(chooseFetches(off)).toEqual({ ...none, shortLinks: fetch });
   });
 
@@ -54,6 +55,7 @@ describe("a test app without fakes", () => {
     await owner.api.post(`/invites/${h.ownerInvite}/accept`);
 
     expect((await owner.api.get("/fx")).body).toMatchObject({ source: "table" });
+    expect((await owner.api.get("/data/releases")).body).toEqual({ releases: [] });
     expect((await owner.api.get("/climate?cities=TYO,BJS")).status).toBe(200);
     const [activity] = (await h.db.query<{ id: string }>("MATCH (a:Activity)-[:FOR]->(:Trip {id: $trip}) RETURN a.id AS id LIMIT 1", { trip: TRIP })).map((r) => r.id);
     await h.db.query("MATCH (a:Activity {id: $id}) SET a.wikidataQid = 'Q1053418', a.lat = 35.7056, a.lon = 139.7519", { id: activity });

@@ -17,15 +17,24 @@ export function saveDescription(text: string) {
   }
 }
 
-/** The words waiting for /start; taken once. */
-export function takeDescription(): string | null {
+/** The words waiting for /start, left where they are. */
+export function peekDescription(): string | null {
   try {
-    const text = window.sessionStorage.getItem(KEY);
-    window.sessionStorage.removeItem(KEY);
-    return text?.trim() || null;
+    return window.sessionStorage.getItem(KEY)?.trim() || null;
   } catch {
     return null;
   }
+}
+
+/** The words waiting for /start; taken once. */
+export function takeDescription(): string | null {
+  const text = peekDescription();
+  try {
+    window.sessionStorage.removeItem(KEY);
+  } catch {
+    /* blocked storage: there was nothing to take */
+  }
+  return text;
 }
 
 /** Cities that are also everyday words: only a capital letter makes them a place. */

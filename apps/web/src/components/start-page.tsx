@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { takeDescription } from "@/lib/describe-trip";
+import { peekDescription, takeDescription } from "@/lib/describe-trip";
+import { useAuth } from "@/lib/auth";
 import { PublicFooter } from "./public/footer";
 import { SeedStartForm } from "./seed-start";
 import { BoardHeader } from "./shell";
@@ -14,12 +15,15 @@ import { BoardHeader } from "./shell";
 export function StartPage() {
   // The words from the homepage's "Describe your trip" box, if that is where they came from.
   const [words, setWords] = useState<string | null>(null);
+  // They stay put until someone is signed in, because starting as a guest draws this page again (see SeedStartForm).
+  const { status } = useAuth();
   const taken = useRef(false);
   useEffect(() => {
-    if (taken.current) return;
-    taken.current = true;
-    setWords(takeDescription());
-  }, []);
+    if (taken.current || status === "loading") return;
+    taken.current = status === "signedIn";
+    const waiting = status === "signedIn" ? takeDescription() : peekDescription();
+    if (waiting) setWords(waiting);
+  }, [status]);
   return (
     <>
       <BoardHeader title="Start from a link or a screenshot" doc="Start from a link" width="max-w-2xl" />

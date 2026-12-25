@@ -108,5 +108,8 @@ test("a described trip goes to be read, and comes back with why when nothing can
   await page.getByLabel("Describe your trip").fill("Ten days in Portugal for 6 friends: Lisbon and Porto");
   await page.getByRole("button", { name: "Plan this", exact: true }).click();
   await expect(page).toHaveURL(/\/start$/);
+  // Signed in as a guest by now, with the words still there, whether or not something could read them.
+  await expect(page.getByText("You're planning as a guest.")).toBeVisible();
   await expect(page.getByTestId("seed-text")).toHaveValue(/Lisbon and Porto/);
+  await expect(page.getByRole("form", { name: "Start from a link or a screenshot" })).toContainText(/couldn't|can't|No places|isn't|didn't/i);
 });

@@ -69,11 +69,18 @@ export function SeedStartForm({ initial, auto = false, onCancel, onRead }: { ini
     }
   }
 
-  const started = useRef(false);
+  // Starting as a guest changes the frame around the page, which draws it again from scratch. So a guest starts here
+  // first, and the page that comes back signed in does the reading: its answer has somewhere to be shown.
+  const started = useRef<string | null>(null);
   useEffect(() => {
-    if (!auto || started.current || empty || status === "loading") return;
-    started.current = true;
-    void go();
+    if (!auto || started.current === status || empty || status === "loading") return;
+    started.current = status;
+    if (status === "signedIn") return void go();
+    setBusy(true);
+    guest.start().catch((e: unknown) => {
+      setBusy(false);
+      setError(e instanceof Error ? e.message : "That didn't work. Try again.");
+    });
     // Once, when the page knows who is here; later edits wait for the button.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auto, status, empty]);

@@ -24,7 +24,11 @@ describe("sourceStatus", () => {
   });
   it("never compares the bank's live rates with the ones the stay prices were converted at", () => {
     const live = release({ source: "boc_fx", kind: "live", latest: "2026-12-23", checkedAt: null });
-    expect(sourceStatus(bank, [live])).toEqual({ state: "live", text: "Expenses use the rates of Dec 23, 2026" });
+    const now = Date.parse("2026-12-24T12:00:00Z");
+    expect(sourceStatus(bank, [{ ...live, latest: "2026-04-30" }], now)).toEqual({ state: "failed", text: "Expenses are on old rates, of Apr 30, 2026" });
+    // The bank doesn't publish on weekends and holidays.
+    expect(sourceStatus(bank, [{ ...live, latest: "2026-12-18" }], now).state).toBe("live");
+    expect(sourceStatus(bank, [live], now)).toEqual({ state: "live", text: "Expenses use the rates of Dec 23, 2026" });
     expect(sourceStatus(bank, [{ ...live, latest: null, ok: false }]).state).toBe("failed");
   });
   it("doesn't call a source current when nobody asked its publisher", () => {

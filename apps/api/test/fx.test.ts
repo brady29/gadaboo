@@ -28,6 +28,18 @@ describe("exchange rates", () => {
     expect(rateBetween(merged, "XYZ", "CAD")).toBeNull();
     expect(parseBoc({})).toBeNull();
   });
+
+  it("takes the newest day, not the last one listed: currencies the bank dropped come back with their final day", () => {
+    // The bank's own answer on 2026-12-25, shortened.
+    const boc = parseBoc({
+      observations: [
+        { d: "2019-12-31", FXVNDCAD: { v: "0.000056" } },
+        { d: "2026-12-24", FXUSDCAD: { v: "1.4339" }, FXJPYCAD: { v: "0.008850" } },
+        { d: "2026-04-30", FXRUBCAD: { v: "0.01819" }, FXSARCAD: { v: "0.3633" } },
+      ],
+    });
+    expect(boc).toEqual({ date: "2026-12-24", cadPer: { CAD: 1, USD: 1.4339, JPY: 0.00885 } });
+  });
 });
 
 describe("rates in the API", () => {

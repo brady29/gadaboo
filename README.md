@@ -118,7 +118,7 @@ flowchart LR
   GH --> W
 ```
 
-The browser never talks to the database. Every read and write goes through the API, which maps the token to a `User` node, checks that user's `MEMBER_OF` role on the trip that owns the resource, and runs parameterised Cypher.
+The browser never talks to the database. Every read and write goes through the API, which maps the token to a `User` node, checks that user's `MEMBER_OF` role on the trip that owns the resource, and runs parameterised Cypher. Every route declares `access` in its route config, the app runs the declared guard before the handler, and a route that declares nothing can't be registered. A route that checks by its own rule declares `own` and is listed in `apps/api/test/access.test.ts` with the test that proves it.
 
 | Layer | Choice |
 |---|---|

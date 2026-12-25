@@ -37,6 +37,7 @@ const answers = (): SignupDraft => ({
   startDate: inDays(120),
   latestReturn: inDays(134),
   travellers: 2,
+  shape: null,
   savedAt: Date.now(),
 });
 

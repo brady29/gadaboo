@@ -891,3 +891,15 @@ for them:
 After setting it up, send one real email to a trip's address and check it's added straight away. If it waits for
 review instead, look at the headers Postmark sent (Postmark → Inbound → the message → Raw) and check the first
 `Received-SPF` header names an `envelope-from` on the same domain as From.
+
+## 20. How current the Data page's sources are
+
+`/data` says whether Overture has a newer release than the one loaded. When someone opens the page, the API reads
+Overture's public release list (a few hundred bytes, no key) at most once a day and keeps the answer in the graph as
+`(:SourceRelease {id: 'overture'})`. The Bank of Canada row shows the day of the rates expenses already use (`FX_RATES`).
+
+- **"Couldn't check".** The last request failed. The API log has `data releases: Overture couldn't be checked`; it tries
+  again after an hour.
+- **"Newer release out".** Run the data pipeline and load the new bundle. The page doesn't do that itself.
+- **Turning it off.** `DATA_RELEASES=off` (the default when `NODE_ENV=test`); the page then says newer releases aren't
+  being checked for.

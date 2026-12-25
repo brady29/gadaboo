@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoPlanDates, canAutoPlan, draftSummary, draftTripName, EMPTY_DRAFT, hasAnswers, parseDraft, type SignupDraft } from "./signup-draft";
+import { autoPlanDates, canAutoPlan, draftShape, draftSummary, draftTripName, EMPTY_DRAFT, hasAnswers, parseDraft, type SignupDraft } from "./signup-draft";
 
 const toronto = { code: "YTO", name: "Toronto", lat: 43.71, lon: -79.4, countryIso: "CA", countryName: "Canada" };
 const lisbon = { code: "LIS", name: "Lisbon", lat: 38.72, lon: -9.13, countryIso: "PT", countryName: "Portugal" };
@@ -9,6 +9,7 @@ const full: SignupDraft = {
     { kind: "country", country: { iso: "JP", name: "Japan", cities: 200 } },
     { kind: "city", city: lisbon },
   ],
+  shape: "tour",
   startDate: "2027-05-03",
   latestReturn: "2027-05-24",
   travellers: 4,
@@ -22,7 +23,16 @@ describe("the sign-up draft", () => {
 
   it("drops what doesn't look right and keeps the rest", () => {
     const messy = { ...full, home: { airport: { code: 7 }, city: toronto }, places: [{ kind: "city", city: { code: "X" } }, full.places[1]], startDate: "soon", travellers: 400 };
-    expect(parseDraft(JSON.stringify(messy), 2_000)).toEqual({ ...EMPTY_DRAFT, places: [full.places[1]], latestReturn: "2027-05-24", savedAt: 1_000 });
+    expect(parseDraft(JSON.stringify(messy), 2_000)).toEqual({ ...EMPTY_DRAFT, places: [full.places[1]], shape: "tour", latestReturn: "2027-05-24", savedAt: 1_000 });
+  });
+
+  it("keeps one place for one stop, and guesses the kind of trip for a draft that doesn't say", () => {
+    expect(parseDraft(JSON.stringify({ ...full, shape: "stay" }), 2_000)?.places).toEqual([full.places[0]]);
+    expect(parseDraft(JSON.stringify({ ...full, shape: "cruise" }), 2_000)?.shape).toBeNull();
+    expect(draftShape(full)).toBe("tour");
+    expect(draftShape({ places: [full.places[1]!], shape: null })).toBe("stay");
+    expect(draftShape({ places: [full.places[1]!], shape: "tour" })).toBe("tour");
+    expect(draftShape({ places: [full.places[0]!], shape: null })).toBe("tour");
   });
 
   it("forgets an old draft, an empty one and anything unreadable", () => {

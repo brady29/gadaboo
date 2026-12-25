@@ -70,6 +70,7 @@ export const NODES: Readonly<Record<string, NodeOwnership>> = {
   Hub: SHARED,
   Tag: SHARED,
   DataSource: SHARED,
+  SourceRelease: SHARED,
   StayMarket: SHARED,
   FlightPrice: SHARED,
   FxRates: SHARED,

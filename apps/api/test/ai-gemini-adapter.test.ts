@@ -162,6 +162,7 @@ describe("link lookup requests", () => {
 
 const plannerInput: PlannerInput = {
   tripName: "Peru 2027",
+  shape: "tour",
   startDate: "2027-04-27",
   latestReturn: "2027-05-08",
   totalNights: 11,

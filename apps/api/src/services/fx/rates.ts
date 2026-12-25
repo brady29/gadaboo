@@ -26,11 +26,16 @@ export function tableRates(): FxRates {
   return { source: "table", date: null, cadPer, attribution: null };
 }
 
-/** Parse the Valet group answer: { observations: [{ d: "2026-11-27", FXUSDCAD: { v: "1.3912" }, ... }] }. */
+/**
+ * Parse the Valet group answer: { observations: [{ d: "2026-11-27", FXUSDCAD: { v: "1.3912" }, ... }] }. A currency the
+ * bank stopped publishing comes back under its own last day, in no order, so the newest day is looked for.
+ */
 export function parseBoc(body: unknown): { date: string; cadPer: Record<string, number> } | null {
   const obs = (body as { observations?: Record<string, unknown>[] })?.observations;
-  const latest = Array.isArray(obs) ? obs.at(-1) : undefined;
-  if (!latest || typeof latest.d !== "string") return null;
+  if (!Array.isArray(obs)) return null;
+  const days = obs.filter((o): o is Record<string, unknown> & { d: string } => typeof o?.d === "string");
+  const latest = days.sort((a, b) => a.d.localeCompare(b.d)).at(-1);
+  if (!latest) return null;
   const cadPer: Record<string, number> = { CAD: 1 };
   for (const [key, value] of Object.entries(latest)) {
     const m = /^FX([A-Z]{3})CAD$/.exec(key);

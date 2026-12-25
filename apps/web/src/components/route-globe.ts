@@ -34,6 +34,8 @@ export type GlobeStop = {
   booked?: boolean;
   /** False to draw no dot or label, for a stop that repeats another (home, at the end of a round trip). */
   label?: boolean;
+  /** Swings the leg into this stop sideways by this share of its length: a flight straight back the way it came. */
+  bow?: number;
 };
 
 /** Everything one frame needs, worked out by the page from the scroll. */
@@ -470,7 +472,7 @@ export class RouteGlobe {
   setStops(stops: GlobeStop[]) {
     this.stops = stops;
     this.stopVecs = stops.map((s) => toVec(s.lon, s.lat));
-    this.legs = stops.slice(1).map((s, i) => legArc(this.stopVecs[i]!, this.stopVecs[i + 1]!, s.mode));
+    this.legs = stops.slice(1).map((s, i) => legArc(this.stopVecs[i]!, this.stopVecs[i + 1]!, s.mode, 64, s.bow));
     this.spots = [];
     this.changes++;
   }

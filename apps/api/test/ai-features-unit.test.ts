@@ -7,10 +7,12 @@ import { createModel, ModelError, type RoundRequest } from "../src/ai";
 import { createScriptedAdapter, type ScriptStep } from "../src/ai/scripted";
 import { createModelReader, type ReaderContext } from "../src/services/inbox/reader";
 import { WRITING_PROGRESS, createModelPlanner } from "../src/services/setup/model-planner";
+import { createRulesPlanner } from "../src/services/setup/rules-planner";
 import type { PlannerInput, PlannerTools } from "../src/services/setup/types";
 
 const plannerInput: PlannerInput = {
   tripName: "Peru 2027",
+  shape: "tour",
   startDate: "2027-04-27",
   latestReturn: "2027-05-08",
   totalNights: 11,
@@ -70,6 +72,33 @@ describe("trip setup planner", () => {
     expect(await failure([{ text: "Sorry, no." }])).toMatchObject({ reason: "unreadable", message: "The plan wasn't valid JSON" });
     expect(await failure([{ answer: { summary: 3 } }])).toMatchObject({ reason: "unreadable", message: expect.stringMatching(/^The plan didn't match the expected shape: summary/) });
     expect(await failure([{ fail: "unavailable", message: "Vertex AI is unavailable" }])).toMatchObject({ reason: "unavailable", message: "Vertex AI is unavailable" });
+  });
+
+  it("is told when the trip is one stop, and only then", async () => {
+    const briefFor = async (shape: PlannerInput["shape"]) => {
+      const scripted = createScriptedAdapter();
+      scripted.script("planner", [{ answer: plan }]);
+      const tools = { citiesInCountry: async () => [] } as unknown as PlannerTools;
+      await createModelPlanner(createModel(scripted), { name: "gemini-test" }).plan({ ...plannerInput, shape }, tools, () => undefined, { deadline: Date.now() + 60_000 });
+      return JSON.stringify(scripted.requests("planner")[0]!.transcript);
+    };
+    expect(await briefFor("stay")).toContain("one stop: a single city for the whole trip");
+    expect(await briefFor("tour")).not.toContain("kindOfTrip");
+  });
+
+  it("without a model, chooses one city in a country for one stop and several for a tour", async () => {
+    const city = (code: string, name: string, lat: number, lon: number) => ({ code, name, lat, lon, countryIso: "PE", countryName: "Peru" });
+    const tools = {
+      cityDetails: async () => [],
+      citiesInCountry: async () => [city("LIM", "Lima", -12.05, -77.04), city("CUZ", "Cusco", -13.53, -71.97), city("AQP", "Arequipa", -16.41, -71.54)],
+    } as unknown as PlannerTools;
+    const cities = async (over: Partial<PlannerInput>) =>
+      (await createRulesPlanner(() => []).plan({ ...plannerInput, ...over }, tools, () => undefined, { deadline: Date.now() + 60_000 })).cities.map((c) => c.cityCode);
+    expect(await cities({ shape: "stay" })).toEqual(["LIM"]);
+    expect((await cities({ shape: "tour" })).length).toBeGreaterThan(1);
+    // A must-do already says where the one stop is.
+    const mustDos = [{ cityCode: "CUZ", cityName: "Cusco", title: "Inti Raymi", from: "2027-05-01", to: "2027-05-01" }];
+    expect(await cities({ shape: "stay", mustDos })).toEqual([]);
   });
 
   it("stops at its deadline", async () => {

@@ -41,12 +41,14 @@ export function dataRepository(db: GraphClient) {
 
   return {
     async sources(): Promise<Omit<DataSourcesResponse, "notes">> {
-      const [sources, loads, totals, stayLoads, hotelCounts] = await Promise.all([
+      const [sources, loads, totals, stayLoads, hotelCounts, byCity, byCategory] = await Promise.all([
         db.query<SourceRow>(q("data/sources"), {}, read),
         db.query<LoadRow>(q("data/latest-load"), {}, read),
-        db.query<{ catalogue: unknown; listed: unknown; unlisted: unknown; handWritten: unknown; enriched: unknown }>(q("data/totals"), {}, read),
+        db.query<{ catalogue: unknown; listed: unknown; unlisted: unknown; handWritten: unknown; confirmed: unknown; enriched: unknown }>(q("data/totals"), {}, read),
         db.query<{ load: { stay?: unknown } }>(cypher("stay-data/load-get", db.dialect), {}, read),
         db.query<{ source: string; hotels: unknown }>(cypher("stay-data/hotels-sources-count", db.dialect), {}, read),
+        db.query<{ code: string; name: string; n: unknown }>(q("data/by-city"), {}, read),
+        db.query<{ category: string; n: unknown }>(q("data/by-category"), {}, read),
       ]);
       const hotelsBySource = new Map(hotelCounts.map((r) => [r.source, num(r.hotels)]));
       const views: DataSourceView[] = sources.map(({ source: s, activities }) => ({
@@ -89,8 +91,22 @@ export function dataRepository(db: GraphClient) {
         sources: views,
         latestLoad,
         totals: { catalogue: num(t?.catalogue), listed: num(t?.listed), unlisted: num(t?.unlisted), handWritten: num(t?.handWritten), enriched: num(t?.enriched) },
+        places: {
+          confirmed: num(t?.confirmed),
+          byCity: byCity.map((r) => ({ code: r.code, name: r.name, n: num(r.n) })),
+          byCategory: byCategory.map((r) => ({ category: r.category, n: num(r.n) })),
+        },
         stay: parseJson<DataStayView>(stayLoads[0]?.load?.stay) ?? null,
       };
+    },
+
+    /** A source's newest release as last read from its publisher; null before the first check. */
+    async release(source: string): Promise<{ latest: string; checkedAt: string } | null> {
+      const [row] = await db.query<{ latest: string; checkedAt: string }>(q("data/release-get"), { source }, read);
+      return row ?? null;
+    },
+    async setRelease(source: string, latest: string, checkedAt: string): Promise<void> {
+      await db.query(q("data/release-set"), { source, latest, checkedAt });
     },
   };
 }

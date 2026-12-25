@@ -82,6 +82,7 @@ import type { Media } from "./services/media/service";
 import type { MemberActions } from "./services/members";
 import type { Places } from "./services/places/service";
 import type { Recommend } from "./services/recommend/service";
+import type { Releases } from "./services/releases/service";
 import type { Search } from "./services/search/service";
 import type { TripSetup } from "./services/setup/service";
 import type { TelegramBot } from "./services/telegram/bot";
@@ -111,6 +112,8 @@ export interface AppContext {
   flights: FlightPrices;
   /** Exchange rates for expenses (Bank of Canada, else the built-in table). */
   fx: Fx;
+  /** What the publishers behind the catalogue have now, for the Data page. */
+  releases: Releases;
   /** Photos and clips for swipe cards (Wikimedia Commons, and clips the group shared). */
   media: Media;
   /** What each month is usually like in a city (Open-Meteo's weather archive, looked up once per city). */

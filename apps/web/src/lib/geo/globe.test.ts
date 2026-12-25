@@ -66,6 +66,16 @@ describe("globe geometry", () => {
     close(Math.hypot(...flight[0]!), 1);
   });
 
+  it("bows a flight back away from the flight out, meeting it at both ends", () => {
+    const a = toVec(-79.4, 43.71);
+    const b = toVec(135.77, 35.01);
+    const out = legArc(a, b, "flight", 10);
+    const back = legArc(b, a, "flight", 10, 0.14);
+    close(distanceKm(out[0]!, back[10]!), 0, 1e-3);
+    expect(Math.hypot(...out[5]!.map((v, i) => v - back[5]![i]!))).toBeGreaterThan(0.1);
+    close(Math.hypot(...out[5]!), Math.hypot(...back[5]!));
+  });
+
   it("caps how high a long haul rises", () => {
     expect(legLift("flight", 0.9)).toBeCloseTo(legLift("flight", 0.55));
     expect(legLift("flight", 0.2)).toBeLessThan(legLift("flight", 0.55));

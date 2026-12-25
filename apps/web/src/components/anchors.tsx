@@ -223,6 +223,10 @@ export interface Change {
   message: string;
   /** Absent when the change can't be undone from here. */
   undo?: () => void;
+  /** The change Undo reverses, when the message is about another one (after an undo, the one before it). */
+  undoes?: string | null;
+  /** A change is still being saved: Undo waits for it. */
+  busy?: boolean;
 }
 
 /** The last change, what it did, and Undo. Sticks to the bottom of the stops column. */
@@ -230,14 +234,29 @@ export function ChangeBar({ change, depth, onDismiss }: { change: Change | null;
   if (!change) return null;
   return (
     <div
-      className="sticky bottom-3 z-20 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl bg-board px-3 py-2.5 text-xs text-amber-soft shadow-xl"
+      className="sticky bottom-[calc(var(--phone-bar,0px)+0.75rem)] z-20 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl bg-board px-3 py-2.5 text-xs text-amber-soft shadow-xl"
       role="status"
       aria-live="polite"
       data-testid="change-bar"
     >
-      <span className="min-w-0 flex-1 basis-60">{change.message}</span>
+      <span className="min-w-0 flex-1 basis-60">
+        {change.message}
+        {/* Undo reverses the newest change left; when that isn't the one just described, say which it is. */}
+        {change.undo && change.undoes ? (
+          <span className="mt-0.5 block" data-testid="undo-next">
+            Undo next: {change.undoes}
+          </span>
+        ) : null}
+      </span>
       {change.undo ? (
-        <Button size="sm" variant="board" onClick={change.undo} data-testid="undo">
+        <Button
+          size="sm"
+          variant="board"
+          onClick={change.undo}
+          disabled={change.busy}
+          aria-label={change.undoes ? `Undo: ${change.undoes}` : undefined}
+          data-testid="undo"
+        >
           <UndoIcon className="h-3.5 w-3.5" />
           Undo{depth > 1 ? ` (${depth})` : ""}
         </Button>

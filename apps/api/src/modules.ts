@@ -12,6 +12,7 @@ import { createModelOrderer, type GuideOrderer } from "./services/guides/write-u
 import { createClimate } from "./services/climate/service";
 import { createFlightPrices, type FlightPricesOptions } from "./services/flights/service";
 import { createFx } from "./services/fx/service";
+import { createReleases } from "./services/releases/service";
 import { loadPicks } from "./services/ideas/picks";
 import { createIdeas } from "./services/ideas/service";
 import { basicReader, createModelReader, type InboxReader } from "./services/inbox/reader";
@@ -41,9 +42,9 @@ import { createTokenKeeper } from "./services/instagram/token";
 
 /**
  * The outside services the API fetches from on its own: exchange rates, card photos, the weather archive, Wikidata
- * city ideas, TikTok and YouTube link previews in the inbox, and short Google Maps links.
+ * city ideas, the data sources' newest releases, TikTok and YouTube link previews in the inbox, and short Google Maps links.
  */
-export type FetchName = "fx" | "media" | "climate" | "ideas" | "linkPreviews" | "shortLinks";
+export type FetchName = "fx" | "media" | "climate" | "ideas" | "linkPreviews" | "shortLinks" | "releases";
 
 /** What every module is built on: the request-independent parts of AppContext. */
 export type AppBase = Pick<
@@ -100,6 +101,7 @@ export function chooseFetches(config: Config, fakes: Partial<Record<FetchName, t
     ideas: (config.IDEAS ?? (test ? "off" : "on")) === "on",
     linkPreviews: config.INBOX_LINK_PREVIEWS ?? !test,
     shortLinks: !test,
+    releases: (config.DATA_RELEASES ?? (test ? "off" : "on")) === "on",
   };
   const pick = (name: FetchName) => fakes[name] ?? (on[name] ? fetch : null);
   return {
@@ -109,6 +111,7 @@ export function chooseFetches(config: Config, fakes: Partial<Record<FetchName, t
     ideas: pick("ideas"),
     linkPreviews: pick("linkPreviews"),
     shortLinks: pick("shortLinks"),
+    releases: pick("releases"),
   };
 }
 
@@ -169,6 +172,7 @@ export function createModules(base: AppBase, options: ModuleOptions = {}): AppMo
   // Changes made as a Member through this API's own routes: the inbox, the assistant and trip setup write only through these.
   const members = createMemberActions({ ...base, places });
   const fx = createFx({ repos, fetch: fetches.fx, log });
+  const releases = createReleases({ repos, fetch: fetches.releases, fx: fetches.fx ? fx : null, log });
   const media = createMedia({
     repos,
     fetch: fetches.media,
@@ -253,6 +257,7 @@ export function createModules(base: AppBase, options: ModuleOptions = {}): AppMo
     places,
     members,
     fx,
+    releases,
     media,
     climate,
     ideas,

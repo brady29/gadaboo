@@ -96,6 +96,21 @@ describe("trip documents", () => {
     expect((await c.editor.api.get(`/files/${visa.fileId}`)).status).toBe(404);
   });
 
+  it("tells the others nothing about a document for named people, and never who added one", async () => {
+    const heard: string[] = [];
+    const stop = h.live.connect(TRIP, { id: "listener", name: "Listener" }, { write: (chunk) => heard.push(chunk), end: () => undefined }, { silent: true });
+    heard.length = 0;
+    const hidden = (await add(c.friend, { title: "Quiet", kind: "passport" })).body;
+    await c.friend.api.patch(`/documents/${hidden.id}`, { title: "Still quiet", viewers: [c.viewer.id] });
+    await c.friend.api.del(`/documents/${hidden.id}`);
+    expect(heard).toEqual([]);
+    const shared = (await add(c.friend, { title: "Loud", kind: "ticket" })).body;
+    await c.friend.api.del(`/documents/${shared.id}`);
+    stop();
+    expect(heard).toHaveLength(2);
+    expect(heard.join()).not.toContain(c.friend.id);
+  });
+
   it("refuses other kinds of file, and what a form can't say", async () => {
     expect((await add(c.viewer, { title: "Cat" }, { data: gif(), filename: "c.gif", type: "image/gif" })).status).toBe(415);
     expect((await add(c.viewer, { kind: "ticket" })).status).toBe(400);

@@ -26,9 +26,9 @@ export function packingRoutes(app: FastifyInstance, ctx: AppContext) {
     return { ...found, role: found.role };
   }
 
-  /** Only the shared list's changes are anyone else's business. */
-  const tell = (tripId: string, item: Pick<PackingItemView, "list">, by: string) => {
-    if (item.list === "shared") ctx.notify(tripId, { kind: "packing" }, by);
+  /** Only the shared list's changes are anyone else's business, and not who made them. */
+  const tell = (tripId: string, item: Pick<PackingItemView, "list">) => {
+    if (item.list === "shared") ctx.notify(tripId, { kind: "packing" }, "");
   };
 
   async function onTrip(tripId: string, memberId: string) {
@@ -95,7 +95,7 @@ export function packingRoutes(app: FastifyInstance, ctx: AppContext) {
       createdAt: nowIso(),
     });
     if (!created) throw notFound("Trip");
-    tell(id, created, user.id);
+    tell(id, created);
     reply.status(201);
     return created;
   });
@@ -114,7 +114,7 @@ export function packingRoutes(app: FastifyInstance, ctx: AppContext) {
       ...(body.bringer !== undefined ? { bringer: body.bringer } : {}),
     });
     if (!updated) throw notFound("Item");
-    tell(tripId, updated, user.id);
+    tell(tripId, updated);
     return updated;
   });
 
@@ -126,7 +126,7 @@ export function packingRoutes(app: FastifyInstance, ctx: AppContext) {
     const { packed } = ctx.parse(packingCheckBody, req.body);
     const updated = await repos.packing.update(id, { packed });
     if (!updated) throw notFound("Item");
-    tell(tripId, updated, user.id);
+    tell(tripId, updated);
     return updated;
   });
 
@@ -136,7 +136,7 @@ export function packingRoutes(app: FastifyInstance, ctx: AppContext) {
     const { item, tripId, role } = await guardItem(user, id);
     if (item.list === "shared" && !hasRole(role, "editor")) throw forbidden("This needs the editor role on the trip");
     await repos.packing.remove(id);
-    tell(tripId, item, user.id);
+    tell(tripId, item);
     reply.status(204);
   });
 }

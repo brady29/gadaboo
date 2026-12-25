@@ -63,6 +63,21 @@ describe("packing lists", () => {
     expect((await c.viewer.api.post(`/trips/${TRIP}/packing`, { label: "x", list: "mine", bringer: c.owner.id })).status).toBe(400);
   });
 
+  it("tells the others nothing about a private item, and not who changed the shared list", async () => {
+    const heard: string[] = [];
+    const stop = h.live.connect(TRIP, { id: "listener", name: "Listener" }, { write: (chunk) => heard.push(chunk), end: () => undefined }, { silent: true });
+    heard.length = 0;
+    const mine = (await c.friend.api.post<PackingItemView>(`/trips/${TRIP}/packing`, { label: "Quiet thing", list: "mine" })).body;
+    await c.friend.api.post(`/packing/${mine.id}/check`, { packed: true });
+    await c.friend.api.del(`/packing/${mine.id}`);
+    expect(heard).toEqual([]);
+    const shared = (await c.editor.api.post<PackingItemView>(`/trips/${TRIP}/packing`, { label: "Loud thing" })).body;
+    await c.editor.api.del(`/packing/${shared.id}`);
+    stop();
+    expect(heard).toHaveLength(2);
+    expect(heard.join()).not.toContain(c.editor.id);
+  });
+
   it("the demo can look at the shared list and nothing more", async () => {
     const view = (await c.demo.get<PackingView>(`/trips/${TRIP}/packing`)).body;
     expect(view).toMatchObject({ canEdit: false, canKeepOwn: false, mine: [], suggestions: [] });

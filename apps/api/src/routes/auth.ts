@@ -43,6 +43,8 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext, options: { tur
     devLogin: config.AUTH_DEV_LOGIN,
     demo: Boolean(config.DEMO_TRIP_ID),
     external: auth.externalEnabled,
+    // Google's rating of a place, when its key is set (routes/good-to-know.ts).
+    ratings: ctx.ratings.on,
     /** Booking links go through /go/ and show "We may earn a commission". */
     affiliates: Boolean(config.AFFILIATES_JSON && Object.keys(config.AFFILIATES_JSON).length),
     guests: guestsOpen(config),

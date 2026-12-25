@@ -1,10 +1,10 @@
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { LedgerView, Me, RouteView, TodosView, TripDetail } from "@gadaboo/contracts";
+import type { DocumentsView, LedgerView, Me, PackingView, RouteView, TodosView, TripDetail } from "@gadaboo/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { crew, send, TRIP } from "./crew-kit";
-import { startHarness, type Harness } from "./harness";
+import { client, signIn, startHarness, type Harness } from "./harness";
 import { pdf } from "./upload-kit";
 
 let h: Harness;
@@ -41,7 +41,13 @@ describe("passports and entry rules", () => {
     expect((await c.owner.api.get(`/routes/${routeId}/export.txt`)).text).toBe((await c.editor.api.get(`/routes/${routeId}/export.txt`)).text);
   });
 
-  it("a second Canadian passport brings the checked rules back; clearing it all does too", async () => {
+  it("the assistant, which also answers in the group's chat, never works from one member's passport", async () => {
+    const routeId = await routeOf(c.owner);
+    const inner = await (await h.members.as({ id: c.owner.id, name: "Account Owner" })).route(routeId);
+    expect(inner.checks.visa.every((v) => v.source !== "dataset")).toBe(true);
+  });
+
+  it("clearing it brings the checked rules back, and two is the most", async () => {
     const routeId = await routeOf(c.owner);
     const plain = visas((await c.editor.api.get<RouteView>(`/routes/${routeId}`)).body);
     await c.owner.api.patch("/me", { passports: [] });
@@ -59,6 +65,26 @@ describe("passports and entry rules", () => {
   });
 });
 
+describe("a guest who makes an account", () => {
+  it("brings their own list, documents and profile", async () => {
+    const res = await h.app.inject({ method: "POST", url: "/auth/guest", payload: {} });
+    const token = (res.json() as { token: string }).token;
+    const guest = { token, api: client(h.app, token) };
+    const trip = (await guest.api.post<{ id: string }>("/trips", { name: "Guest trip", startDate: "2027-09-01" })).body.id;
+    await guest.api.post(`/trips/${trip}/packing`, { label: "Sun hat", list: "mine" });
+    await guest.api.patch("/me", { passports: ["JP"] });
+    const upload = await send(h, guest, `/trips/${trip}/documents`, [{ name: "title", value: "Visa" }, { name: "kind", value: "visa" }, { name: "file", filename: "a.pdf", type: "application/pdf", data: pdf(1) }]);
+    expect(upload.status, upload.text).toBe(201);
+    const real = await signIn(h.app, "Account Claimer");
+    expect((await real.api.post("/auth/claim", { guestToken: token })).status).toBe(200);
+    expect((await real.api.get<PackingView>(`/trips/${trip}/packing`)).body.mine.map((i) => i.label)).toEqual(["Sun hat"]);
+    const documents = (await real.api.get<DocumentsView>(`/trips/${trip}/documents`)).body.documents;
+    expect(documents).toMatchObject([{ title: "Visa", mine: true }]);
+    expect((await real.api.get(`/files/${documents[0]!.fileId}`)).status).toBe(200);
+    expect((await real.api.get<Me>("/me")).body.passports).toEqual(["JP"]);
+  });
+});
+
 describe("deleting an account", () => {
   const words = { confirm: "delete my account" };
 
@@ -69,6 +95,8 @@ describe("deleting an account", () => {
   });
 
   it("deletes trips only they were on, and hands the rest over with the sums unchanged", async () => {
+    const files = () => (existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).length : 0);
+    const filesBefore = files();
     const solo = (await c.owner.api.post<{ id: string }>("/trips", { name: "Just me", startDate: "2027-09-01" })).body.id;
     const add = (tripId: string, title: string) =>
       send(h, c.owner, `/trips/${tripId}/documents`, [{ name: "title", value: title }, { name: "kind", value: "passport" }, { name: "file", filename: "a.pdf", type: "application/pdf", data: pdf(1) }]);
@@ -90,7 +118,7 @@ describe("deleting an account", () => {
     expect(after.settleUp.map((t) => [t.from, t.cents])).toEqual(before.map((t) => [t.from, t.cents]));
     expect(after.people.map((p) => p.name)).toContain("Former member");
     expect((await c.editor.api.get<TodosView>(`/trips/${TRIP}/todos`)).body.todos.find((t) => t.title === "Buy passes")).toMatchObject({ assignee: null });
-    expect(existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).length : 0).toBe(0);
+    expect(files()).toBe(filesBefore);
 
     // Nothing left that points at them.
     const nodes = await h.db.query<{ labels: string[]; props: Record<string, unknown> }>("MATCH (n) RETURN labels(n) AS labels, properties(n) AS props");

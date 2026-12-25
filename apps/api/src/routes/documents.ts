@@ -45,9 +45,10 @@ export function documentRoutes(app: FastifyInstance, ctx: AppContext) {
     return found;
   }
 
-  const tell = (tripId: string, visibility: string, by: string) => {
-    // A document for named people says nothing to the rest, not even that it changed.
-    if (visibility === "everyone") ctx.notify(tripId, { kind: "documents" }, by);
+  const tell = (tripId: string, visibility: string) => {
+    // A document for named people says nothing to the rest, not even that it changed. One that everyone saw and is now
+    // private only says that the list changed: never which, or who did it.
+    if (visibility === "everyone") ctx.notify(tripId, { kind: "documents" }, "");
   };
 
   app.get("/trips/:id/documents", async (req): Promise<DocumentsView> => {
@@ -103,7 +104,7 @@ export function documentRoutes(app: FastifyInstance, ctx: AppContext) {
           await repos.documents.remove(documentId).catch(() => {});
           throw error;
         }
-        tell(id, visibility, user.id);
+        tell(id, visibility);
         reply.status(201);
         return toView((await guardDocument(user, documentId)).document, user, role);
       },
@@ -121,7 +122,7 @@ export function documentRoutes(app: FastifyInstance, ctx: AppContext) {
     await repos.documents.update(id, { ...(body.title ? { title: body.title } : {}), ...(body.kind ? { kind: body.kind } : {}), visibility });
     if (visibility === "everyone") await repos.documents.setViewers(id, []);
     else if (body.viewers) await repos.documents.setViewers(id, body.viewers.filter((v) => v !== user.id));
-    tell(tripId, visibility === "everyone" ? visibility : document.visibility, user.id);
+    tell(tripId, visibility === "everyone" ? visibility : document.visibility);
     return toView((await guardDocument(user, id)).document, user, role);
   });
 
@@ -133,7 +134,7 @@ export function documentRoutes(app: FastifyInstance, ctx: AppContext) {
     // The file first: without its record nothing would say who may open it.
     await ctx.files?.remove(document.fileId);
     await repos.documents.remove(id);
-    tell(tripId, document.visibility, user.id);
+    tell(tripId, document.visibility);
     reply.status(204);
   });
 }

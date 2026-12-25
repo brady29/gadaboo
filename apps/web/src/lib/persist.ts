@@ -25,6 +25,25 @@ const MAX_BYTES = 8 * 1024 * 1024;
 export const cacheKey = (userId: string) => `queries:${userId}`;
 
 /**
+ * The shape of the saved answers. Raise it in any release that changes what an answer under an existing query key
+ * looks like: a copy saved under another version is not read back, so a page is never handed the old shape (the
+ * taste chart crashed on exactly that once). Raising it costs each device its saved copy, once, until the next visit
+ * saves a new one; expenses waiting to be sent are kept apart and never lost.
+ *
+ * Copies saved before versions existed carry none and count as version 1, the shape they were saved in.
+ */
+export const CACHE_VERSION = 1;
+
+type Saved = { savedAt: number; version?: number; state: DehydratedState };
+
+/** The saved copy, if there is one in this release's shape. */
+async function readSaved(userId: string): Promise<Saved | null> {
+  const saved = await offlineStore.get<Saved>(cacheKey(userId));
+  if (!saved?.state) return null;
+  return (saved.version ?? 1) === CACHE_VERSION ? saved : null;
+}
+
+/**
  * When this visit to the app began. This module loads with the app (the sign-in code needs it), before any request
  * goes out; an answer restored from the device keeps the time it was first fetched, which is earlier.
  */
@@ -61,8 +80,8 @@ export function snapshot(client: QueryClient, now = Date.now()): DehydratedState
 }
 
 export async function restore(client: QueryClient, userId: string): Promise<{ savedAt: number } | null> {
-  const saved = await offlineStore.get<{ savedAt: number; state: DehydratedState }>(cacheKey(userId));
-  if (!saved?.state) return null;
+  const saved = await readSaved(userId);
+  if (!saved) return null;
   // hydrate never overwrites newer answers already in the cache. Answers an older version saved and this one skips
   // stay out.
   hydrate(client, { ...saved.state, queries: saved.state.queries.filter((q) => !skipped(q.queryKey)) });
@@ -93,8 +112,10 @@ export function startPersisting(client: QueryClient, userId: string): () => void
   let timer: ReturnType<typeof setTimeout> | null = null;
   const save = async () => {
     timer = null;
-    const saved = await offlineStore.get<{ savedAt: number; state: DehydratedState }>(cacheKey(userId));
-    await offlineStore.set(cacheKey(userId), { savedAt: Date.now(), state: mergeStates(saved?.state, snapshot(client)) });
+    // A copy in another version's shape is replaced, not merged into.
+    const saved = await readSaved(userId);
+    const next: Saved = { savedAt: Date.now(), version: CACHE_VERSION, state: mergeStates(saved?.state, snapshot(client)) };
+    await offlineStore.set(cacheKey(userId), next);
   };
   const unsubscribe = client.getQueryCache().subscribe((event) => {
     if (event.type !== "updated" || event.action.type !== "success") return;

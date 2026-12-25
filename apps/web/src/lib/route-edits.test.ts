@@ -37,9 +37,24 @@ describe("route edits", () => {
 
   it("says when changes are waiting for the connection before anything else", () => {
     expect(changeBar({ paused: true, notice: "Moved Kyoto", undoable: 2 })).toMatchObject({ canUndo: false, message: expect.stringMatching(/back online/) });
-    expect(changeBar({ paused: false, notice: "Moved Kyoto", undoable: 1 })).toEqual({ message: "Moved Kyoto", canUndo: true });
+    expect(changeBar({ paused: false, notice: "Moved Kyoto", undoable: 1, next: "Moved Kyoto" })).toEqual({ message: "Moved Kyoto", canUndo: true, undoes: null });
     expect(changeBar({ paused: false, notice: "Removed Osaka", undoable: 0 })!.canUndo).toBe(false);
     expect(changeBar({ paused: false, notice: null, undoable: 3 })).toBeNull();
+  });
+
+  it("names the change Undo would reverse when the message is about another", () => {
+    // After undoing a move, Undo reverses the change before it: the bar says so instead of letting one button stand
+    // for both.
+    expect(changeBar({ paused: false, notice: "Undone: Moved Kyoto after Osaka", undoable: 1, next: "Tokyo: 3 → 4 nights" })).toEqual({
+      message: "Undone: Moved Kyoto after Osaka",
+      canUndo: true,
+      undoes: "Tokyo: 3 → 4 nights",
+    });
+    expect(changeBar({ paused: false, notice: "Undone: Moved Kyoto after Osaka", undoable: 0, next: null })).toEqual({
+      message: "Undone: Moved Kyoto after Osaka",
+      canUndo: false,
+      undoes: null,
+    });
   });
 
   it("keeps the last twenty edits to undo", () => {

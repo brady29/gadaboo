@@ -337,3 +337,19 @@ it("writeFor has nothing for an idea op or a restore", () => {});
 - [ ] **Step 4:** In `runOp`, the 12 route cases become one: `session.write(writeFor(op, view)!, at)`, with `createdStopId` or `createdLegId` from `added`. The three other cases stay.
 - [ ] **Step 5:** Delete each `MemberSession` method that `grep` shows no caller for. Keep any the Inbox, Trip setup or bookings still call.
 - [ ] **Step 6:** Run `pnpm test:integration` on both databases. Expected: PASS. Tickets home and removed Stays are now previewed where they were skipped, so a check that got stricter is expected: report it. Commit.
+
+## As built
+
+Where the code differs from the tasks above. Each was ruled on while the plan ran.
+
+- **Parity test.** It runs the same list of edits twice, once over HTTP and once through `routeEdits.apply`, each on its own data. A copy of the Route would have had other Stop ids.
+- **The library endpoint** keeps its own viewer guard and read. Going through `view` would have started look-ups on every fetch.
+- **`setStay` and `plan`** check the hotel and the Idea with the role check, before the schema, as their handlers did.
+- **`record`** is `record(write, buyerId)` and answers `"recorded"`, `"gone"` or `"kept_changing"`. The Stop look-up needs a user id, and the settler never uses a Route view.
+- **A body that is not a JSON object** still answers 400 "Invalid request". Its details name the missing fields, where they said "Expected object".
+- **An unexpected error in a Member action's Route write** is logged, reported through `ctx.reportError` and answered as the 500 "Something went wrong", as the HTTP layer did before.
+- **`writeFor(op)`** takes no view. **`MemberSession.write(write, at, where?)`** takes where the caller last saw a Leg, so a Leg deleted during a run is a conflict, as before.
+- **`unplan` at a Stop that is gone** answers "gone", as `plan` does. It answered "not_found".
+- **No `MemberSession` method was deleted.** Each still has a caller, nine of them only in tests.
+- **Two tests beyond the plan.** Nothing outside the module writes a Route, and only the booking settler calls `record`.
+- **A Member action's Route write** no longer refreshes the Member's last-seen time, and has no request log line or trace span of its own.

@@ -1,12 +1,10 @@
-import type { addStopBody, RouteWrite } from "@gadaboo/contracts";
+import type { addStopBody } from "@gadaboo/contracts";
 import type { z } from "zod";
 import type { AppContext } from "../../app";
 import { badRequest, notFound, versionConflict } from "../../errors";
 import { newId } from "../../ids";
 import type { StoredRoute } from "../../repositories";
-import type { Written } from "./index";
-
-type Write<K extends RouteWrite["kind"]> = Extract<RouteWrite, { kind: K }>;
+import type { VersionedContext, Write, Written } from "./index";
 
 /**
  * Writes to a Route, its Stops and their nights. The role and the schema are checked before any of these run
@@ -19,11 +17,11 @@ export function createStopWrites({ repos, load }: Pick<AppContext, "repos"> & { 
 
   return {
     /** Rename, tags, isCurrent. */
-    async patchRoute({ routeId, body }: Write<"patchRoute">, version: number): Promise<Written> {
+    async patchRoute({ routeId, body }: Write<"patchRoute">, { version }: VersionedContext): Promise<Written> {
       return written(await repos.routes.patch(routeId, version, { name: body.name, tags: body.tags, makeCurrent: body.isCurrent === true }));
     },
 
-    async addStop({ routeId, body: sent }: Write<"addStop">, version: number): Promise<Written> {
+    async addStop({ routeId, body: sent }: Write<"addStop">, { version }: VersionedContext): Promise<Written> {
       // The schema filled in the nights and the way of arriving when they were left out.
       const body = sent as Omit<z.output<typeof addStopBody>, "version">;
       const [stored, city] = await Promise.all([load(routeId), repos.cities.get(body.cityCode)]);
@@ -47,7 +45,7 @@ export function createStopWrites({ repos, load }: Pick<AppContext, "repos"> & { 
       return { ...written(saved), added: stopId };
     },
 
-    async reorder({ routeId, stopIds }: Write<"reorder">, version: number): Promise<Written> {
+    async reorder({ routeId, stopIds }: Write<"reorder">, { version }: VersionedContext): Promise<Written> {
       const stored = await load(routeId);
       if (stored.route.version !== version) throw versionConflict(stored.route.version);
       const current = new Set(stored.stops.map((s) => s.id));
@@ -59,7 +57,7 @@ export function createStopWrites({ repos, load }: Pick<AppContext, "repos"> & { 
     },
 
     /** Nights for several Stops at once. */
-    async setNights({ routeId, nights }: Write<"setNights">, version: number): Promise<Written> {
+    async setNights({ routeId, nights }: Write<"setNights">, { version }: VersionedContext): Promise<Written> {
       const stored = await load(routeId);
       if (stored.route.version !== version) throw versionConflict(stored.route.version);
       const current = new Set(stored.stops.map((s) => s.id));
@@ -71,11 +69,11 @@ export function createStopWrites({ repos, load }: Pick<AppContext, "repos"> & { 
     },
 
     /** Nights, travel mode, travel note, notes and costs. */
-    async patchStop({ stopId, body }: Write<"patchStop">, version: number): Promise<Written> {
+    async patchStop({ stopId, body }: Write<"patchStop">, { version }: VersionedContext): Promise<Written> {
       return written(await repos.routes.patchStop(stopId, version, body));
     },
 
-    async deleteStop({ stopId }: Write<"deleteStop">, version: number): Promise<Written> {
+    async deleteStop({ stopId }: Write<"deleteStop">, { version }: VersionedContext): Promise<Written> {
       return written(await repos.routes.deleteStop(stopId, version));
     },
   };

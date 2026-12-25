@@ -34,12 +34,31 @@ export interface RouteEdits {
 
 export type RouteEditsContext = Pick<AppContext, "repos" | "guards" | "notify" | "ideas" | "media">;
 
+/** One kind of Route write. */
+export type Write<K extends RouteWrite["kind"]> = Extract<RouteWrite, { kind: K }>;
+
 /** What a kind's own function answers. */
 export interface Written {
   /** False when the Route's version had moved on, so nothing was saved. */
   saved: boolean;
   /** The id of the Stop or Leg it made. */
   added?: string;
+}
+
+/** Who is making the write, and what checking their role found. Every kind's own function gets this beside the write. */
+export interface WriteContext {
+  editor: Editor;
+  role: Role;
+  tripId: string;
+  routeId: string;
+  /** The Stop the write is on. Null for a write to the Route itself and for a Leg home. */
+  stopId: string | null;
+}
+
+/** The same for every kind but `plan` and `unplan`, which take no version. */
+export interface VersionedContext extends WriteContext {
+  /** The Route's version as the Member last saw it. */
+  version: number;
 }
 
 export function createRouteEdits(ctx: RouteEditsContext): RouteEdits {
@@ -62,28 +81,54 @@ export function createRouteEdits(ctx: RouteEditsContext): RouteEdits {
     return built;
   }
 
-  /** Checks the role on what the write names, and finds the Route it is on. */
-  function guard(editor: Editor, write: RouteWrite) {
-    if ("routeId" in write) return guards.route(editor, write.routeId, "editor");
-    if ("stopId" in write) return guards.stop(editor, write.stopId, "editor");
-    throw new Error("not moved yet");
-  }
-
-  /** Runs the kind's own checks and its write. `version` is a number for every kind that needs one: `parseWrite` saw to it. */
-  function make(write: RouteWrite, version: number): Promise<Written> {
+  /** Checks the role on what this kind of write changes, and finds the Route it is on. Other ids it carries don't count. */
+  async function guard(editor: Editor, write: RouteWrite): Promise<WriteContext> {
     switch (write.kind) {
       case "patchRoute":
-        return stops.patchRoute(write, version);
       case "addStop":
-        return stops.addStop(write, version);
       case "reorder":
-        return stops.reorder(write, version);
       case "setNights":
-        return stops.setNights(write, version);
+      case "addHomeLeg": {
+        const { role, tripId, routeId } = await guards.route(editor, write.routeId, "editor");
+        return { editor, role, tripId, routeId, stopId: null };
+      }
       case "patchStop":
-        return stops.patchStop(write, version);
       case "deleteStop":
-        return stops.deleteStop(write, version);
+      case "addLeg":
+      case "setStay":
+      case "removeStay":
+      case "plan":
+      case "unplan": {
+        const { role, tripId, routeId } = await guards.stop(editor, write.stopId, "editor");
+        return { editor, role, tripId, routeId, stopId: write.stopId };
+      }
+      case "patchLeg":
+      case "deleteLeg": {
+        const { role, tripId, routeId, stopId } = await guards.leg(editor, write.legId, "editor");
+        return { editor, role, tripId, routeId, stopId };
+      }
+    }
+  }
+
+  /** Runs the kind's own checks and its write. */
+  async function make(write: RouteWrite, found: WriteContext, version: number | undefined): Promise<Written> {
+    // Planning an Idea takes no version.
+    if (write.kind === "plan" || write.kind === "unplan") throw new Error("not moved yet");
+    if (version === undefined) throw new Error(`${write.kind} needs a version, and its schema let it through without one`);
+    const at: VersionedContext = { ...found, version };
+    switch (write.kind) {
+      case "patchRoute":
+        return stops.patchRoute(write, at);
+      case "addStop":
+        return stops.addStop(write, at);
+      case "reorder":
+        return stops.reorder(write, at);
+      case "setNights":
+        return stops.setNights(write, at);
+      case "patchStop":
+        return stops.patchStop(write, at);
+      case "deleteStop":
+        return stops.deleteStop(write, at);
       default:
         throw new Error("not moved yet");
     }
@@ -97,10 +142,11 @@ export function createRouteEdits(ctx: RouteEditsContext): RouteEdits {
 
     async apply(editor, write, version) {
       if (editor.isDemo) throw forbidden("The demo account is read-only");
-      const { role, routeId, tripId } = await guard(editor, write);
+      const found = await guard(editor, write);
+      const { role, routeId, tripId } = found;
       const parsed = parseWrite(write, version);
       if (!parsed.success) throw badRequest("Invalid request", parsed.error.flatten());
-      const { saved, added } = await make(parsed.write, parsed.version as number);
+      const { saved, added } = await make(parsed.write, found, parsed.version);
       if (!saved) throw versionConflict((await load(routeId)).route.version);
       ctx.notify(tripId, { kind: "route", routeId }, editor.id);
       return { view: await viewAs(role, routeId), added: added ?? null };

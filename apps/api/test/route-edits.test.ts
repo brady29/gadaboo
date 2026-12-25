@@ -133,6 +133,16 @@ describe("route edits: refusals", () => {
     expect(heard.changes).toEqual([]);
   });
 
+  it("checks a write to a Stop on that Stop, whatever other Route it also names", async () => {
+    const before = await route();
+    // The stranger may edit a Route of their own, and names it beside a Stop on someone else's.
+    const own = await stranger.api.post<{ id: string; routeId: string }>("/trips", { name: "Edits elsewhere", startDate: "2027-09-01" });
+    expect(own.status).toBe(201);
+    const both = { kind: "patchStop", stopId: before.stops[0]!.id, routeId: own.body.routeId, body: { notes: "Not theirs to write" } } as RouteWrite;
+    expect(told(await refusal(h.routeEdits.apply(stranger, both, before.route.version)))).toMatchObject({ status: 404, code: "not_found", message: "Stop not found" });
+    expect(await route()).toEqual(before);
+  });
+
   it("tells the demo account it is read-only before anything else", async () => {
     const e = await refusal(h.routeEdits.apply({ id: stranger.id, isDemo: true }, { kind: "deleteStop", stopId: "st-never-was" }));
     expect(told(e)).toMatchObject({ status: 403, code: "forbidden", message: "The demo account is read-only" });

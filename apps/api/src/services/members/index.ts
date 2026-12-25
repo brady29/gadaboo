@@ -278,11 +278,29 @@ export type MemberActionsContext = Pick<AppContext, "auth" | "inject" | "repos" 
 export function createMemberActions(ctx: MemberActionsContext) {
   const { repos } = ctx;
 
-  async function as(member: Member): Promise<MemberSession> {
-    const token = await ctx.auth.issue({ id: member.id, name: member.name, isDemo: member.isDemo || member.id === DEMO_USER_ID }, "10m");
+  /**
+   * `successor` is for work that can outlive its Member: a guest who signs up part way through is deleted, and their
+   * trips go to the account. It is asked when a request is refused; given an account, the request is sent again as
+   * that account and so is everything after it. A refusal comes before anything is written, so nothing happens twice.
+   */
+  async function as(first: Member, options: { successor?: () => Promise<string | null> } = {}): Promise<MemberSession> {
+    let member = first;
+    const issue = () => ctx.auth.issue({ id: member.id, name: member.name, isDemo: member.isDemo || member.id === DEMO_USER_ID }, "10m");
+    let token = await issue();
+    /** Whether someone else has taken over from the Member the work was refused for; the session is theirs from then on. */
+    async function succeeded(refused: string): Promise<boolean> {
+      // Another request of this session may have found out already.
+      if (member.id !== refused) return true;
+      const id = await options.successor?.();
+      if (!id || id === refused) return false;
+      member = { id, name: null };
+      token = await issue();
+      return true;
+    }
 
     /** One request to this API as the Member. A refusal becomes a MemberActionError with the route's message. */
     async function send<T>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", url: string, payload?: object): Promise<T> {
+      const as = member.id;
       const res = await ctx.inject({ method, url, ...(payload !== undefined ? { payload } : {}), headers: { authorization: `Bearer ${token}` } });
       let body: { error?: { code?: ErrorCode; message?: string; details?: unknown } } | undefined;
       try {
@@ -293,6 +311,7 @@ export function createMemberActions(ctx: MemberActionsContext) {
       if (res.statusCode < 400) return body as T;
       const error = body?.error ?? {};
       const message = error.message ?? `Request failed (${res.statusCode})`;
+      if ([401, 403, 404].includes(res.statusCode) && (await succeeded(as))) return send<T>(method, url, payload);
       if (res.statusCode >= 500) throw new AppError(res.statusCode, error.code ?? "internal", message, error.details);
       throw new MemberActionError(kindOf(res.statusCode), oneSentence(message, error.details), error.details);
     }
@@ -316,8 +335,10 @@ export function createMemberActions(ctx: MemberActionsContext) {
 
     /** The route a stop is on. */
     async function routeOfStop(stopId: string): Promise<string> {
-      const row = await repos.access.stopRole(stopId, member.id);
+      const as = member.id;
+      const row = await repos.access.stopRole(stopId, as);
       if (!row?.routeId) throw stopGone();
+      if (!row.role && (await succeeded(as))) return routeOfStop(stopId);
       if (!row.role) throw new MemberActionError("not_found", "Stop not found");
       return row.routeId;
     }
@@ -463,7 +484,9 @@ export function createMemberActions(ctx: MemberActionsContext) {
       });
 
     return {
-      member,
+      get member() {
+        return member;
+      },
       read,
       route,
       trip: (tripId) => read<TripDetail>(`/trips/${enc(tripId)}`),

@@ -502,6 +502,48 @@ function heldModel() {
   };
 }
 
+describe("trip setup for a guest who signs up while it runs", () => {
+  let h: Harness;
+  const held = heldModel();
+
+  beforeAll(async () => {
+    h = await startHarness({ modelAdapter: held.model });
+  });
+  afterAll(async () => {
+    held.release();
+    await h?.close();
+  });
+
+  it("finishes the plan on the account's trip", async () => {
+    const started = await h.app.inject({ method: "POST", url: "/auth/guest", payload: {} });
+    const guest = started.json() as { token: string; user: { id: string } };
+    const asGuest = client(h.app, guest.token);
+    const tripId = (await asGuest.post<{ id: string }>("/trips", quiz)).body.id;
+    held.hold();
+    const run = asGuest.post<TripSetupResult>(`/trips/${tripId}/setup`);
+    await held.inside;
+
+    const ana = await signIn(h.app, "Signs up early");
+    expect((await ana.api.post("/auth/claim", { guestToken: guest.token })).status).toBe(200);
+    // The account sees the plan it signed up for still in progress.
+    expect((await ana.api.get<TripSetupStatus>(`/trips/${tripId}/setup`)).body.state).toBe("running");
+
+    held.release();
+    expect((await run).status).toBe(200);
+    const done = (await ana.api.get<TripSetupStatus>(`/trips/${tripId}/setup`)).body;
+    expect(done.state).toBe("done");
+    expect(done.result?.stays.map((s) => s.name)).toEqual(["Asakusa"]);
+    const route = (await ana.api.get<RouteView>(`/routes/${done.result!.routeId}`)).body;
+    expect(route.stops.map((x) => x.city.code)).toEqual(["TYO", "UKY", "OSA"]);
+    const ideas = (await ana.api.get<{ title: string }[]>(`/trips/${tripId}/activities`)).body;
+    expect(ideas.some((i) => i.title.startsWith("Ramen crawl"))).toBe(true);
+    // One owner, and nothing left in the guest's name.
+    expect((await ana.api.get<TripDetail>(`/trips/${tripId}`)).body.members).toEqual([expect.objectContaining({ id: ana.id, role: "owner" })]);
+    const [left] = await h.db.query<{ n: number }>("MATCH (n) WHERE n.id = $id OR n.createdBy = $id RETURN count(n) AS n", { id: guest.user.id });
+    expect(Number(left!.n)).toBe(0);
+  });
+});
+
 describe("trip setup once the AI allowance is used", () => {
   let h: Harness;
   let owner: Awaited<ReturnType<typeof signIn>>;

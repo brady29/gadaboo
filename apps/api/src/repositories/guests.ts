@@ -47,6 +47,15 @@ export function guestsRepository(db: GraphClient) {
       const [row] = await db.query<{ moved: unknown }>(q("guests/taste"), { guestId, userId });
       return row?.moved === true;
     },
+    /** Notes on the guest's trips which account took them over. */
+    async stampClaimed(guestId: string, userId: string, tripIds: string[]): Promise<void> {
+      if (tripIds.length) await db.query(q("guests/stamp-claimed"), { guestId, userId, tripIds });
+    },
+    /** The account that took this trip over from this guest; null when nobody has. */
+    async claimedBy(tripId: string, guestId: string): Promise<string | null> {
+      const [row] = await db.query<{ userId: string | null }>(q("guests/claimed-by"), { tripId, guestId }, read);
+      return row?.userId ?? null;
+    },
     /** Deletes the guest node with its agent threads and browsers. Only ever a guest. */
     async remove(guestId: string): Promise<void> {
       await db.query(q("guests/delete"), { guestId });

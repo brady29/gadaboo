@@ -35,4 +35,32 @@ export default tseslint.config(
     plugins: { "react-hooks": reactHooks },
     rules: reactHooks.configs.recommended.rules,
   },
+  {
+    // The web names its endpoints: call() builds the request from the table in contracts. Only these files still need
+    // the old helpers: api.ts has them, call.ts is built on them, and the other three send a path they did not write.
+    files: ["apps/web/src/**/*.{ts,tsx}"],
+    ignores: [
+      "apps/web/src/lib/api.ts",
+      "apps/web/src/lib/call.ts",
+      "apps/web/src/lib/route-save.ts",
+      "apps/web/src/lib/outbox.ts",
+      "apps/web/src/lib/event-stream.ts",
+      "apps/web/src/**/*.test.*",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              // @/lib/api, ./api, ../api, ../lib/api and deeper.
+              regex: "^(@/|(\\.{1,2}/)+)(lib/)?api(\\.[jt]s)?$",
+              importNames: ["api", "upload", "download", "request"],
+              message: "Name the endpoint in packages/contracts/src/endpoints.ts and use call().",
+            },
+          ],
+        },
+      ],
+    },
+  },
 );

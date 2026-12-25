@@ -116,6 +116,7 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
   const [claimError, setClaimError] = useState<string | null>(null);
   const [claimAttempt, setClaimAttempt] = useState(0);
   const claiming = useRef(false);
+  const wasSignedIn = useRef(false);
 
   // Register the token getter during the first render: child components'
   // effects (and their queries) run before this provider's effects.
@@ -140,9 +141,21 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
     setClerkHint(clerkEnabled && clerkSessionHint(document.cookie));
     setLocalToken(storage.get(TOKEN_KEY));
     const onOnline = () => setAttempt((n) => n + 1);
+    // Signed out, or in as someone else, in another tab: this one lets go of the account too, so it can't save that
+    // account's answers on the device again.
+    const onStorage = (e: StorageEvent) => {
+      if ((e.key !== TOKEN_KEY && e.key !== null) || e.newValue === (localRef.current ?? null)) return;
+      queryClient.clear();
+      localRef.current = e.newValue;
+      setLocalToken(e.newValue);
+    };
     window.addEventListener("online", onOnline);
-    return () => window.removeEventListener("online", onOnline);
-  }, [clerkEnabled]);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [clerkEnabled, queryClient]);
 
   // Opened from the saved copy: as soon as any request gets an answer again (the network came back, or a VPN was
   // turned on without the browser noticing a change), check the account again so the app leaves offline mode.
@@ -176,6 +189,9 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
     // Wait for Clerk only when it may have a session to report, or to keep the token-first order below.
     if (!clerk.loaded && (clerkHint || localToken)) return;
     if (!localToken && !clerk.signedIn) {
+      // A session that ended by itself: what it had read isn't for whoever signs in next.
+      if (wasSignedIn.current) queryClient.clear();
+      wasSignedIn.current = false;
       setMe(null);
       setOffline(false);
       setStatus("signedOut");
@@ -185,6 +201,7 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
     let cancelled = false;
     const signedIn = (user: Me) => {
       storage.set(ME_KEY, savedMe(user));
+      wasSignedIn.current = true;
       setMe(user);
       setOffline(false);
       setStatus("signedIn");
@@ -291,7 +308,7 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
       },
       async agree() {
         const user = await api<Me>("/me/agreement", { method: "POST", body: { version: TERMS_VERSION, oldEnough: true } });
-        storage.set(ME_KEY, JSON.stringify(user));
+        storage.set(ME_KEY, savedMe(user));
         setMe(user);
       },
       async startAsGuest(turnstileToken) {

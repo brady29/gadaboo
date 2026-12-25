@@ -58,6 +58,9 @@ export function documentsRepository(db: GraphClient) {
     async count(tripId: string): Promise<number> {
       return num((await db.query<{ n: unknown }>(q("documents/count"), { tripId }, read))[0]?.n);
     },
+    async countMine(userId: string): Promise<number> {
+      return num((await db.query<{ n: unknown }>(q("documents/count-mine"), { userId }, read))[0]?.n);
+    },
     async create(tripId: string, props: DocumentProps): Promise<boolean> {
       return (await db.query(q("documents/create"), { tripId, props })).length > 0;
     },
@@ -71,6 +74,10 @@ export function documentsRepository(db: GraphClient) {
     },
     async remove(id: string): Promise<void> {
       await db.query(q("documents/delete"), { id });
+    },
+    /** The files that will go with someone's documents when they leave, to delete before the records do. */
+    async leaving(tripId: string, userId: string): Promise<string[]> {
+      return (await db.query<{ fileId: string }>(q("documents/leaving"), { tripId, userId }, read)).map((r) => String(r.fileId));
     },
     /** Someone left: returns the files that went with their documents. */
     async leave(tripId: string, userId: string): Promise<string[]> {

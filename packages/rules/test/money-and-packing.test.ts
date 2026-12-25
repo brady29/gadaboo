@@ -60,6 +60,10 @@ describe("splitting a receipt by item", () => {
     expect(withoutCardNumbers("Cafe Luna ****1234")).toBe("Cafe Luna");
     expect(withoutCardNumbers("Uber card ending in 9876")).toBe("Uber");
     expect(withoutCardNumbers("Transfer acct 00123")).toBe("Transfer");
+    expect(withoutCardNumbers("Transfer to 123456")).toBe("Transfer");
+    expect(withoutCardNumbers("Cafe Luna VISA 4242")).toBe("Cafe Luna");
+    expect(withoutCardNumbers("Cafe Luna x4242")).toBe("Cafe Luna");
+    for (const joined of ["4242.4242.4242.4242", "4242/4242/4242/4242", "4242\u20114242\u20114242\u20114242"]) expect(withoutCardNumbers(`Paid ${joined}`)).toBe("Paid");
   });
 });
 

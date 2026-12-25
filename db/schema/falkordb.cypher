@@ -147,3 +147,6 @@ GRAPH.CONSTRAINT CREATE UNIQUE NODE HandyNote PROPERTIES 1 id;
 
 // The first-party funnel: a count per UTC day and step, with nothing about who.
 GRAPH.CONSTRAINT CREATE UNIQUE NODE FunnelCount PROPERTIES 1 id;
+
+// Deleted accounts: a hash of the id and when, so tokens made before that are refused.
+GRAPH.CONSTRAINT CREATE UNIQUE NODE DeletedAccount PROPERTIES 1 id;

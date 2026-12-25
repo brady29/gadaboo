@@ -47,7 +47,7 @@ ${OPERATOR ? `${OPERATOR} runs Gadaboo and is the person or company responsible 
 - **Notification addresses**: your browser's or phone's push address if you turn on push, and the link to your Telegram or Instagram account if you connect it.
 - **Technical records**: requests to the site with your IP address, and how much you use the AI features, to keep limits fair.
 
-A guest account has no name or email address on it.
+A guest account has no name or email address on it unless you add one.
 
 Some of this can be sensitive, such as allergies, a diet that follows a religion, or a passport. Add only what you want kept.
 
@@ -67,7 +67,7 @@ Mostly from you. Some comes from other people on your trip, who may add your nam
 | Push notifications | Your device's push address | Your consent, through your browser or phone |
 | Emails about your trips | Email address, trip details | It's part of planning the trip; turn each kind off in your account |
 | Keeping the site safe, finding faults and limiting abuse | IP address, error reports, use of AI features | Our legitimate interest in a site that works and isn't abused |
-| Seeing how many people get through each step | A count for each day and step, with nothing about who | It isn't personal information |
+| Seeing how many people get through each step | A count for each day and step, with nothing about who. Your account keeps a yes once you've voted on a friend's trip, so it counts once. A browser set to Do Not Track isn't counted | Our legitimate interest in seeing where people get stuck |
 
 Gadaboo doesn't make decisions about you by computer alone that affect your rights, and your information isn't used to build advertising profiles.
 
@@ -81,7 +81,7 @@ Everyone on a trip can see its route, ideas, comments, chat, expenses and inbox.
 - **Booking references and seats** are shown to owners and editors, not viewers.
 - **Documents** are shown to everyone on the trip or only to the people picked, whichever the person who added them chose.
 - **Your own packing list** is shown only to you. The shared one is for everyone.
-- **How to pay you back** is shown only to people on the trip who owe you money.
+- **How to pay you back** is shown only to people on the trip who owe you money. A debt that only they wrote down doesn't count.
 - **Your passport country** is shown to nobody else. If you add a photo of a passport as a document, the people you pick can open it.
 - **Door codes and other notes to keep at hand** are for everyone on the trip, and never part of a shared link.
 
@@ -93,7 +93,7 @@ If you connect Gadaboo to an AI app such as Claude or ChatGPT, that app can read
 
 When you ask the Gadaboo agent something, set up a trip, start from a link, upload a file to be read, use the camera or forward an email, the text or file goes to an AI provider. That is Google (Gemini) or Anthropic (Claude), depending on how this site is set up; the [data page](/data) says which is in use. For questions about your trip, details of the trip and of the people on it go too.
 
-Photos taken with the camera page, voice clips, files sent to the inbox, and pictures of receipts and bank statements are passed on to be read and aren't kept as files by Gadaboo. Card and account numbers are taken out of what was read from a statement, but the picture itself goes to the AI provider as you send it, so crop out what it doesn't need. Trip documents aren't sent to the AI. AI can be wrong, so check what matters.
+Photos taken with the camera page, voice clips, files sent to the inbox, and pictures of receipts and bank statements are passed on to be read and aren't kept as files by Gadaboo. Numbers that look like cards or accounts are taken out of what was read from a statement, but the picture itself goes to the AI provider as you send it, so crop out what it doesn't need. Trip documents aren't sent to the AI. AI can be wrong, so check what matters.
 
 ## Who else handles it
 
@@ -112,7 +112,7 @@ These companies do work for Gadaboo or are used by a feature. They get what that
 | Sentry, Grafana | Error reports and performance records, set up to leave out who you are, page contents and form data |
 | OpenFreeMap, Wikimedia, Flickr | Maps and photos. Your browser asks them directly, so they see your IP address |
 | YouTube, TikTok, Instagram | Clips, after you say they may play |
-| Google Maps | A place's rating, when you ask for it: the name, city and position of the place, not your name |
+| Google Maps | A place's rating, when you open the place, if this site has ratings on: the name, city and position of the place, not your name |
 | Weather, place and flight price services | The city, place or route being looked up, not your name |
 
 Not every one is switched on all the time. They have privacy policies of their own. Gadaboo may also give information to the authorities when the law requires it, or to protect someone from serious harm. If Gadaboo passes to someone else, your information would go with it under this policy, and you would be told first.
@@ -131,6 +131,7 @@ There are no advertising or analytics cookies, so there is no cookie banner. Wha
 | Display choices, such as light or dark | Showing the site the way you left it | Until you clear them |
 | A trip you started on the homepage, and votes on an invite | So nothing is lost when you sign up | Up to seven days for the trip |
 | Copies of your trips | Reading them offline | Until you sign out |
+| Expenses you added offline | Sending them when you're back online | Until they are sent, or you delete your account |
 | Your answer about clips | So you're asked once | Until you change it |
 | Cookies from YouTube, TikTok or Instagram | Set by them when a clip plays | They decide |
 
@@ -150,6 +151,7 @@ Links to booking sites open on those sites, with the search filled in: cities, d
 - **Trips** stay until an owner deletes them. That removes the trip for everyone on it, along with its files.
 - **Guest accounts** are deleted after 30 days without a visit, with the trips only they are on.
 - **Request logs** include IP addresses and are kept for as long as the hosting service's log settings say.
+- **A deleted account** leaves a scrambled code and a date, so an old sign-in can't bring it back.
 - **Backups** of the database are made daily and thinned out over time. Something you deleted can remain in one for up to about 12 months.
 
 ## Your rights and choices
@@ -159,7 +161,7 @@ You can:
 - **See and correct** most of it yourself, on your trips and your [account page](/me).
 - **Take back a yes** under Privacy choices on your [account page](/me): stop clips playing and delete your food notes. Location, camera, microphone and push are switched off in your browser's or phone's settings.
 - **Turn off emails** on the same page, one kind at a time.
-- **Delete your account** on your [account page](/me#delete). Trips only you are on go with it. On other trips, what you added for the group stays without your name, and your part of the expenses stays under "Former member" so the sums still work. If your sign-in at Clerk can't be removed at the same moment, the page tells you, and we remove it when you ask.
+- **Delete your account** on your [account page](/me#delete). Trips only you are on go with it, and so do your votes, comments, chat messages and photos, private packing lists and private documents everywhere. On other trips, what else you added for the group stays without your name, except where someone typed it or it is inside a forwarded email, and your part of the expenses stays under "Former member" so the sums still work. If your sign-in at Clerk can't be removed at the same moment, the page tells you, and we remove it when you ask.
 - **Ask for a copy** of your information in a form you can take elsewhere, ask what is kept, ask for a mistake to be fixed, or object to a use.
 
 ${PRIVATELY} We'll answer within 30 days. We may first need to check that it's you. Asking is free, and nothing gets worse for you because you asked.

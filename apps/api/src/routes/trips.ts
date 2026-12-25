@@ -25,7 +25,7 @@ import { budgetPerPerson, draftRoute, tripShape } from "@gadaboo/rules";
 import { arriveModes } from "../services/leg-evidence";
 import { AiLimitError } from "../services/ai-budget";
 import { newToken } from "../ids";
-import { leaveTrip } from "../services/account";
+import { deleteTrip, leaveTrip } from "../services/account";
 import { buildRouteView, summarize } from "../services/route-view";
 import { checkGuestTripLimit } from "../services/guests/access";
 
@@ -209,9 +209,7 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
     const { id } = ctx.parse(idParams, req.params);
     await guards.trip(user, id, "owner");
     if (config.DEMO_TRIP_ID && id === config.DEMO_TRIP_ID) throw badRequest("This is the demo's trip, so it can't be deleted. Archive it instead.");
-    await repos.trips.remove(id);
-    // The bytes of its photos and documents go too. The trip is already gone, so a failure here only leaves bytes behind.
-    await ctx.files?.removeTrip(id).catch((err: unknown) => req.log.warn({ err: String(err), tripId: id }, "trip delete: removing its files failed"));
+    await deleteTrip({ repos, files: ctx.files }, id, req.log);
     // Anyone with it open is sent back to their trips.
     ctx.notify(id, { kind: "deleted" }, user.id);
     reply.status(204);

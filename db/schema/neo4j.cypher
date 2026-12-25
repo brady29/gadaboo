@@ -142,3 +142,6 @@ CREATE CONSTRAINT handy_note_id IF NOT EXISTS FOR (n:HandyNote) REQUIRE n.id IS 
 
 // The first-party funnel: a count per UTC day and step, with nothing about who.
 CREATE CONSTRAINT funnel_count_id IF NOT EXISTS FOR (n:FunnelCount) REQUIRE n.id IS UNIQUE;
+
+// Deleted accounts: a hash of the id and when, so tokens made before that are refused.
+CREATE CONSTRAINT deleted_account_id IF NOT EXISTS FOR (n:DeletedAccount) REQUIRE n.id IS UNIQUE;

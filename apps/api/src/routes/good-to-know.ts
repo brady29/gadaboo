@@ -34,6 +34,17 @@ export function goodToKnowRoutes(app: FastifyInstance, ctx: AppContext) {
     return { countries: [...countries.values()], homeCity: home?.name ?? null, ...ctx.countries.source };
   });
 
+  // The day's lookups are shared by everyone, so nobody gets them all. Counted in this process: a rough share is enough,
+  // and nothing about who looked what up is stored.
+  const looked = { day: "", by: new Map<string, number>() };
+  function mayLookUp(user: { id: string; guest?: boolean }): boolean {
+    const day = new Date().toISOString().slice(0, 10);
+    if (looked.day !== day) Object.assign(looked, { day, by: new Map<string, number>() });
+    const n = (looked.by.get(user.id) ?? 0) + 1;
+    looked.by.set(user.id, n);
+    return n <= (user.guest ? 5 : 30);
+  }
+
   app.get("/activities/:id/rating", async (req, reply): Promise<PlaceRatingView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
@@ -44,6 +55,7 @@ export function goodToKnowRoutes(app: FastifyInstance, ctx: AppContext) {
     if (!ctx.ratings.on || user.isDemo) return { status: "off", place: null };
     const activity = await repos.activities.get(tripId, user.id, id);
     if (!activity) throw notFound("Activity");
+    if (!mayLookUp(user)) return { status: "busy", place: null };
     return ctx.ratings.lookup({ title: activity.mapsQuery || activity.title, cityName: activity.cityName, lat: activity.lat, lon: activity.lon });
   });
 }

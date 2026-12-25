@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { countryName } from "@/lib/country-name";
 import { unsubscribe as unsubscribePush } from "@/lib/push";
+import { forgetOutbox } from "@/lib/outbox";
 import { keys, refreshAfter } from "@/lib/query-keys";
 import { errorText } from "@/lib/trip-kit";
 import { useToast } from "./toast";
@@ -119,7 +120,7 @@ const WORDS = "delete my account";
 
 /** Deletes the account and everything about it. The words are typed, since there is no way back. */
 export function DeleteAccount() {
-  const { deleteSignIn, signOut } = useAuth();
+  const { me, deleteSignIn, signOut } = useAuth();
   const router = useRouter();
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -131,6 +132,7 @@ export function DeleteAccount() {
       return api<{ deleted: string[]; left: string[]; passedOn: unknown[] }>("/me", { method: "DELETE", body: { confirm: WORDS } });
     },
     onSuccess: async () => {
+      if (me) await forgetOutbox(me.id).catch(() => undefined);
       const gone = await deleteSignIn().catch(() => false);
       await signOut().catch((e: unknown) => toast(errorText(e), "error"));
       toast(gone ? "Your account is deleted" : "Your trips and data are deleted. Your sign-in is still with our sign-in provider: ask us to remove it.", gone ? "ok" : "error");

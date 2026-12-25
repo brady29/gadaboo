@@ -65,6 +65,11 @@ export function expenseReadingRoutes(app: FastifyInstance, ctx: AppContext) {
     if (!settings) throw notFound("Trip");
     const people = [...members.map((m) => ({ id: m.id, name: m.name, kind: "member" as const })), ...settings.guests];
     const { settleUp } = buildLedger(id, settings.currency, people, expenses, false);
-    return { people: await repos.profiles.payFor(id, [...new Set(settleUp.filter((t) => t.from === user.id).map((t) => t.to))]) };
+    // An editor could write down a debt to someone just to read their details, so what the caller recorded or changed
+    // doesn't count: without it they must still owe, and the other person still be owed.
+    const { balances } = buildLedger(id, settings.currency, people, await repos.expenses.notBy(id, user.id), false);
+    const net = new Map(balances.map((b) => [b.personId, b.net]));
+    const owed = settleUp.filter((t) => t.from === user.id && (net.get(user.id) ?? 0) < 0 && (net.get(t.to) ?? 0) > 0);
+    return { people: await repos.profiles.payFor(id, [...new Set(owed.map((t) => t.to))]) };
   });
 }

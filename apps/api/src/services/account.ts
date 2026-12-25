@@ -1,23 +1,48 @@
 import type { Repositories } from "../repositories";
+import { AppError } from "../errors";
 import { newId } from "../ids";
 import { movePersonInLedger } from "../routes/expenses";
 import type { FileStore } from "./uploads";
 
 type Log = { warn(obj: unknown, msg?: string): void };
-type Files = Pick<FileStore, "remove"> | null;
+type Files = Pick<FileStore, "remove" | "removeTrip"> | null;
+
+/**
+ * Deletes a trip with its files. The files go first: once the trip is gone nothing says they were there, so a failure
+ * has to stop it while it can still be tried again.
+ */
+export async function deleteTrip(deps: { repos: Repositories; files: Files }, tripId: string, log: Log): Promise<void> {
+  await filesGone(log, () => deps.files?.removeTrip(tripId));
+  await deps.repos.trips.remove(tripId);
+}
+
+async function filesGone(log: Log, remove: () => Promise<void> | undefined): Promise<void> {
+  try {
+    await remove();
+  } catch (err) {
+    log.warn({ err: String(err) }, "files couldn't be deleted");
+    throw new AppError(503, "unavailable", "I couldn't delete the files just now, so this isn't finished. Try again in a minute.");
+  }
+}
 
 /**
  * Takes someone off a trip, with what was only theirs there: their calendar link, their private packing list, and the
- * documents they kept from the group (files included). What they added for everyone stays.
+ * documents they kept from the group (files first: a file whose document is gone would be open to the whole trip).
+ * What they added for everyone stays.
  */
 export async function leaveTrip(deps: { repos: Repositories; files: Files }, tripId: string, userId: string, log: Log): Promise<void> {
   const { repos, files } = deps;
-  await repos.trips.removeMember(tripId, userId);
+  const takeTheirs = async () => {
+    for (const fileId of await repos.documents.leaving(tripId, userId)) await filesGone(log, () => files?.remove(fileId));
+    for (const fileId of await repos.documents.leave(tripId, userId)) await filesGone(log, () => files?.remove(fileId));
+    await repos.packing.leave(tripId, userId);
+  };
+  // The membership goes last, since it is how a second try finds what a first one left.
+  await takeTheirs();
   await repos.calendar.remove(userId, tripId);
-  await repos.packing.leave(tripId, userId);
-  for (const fileId of await repos.documents.leave(tripId, userId)) {
-    await files?.remove(fileId).catch((err: unknown) => log.warn({ err: String(err), fileId }, "leaving a trip: a document's file wasn't removed"));
-  }
+  await repos.trips.removeMember(tripId, userId);
+  // Again for anything added in the meantime.
+  await takeTheirs();
 }
 
 export interface DeletedAccount {
@@ -42,7 +67,7 @@ export function nextOwner<T extends { id: string; name: string; role: string }>(
  * itself belongs to the sign-in provider and isn't touched.
  */
 export async function deleteAccount(
-  deps: { repos: Repositories; files: Pick<FileStore, "remove" | "removeTrip"> | null; demoTripId: string | null },
+  deps: { repos: Repositories; files: Files; demoTripId: string | null },
   userId: string,
   email: string | null,
   log: Log,
@@ -53,8 +78,7 @@ export async function deleteAccount(
     const others = (await repos.trips.members(trip.id)).filter((m) => m.id !== userId);
     const next = nextOwner(others);
     if (!next && trip.id !== deps.demoTripId) {
-      await repos.trips.remove(trip.id);
-      await files?.removeTrip(trip.id).catch((err: unknown) => log.warn({ err: String(err), tripId: trip.id }, "account delete: a trip's files weren't removed"));
+      await deleteTrip({ repos, files }, trip.id, log);
       result.deleted.push(trip.id);
       continue;
     }
@@ -66,13 +90,17 @@ export async function deleteAccount(
       await repos.account.passBookings(trip.id, userId, next.id);
     }
     await keepSums(repos, trip.id, userId);
-    await repos.account.forgetSender(trip.id, userId, email);
+    await repos.account.forgetNames(trip.id, userId, email);
     await leaveTrip({ repos, files }, trip.id, userId, log);
-    result.left.push(trip.id);
+    // Two people deleting their accounts at once can each count on the other to stay.
+    if (trip.id !== deps.demoTripId && !(await repos.trips.members(trip.id)).length) {
+      await deleteTrip({ repos, files }, trip.id, log);
+      result.deleted.push(trip.id);
+    } else result.left.push(trip.id);
   }
   // Their chat messages go with them below, so the photos in those go too.
   for (const fileId of files ? await repos.account.files(userId) : []) {
-    await files?.remove(fileId).catch((err: unknown) => log.warn({ err: String(err), fileId }, "account delete: a photo wasn't removed"));
+    await filesGone(log, () => files?.remove(fileId));
   }
   await repos.account.unassign(userId);
   await repos.account.forgetShown(userId);

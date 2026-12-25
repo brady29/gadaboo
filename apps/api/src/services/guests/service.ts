@@ -2,7 +2,7 @@ import { GUEST_LIFETIME_DAYS, hasRole, type ClaimResult } from "@gadaboo/contrac
 import type { Repositories } from "../../repositories";
 import type { FileStore } from "../uploads";
 import { movePersonInLedger } from "../../routes/expenses";
-import { leaveTrip } from "../account";
+import { deleteTrip, leaveTrip } from "../account";
 
 type Log = { info(obj: unknown, msg?: string): void; warn(obj: unknown, msg?: string): void };
 
@@ -67,8 +67,7 @@ export async function deleteStaleGuests(
       }
       for (const trip of trips) {
         if (trip.others === 0) {
-          await repos.trips.remove(trip.id);
-          await options.files?.removeTrip(trip.id).catch((err: unknown) => log.warn({ tripId: trip.id, err: String(err) }, "couldn't remove a deleted guest trip's files"));
+          await deleteTrip({ repos, files: options.files ?? null }, trip.id, log);
         } else await leaveTrip({ repos, files: options.files ?? null }, trip.id, guestId, log);
       }
       await repos.guests.remove(guestId);

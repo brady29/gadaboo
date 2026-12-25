@@ -3,8 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DocumentsView, LedgerView, Me, PackingView, RouteView, TodosView, TripDetail } from "@gadaboo/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createRepositories } from "../src/repositories";
+import { deleteAccount } from "../src/services/account";
 import { crew, send, TRIP } from "./crew-kit";
-import { client, signIn, startHarness, type Harness } from "./harness";
+import { client, signIn, startHarness, startInstance, type Harness } from "./harness";
 import { jpeg, pdf } from "./upload-kit";
 
 let h: Harness;
@@ -144,7 +146,55 @@ describe("deleting an account", () => {
   it("a member who isn't an owner just goes", async () => {
     const res = await c.friend.api.del("/me", words);
     expect(res.body).toEqual({ deleted: [], left: [TRIP], passedOn: [] });
-    // Signing in again starts a new, empty account.
-    expect((await c.friend.api.get("/trips")).body).toEqual([]);
+    // The token from before is refused rather than bringing the account back; signing in again starts an empty one.
+    const again = await startInstance(h);
+    for (const api of [c.friend.api, client(again.app, c.friend.token)]) expect((await api.get("/trips")).status).toBe(401);
+    await again.close();
+    expect(await h.db.query("MATCH (u:User {id: $id}) RETURN u", { id: c.friend.id })).toEqual([]);
+    await new Promise((r) => setTimeout(r, 1100));
+    const fresh = await signIn(h.app, "Account Friend");
+    expect(fresh.id).toBe(c.friend.id);
+    expect((await fresh.api.get("/trips")).body).toEqual([]);
+  });
+
+  it("an AI app's token ends with the account, and never makes one", async () => {
+    const who = await signIn(h.app, "Account Connector");
+    const { token } = (await who.api.post<{ token: string }>("/me/ai-apps", {})).body;
+    const call = async (t: string) => (await client(h.app, t).post("/mcp", {})).status;
+    expect(await call(token)).not.toBe(401);
+    // Even after signing up again, when the count of revoked tokens starts over.
+    expect((await who.api.del("/me", words)).status).toBe(200);
+    expect(await call(token)).toBe(401);
+    await new Promise((r) => setTimeout(r, 1100));
+    await signIn(h.app, "Account Connector");
+    expect(await call(token)).toBe(401);
+  });
+
+  it("stops while the files can't be deleted, and can be sent again", async () => {
+    const who = await signIn(h.app, "Account Unlucky");
+    const trip = (await who.api.post<{ id: string }>("/trips", { name: "Stuck", startDate: "2027-09-01" })).body.id;
+    const broken = { remove: () => Promise.reject(new Error("storage is down")), removeTrip: () => Promise.reject(new Error("storage is down")) };
+    const deps = { repos: createRepositories(h.db), files: broken, demoTripId: null };
+    await expect(deleteAccount(deps, who.id, null, { warn: () => undefined })).rejects.toMatchObject({ status: 503 });
+    expect((await who.api.get(`/trips/${trip}`)).status).toBe(200);
+    expect((await who.api.del("/me", words)).body).toMatchObject({ deleted: [trip] });
+  });
+
+  it("takes their name off what they sent and changed on a trip that stays", async () => {
+    const who = await signIn(h.app, "Account Named");
+    const invite = await c.editor.api.post<{ token: string }>(`/trips/${TRIP}/invites`, { role: "editor" });
+    await who.api.post(`/invites/${invite.body.token}/accept`);
+    await h.db.query(
+      `MATCH (t:Trip {id: $trip})
+       CREATE (t)-[:HAS_INBOX_ITEM]->(:InboxItem {id: 'ii-named', senderName: 'Account Named', appliedBy: 'Account Named'})
+       CREATE (t)-[:HAS_INBOX_ITEM]->(:InboxItem {id: 'ii-other', sender: 'y@example.com', senderName: 'Somebody Else', appliedBy: 'Somebody Else'})
+       CREATE (:Message {id: 'msg-named', kind: 'system', text: 'Gadaboo changed the plan for Account Named: moved a night', createdAt: '2026-01-01T00:00:00Z'})-[:IN]->(t)`,
+      { trip: TRIP },
+    );
+    expect((await who.api.del("/me", words)).status).toBe(200);
+    const items = await h.db.query<{ p: Record<string, unknown> }>("MATCH (i:InboxItem) WHERE i.id IN ['ii-named', 'ii-other'] RETURN properties(i) AS p ORDER BY i.id");
+    expect(JSON.stringify(items[0])).not.toContain("Account Named");
+    expect(items[1]!.p).toMatchObject({ senderName: "Somebody Else", appliedBy: "Somebody Else" });
+    expect(await h.db.query("MATCH (m:Message {id: 'msg-named'}) RETURN m.text AS text")).toEqual([{ text: "Gadaboo changed the plan: moved a night" }]);
   });
 });

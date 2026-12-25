@@ -1,7 +1,9 @@
 import type { Me, Role } from "@gadaboo/contracts";
 import type { GraphClient } from "../db/graph";
 import { nowIso } from "../ids";
+import { deletedKey } from "./account";
 import { cypher } from "./queries";
+import { num } from "./util";
 
 type UserRow = { id: string; name: string; email: string | null; username?: string | null; guest?: boolean | null; createdAt?: string | null; agreedVersion?: string | null };
 
@@ -44,6 +46,11 @@ export function usersRepository(db: GraphClient) {
       return row ? toMe(row) : null;
     },
     /** Which generation of AI-app (MCP) tokens is valid for this user; revoking moves it on. */
+    /** When this account was last deleted, in seconds; -1 when it never was. */
+    async deletedAt(id: string): Promise<number> {
+      const [row] = await db.query<{ at: unknown }>(q("users/deleted-at"), { hash: deletedKey(id) }, { readOnly: true });
+      return row ? num(row.at) : -1;
+    },
     async mcpGeneration(id: string): Promise<number> {
       const [row] = await db.query<{ gen: unknown }>(q("users/mcp-gen"), { id }, { readOnly: true });
       return Number(row?.gen ?? 0);

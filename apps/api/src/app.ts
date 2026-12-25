@@ -302,8 +302,11 @@ export async function buildApp({
     const user = await auth.verify(header.slice(7));
     // An AI app's token opens /mcp and nothing else (the MCP route checks it hasn't been revoked).
     if (user.mcp && req.routeOptions.url !== "/mcp") throw unauthorized("This token is for AI apps and only works on /mcp.");
-    const seen = knownUsers.get(user.id);
-    if (!seen || Date.now() - seen > 10 * 60_000) {
+    const seen = user.mcp ? undefined : knownUsers.get(user.id);
+    // A token from before its account was deleted would otherwise bring the account back.
+    if ((!seen || Date.now() - seen > 10 * 60_000) && (user.issuedAt ?? 0) <= (await repos.users.deletedAt(user.id))) throw unauthorized("This account was deleted. Sign in again to start a new one.");
+    // An AI app acts for an account that exists; only signing in makes one.
+    if (!user.mcp && (!seen || Date.now() - seen > 10 * 60_000)) {
       // The first time a real account is seen is the one time it counts as created.
       const joined = !user.guest && !user.isDemo ? () => void countStep(repos, req, "account_created") : undefined;
       await repos.users.upsert(user, joined);

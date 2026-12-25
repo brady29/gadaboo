@@ -113,6 +113,14 @@ describe("payment details", () => {
     for (const who of [c.editor, c.friend, c.owner]) expect((await who.api.get<PayDetailsView>(url)).body.people).toEqual([]);
     expect((await c.outsider.api.get(url)).status).toBe(404);
     expect((await c.demo.get<PayDetailsView>(url)).body.people).toEqual([]);
+    // A debt an editor writes down, or edits themselves into, doesn't open them.
+    const mine = await c.editor.api.post<{ id: string }>(`/trips/${TRIP}/expenses`, { title: "Made up", amount: 900_000, currency: view.currency, paidBy: c.owner.id, date: "2026-11-04", split: { mode: "equal", people: [c.editor.id] } });
+    expect(mine.status).toBe(201);
+    expect((await c.editor.api.get<LedgerView>(`/trips/${TRIP}/expenses`)).body.settleUp.some((t) => t.from === c.editor.id && t.to === c.owner.id)).toBe(true);
+    expect((await c.editor.api.get<PayDetailsView>(url)).body.people).toEqual([]);
+    const theirs = (await c.owner.api.post<{ id: string; version: number }>(`/trips/${TRIP}/expenses`, { title: "Taxi", amount: 900_000, currency: view.currency, paidBy: c.owner.id, date: "2026-11-04", split: { mode: "equal", people: [c.owner.id] } })).body;
+    expect((await c.editor.api.patch(`/expenses/${theirs.id}`, { version: theirs.version, split: { mode: "equal", people: [c.editor.id] } })).status).toBe(200);
+    expect((await c.editor.api.get<PayDetailsView>(url)).body.people).toEqual([]);
     // Nowhere else a trip-mate looks.
     for (const page of [`/trips/${TRIP}`, `/trips/${TRIP}/expenses`]) expect((await c.viewer.api.get(page)).text).not.toMatch(/pay@example\.com|sampleowner/);
   });

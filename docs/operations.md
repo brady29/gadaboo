@@ -380,8 +380,7 @@ with sharp before a photo is stored.
 
 3. Set the repository variable `UPLOADS_BUCKET=PROJECT-trippr-uploads` (the name, without `gs://`) and deploy.
 
-4. Deleted trips: files live under `trips/<tripId>/`. Removing a deleted trip's folder after 30 days is not
-   automatic yet; a lifecycle rule can only age out files, not tell which trips are gone.
+4. Deleted trips: files live under `trips/<tripId>/` and are deleted with the trip.
 
 Without `UPLOADS_BUCKET`, files go to `UPLOADS_DIR` (the system temp folder by default) and `GET /files/:id`
 links to the API's own `/files/:id/raw`, signed with `APP_JWT_SECRET`. In production there is no local folder
@@ -942,7 +941,7 @@ the button doesn't show.
   logs or the browser's saved copy, and closing the page drops it.
 - **Attribution.** "Google Maps" shows beside every rating, and a review summary keeps Google's disclosure line, its link
   to the reviews and its link to report it.
-- **Cost.** `GOOGLE_PLACES_DAILY_LIMIT` (200 by default) caps the lookups a day for everyone together; past it the card
+- **Cost.** `GOOGLE_PLACES_DAILY_LIMIT` (200 by default) caps the lookups a day for everyone together, and one person gets 30 of them (a guest 5); past it the card
   says to try again tomorrow. The demo account never looks anything up. Ratings and review summaries are in Google's
   dearer tiers: check the current price at <https://mapsplatform.google.com/pricing/> before raising it.
 
@@ -983,6 +982,10 @@ sent, invite accepted, first vote by an invited friend. Only the people in `ADMI
 - The web app then deletes the sign-in at Clerk. That needs **Allow users to delete their accounts** on in the Clerk
   dashboard (User & authentication). When it is off, or Clerk wants a fresh sign-in first, the page says the sign-in is
   still there: delete it by hand in Clerk's dashboard.
+- What stays about them is `(:DeletedAccount {id, at})`: a hash of the id and the time. A token issued before that is
+  refused, so an AI app or another tab can't bring the account back; signing in again starts a new one.
+- Files are deleted before the records that point at them. If storage doesn't answer, the request fails with a 503 and
+  can be sent again; the same goes for deleting a trip and leaving one.
 - Backups keep the data until they expire (section 1). After a restore, delete the account again.
 
 The steps are in `apps/api/src/services/account.ts`. **New data about a person has to be added there**: a node joined to

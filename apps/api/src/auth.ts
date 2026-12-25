@@ -9,6 +9,8 @@ export interface AuthUser {
   isDemo: boolean;
   /** A guest account (spec feature 2): an API-signed token with the `guest` claim. */
   guest?: boolean;
+  /** When the token was issued, in seconds: one from before its account was deleted is refused (app.ts). */
+  issuedAt?: number;
   /** Set on calls the API makes to itself for a member (ctx.inject): the agent, the inbox, trip setup. */
   inProcess?: true;
   /**
@@ -76,6 +78,7 @@ export function createAuth(config: Config) {
             name: claim(payload, "name"),
             email: claim(payload, "email"),
             isDemo: payload.demo === true,
+            issuedAt: payload.iat ?? 0,
             ...(payload.guest === true ? { guest: true } : {}),
             ...(payload.scope === "mcp" ? { mcp: { generation: typeof payload.gen === "number" ? payload.gen : -1, app: claim(payload, "app") } } : {}),
           };
@@ -91,6 +94,7 @@ export function createAuth(config: Config) {
             name: claim(payload, "name") ?? claim(payload, "full_name"),
             email: claim(payload, "email"),
             isDemo: false,
+            issuedAt: payload.iat ?? 0,
           };
         }
       } catch {

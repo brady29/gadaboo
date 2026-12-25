@@ -25,6 +25,8 @@ export interface ExpenseProps {
   /** The id a device gave an expense it queued offline, so a resend isn't saved twice. */
   clientRef?: string | null;
   createdBy: string;
+  /** Who changed it last, when anyone has. */
+  editedBy?: string;
   createdAt: string;
   updatedAt: string;
   version: number;
@@ -93,6 +95,11 @@ export function expensesRepository(db: GraphClient) {
         .map((r) => toExpenseView(r.e))
         .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
     },
+    /** The expenses this person neither recorded nor was the last to change: the ones that aren't their word alone. */
+    async notBy(tripId: string, userId: string): Promise<ExpenseView[]> {
+      const rows = await db.query<{ e: Record<string, unknown> }>(q("expenses/list"), { tripId }, read);
+      return rows.filter((r) => r.e.createdBy !== userId && r.e.editedBy !== userId).map((r) => toExpenseView(r.e));
+    },
     async get(id: string): Promise<{ expense: ExpenseView; tripId: string } | null> {
       const [row] = await db.query<{ e: Record<string, unknown>; tripId: string }>(q("expenses/get"), { id }, read);
       return row ? { expense: toExpenseView(row.e), tripId: String(row.tripId) } : null;
@@ -115,8 +122,10 @@ export function expensesRepository(db: GraphClient) {
     async remove(id: string): Promise<void> {
       await db.query(q("expenses/delete"), { id });
     },
-    async reassign(id: string, paidBy: string, shares: Share[], split: SplitBody | null): Promise<void> {
-      await db.query(q("expenses/reassign"), { id, paidBy, shares: JSON.stringify(shares), split: JSON.stringify(split), now: nowIso() });
+    /** False when the version is stale: someone changed it since it was read. */
+    async reassign(id: string, version: number, paidBy: string, shares: Share[], split: SplitBody | null): Promise<boolean> {
+      const rows = await db.query(q("expenses/reassign"), { id, version, paidBy, shares: JSON.stringify(shares), split: JSON.stringify(split), now: nowIso() });
+      return rows.length > 0;
     },
     async settings(tripId: string): Promise<LedgerSettings | null> {
       const [row] = await db.query<{ currency: string | null; guests: string | null }>(q("expenses/settings"), { tripId }, read);

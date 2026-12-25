@@ -21,6 +21,9 @@ export const startsPrivate = (kind: DocumentKind): boolean => kind === "passport
 export const DOCUMENT_UPLOAD: UploadRuleView = { accept: ["jpeg", "png", "webp", "pdf"], maxFiles: 1, maxBytes: 10 * MB };
 
 export const MAX_DOCUMENTS = 100;
+/** Over all of one person's trips, and for someone without an account. */
+export const MAX_DOCUMENTS_EACH = 200;
+export const MAX_DOCUMENTS_GUEST = 20;
 
 const viewers = z.array(z.string().min(1).max(64)).max(50);
 

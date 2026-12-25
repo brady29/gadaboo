@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { documentFields, documentPatch, hasRole, MAX_DOCUMENTS, startsPrivate, type DocumentsView, type DocumentView, type Role } from "@gadaboo/contracts";
+import { documentFields, documentPatch, hasRole, MAX_DOCUMENTS, MAX_DOCUMENTS_EACH, MAX_DOCUMENTS_GUEST, startsPrivate, type DocumentsView, type DocumentView, type Role } from "@gadaboo/contracts";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../app";
@@ -79,6 +79,8 @@ export function documentRoutes(app: FastifyInstance, ctx: AppContext) {
         if (!file) throw new AppError(400, "file_rejected", "Choose a file to keep.");
         const body = ctx.parse(documentFields, Object.fromEntries(Object.entries(fields).filter(([, v]) => v.trim() !== "")));
         if ((await repos.documents.count(id)) >= MAX_DOCUMENTS) throw badRequest(`A trip keeps up to ${MAX_DOCUMENTS} documents`);
+        const most = user.guest ? MAX_DOCUMENTS_GUEST : MAX_DOCUMENTS_EACH;
+        if ((await repos.documents.countMine(user.id)) >= most) throw badRequest(`You can keep up to ${most} documents over all your trips. Delete one first.`);
         // Photos lose their location and camera details, as every photo Gadaboo keeps does.
         const kept = file.kind === "pdf" ? { bytes: file.bytes, contentType: "application/pdf", ext: "pdf" } : await cleanImage(file.bytes).then((c) => ({ bytes: c.bytes, contentType: c.mimeType, ext: "jpg" }));
         const visibility = body.visibility ?? (startsPrivate(body.kind) ? "named" : "everyone");
@@ -101,6 +103,8 @@ export function documentRoutes(app: FastifyInstance, ctx: AppContext) {
           await ctx.files.save({ id: fileId, tripId: id, by: user.id, ...kept });
           if (visibility === "named") await repos.documents.setViewers(documentId, (body.viewers ?? []).filter((v) => v !== user.id));
         } catch (error) {
+          // The file first, as when it is deleted; if that fails too the record stays, so the file is still private.
+          await ctx.files.remove(fileId);
           await repos.documents.remove(documentId).catch(() => {});
           throw error;
         }
@@ -118,12 +122,14 @@ export function documentRoutes(app: FastifyInstance, ctx: AppContext) {
     const { document, tripId, role } = await guardDocument(user, id);
     if (document.createdBy !== user.id) throw forbidden("Only the person who added it can change it");
     const body = ctx.parse(documentPatch, req.body);
-    const visibility = body.visibility ?? document.visibility;
-    await repos.documents.update(id, { ...(body.title ? { title: body.title } : {}), ...(body.kind ? { kind: body.kind } : {}), visibility });
+    // Only what was sent is written: a rename that crosses with "only me" must not open it to everyone again.
+    const { title, kind, visibility } = body;
+    if (title || kind || visibility) await repos.documents.update(id, { ...(title ? { title } : {}), ...(kind ? { kind } : {}), ...(visibility ? { visibility } : {}) });
     if (visibility === "everyone") await repos.documents.setViewers(id, []);
     else if (body.viewers) await repos.documents.setViewers(id, body.viewers.filter((v) => v !== user.id));
-    tell(tripId, visibility === "everyone" ? visibility : document.visibility);
-    return toView((await guardDocument(user, id)).document, user, role);
+    const after = (await guardDocument(user, id)).document;
+    tell(tripId, document.visibility === "everyone" ? "everyone" : after.visibility);
+    return toView(after, user, role);
   });
 
   app.delete("/documents/:id", async (req, reply) => {

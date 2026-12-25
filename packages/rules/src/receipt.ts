@@ -63,9 +63,11 @@ export function splitReceipt(r: Receipt): Share[] {
 export function withoutCardNumbers(text: string): string {
   return text
     .replace(/[*xX•·#]{2,}[\s-]*\d{2,}/g, " ")
+    .replace(/(?:^|(?<=\s))[*xX•·#]\s?\d{3,}/g, " ")
     .replace(/\b(?:card|visa|mastercard|amex|account|acct|a\/c)?\s*(?:number|no\.?|ending(?:\s+in)?)\s*[#:]?\s*\d{3,}/gi, " ")
-    .replace(/\b(?:card|account|acct|a\/c)\s*[#:]?\s*\d{3,}/gi, " ")
-    .replace(/\d(?:[\s-]?\d){6,}/g, " ")
+    .replace(/\b(?:card|account|acct|a\/c|visa|mastercard|amex|debit|iban|transfer(?:\s+(?:to|from))?)\s*[#:]?\s*\d{3,}/gi, (m) => (/^transfer/i.test(m) ? "Transfer" : " "))
+    // Seven digits or more, however they are spaced or punctuated.
+    .replace(/\d(?:[\s\p{P}]?\d){6,}/gu, " ")
     .replace(/[*•]{2,}/g, " ")
     .replace(/\s+/g, " ")
     .trim();

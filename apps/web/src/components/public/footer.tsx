@@ -31,10 +31,10 @@ const LINKS: readonly { title: string; links: readonly [string, string][] }[] = 
   },
 ];
 
-export function PublicFooter({ width = "max-w-[93rem]" }: { width?: string }) {
+export function PublicFooter({ width = "max-w-[96rem]" }: { width?: string }) {
   return (
-    <footer className={`mx-4 mt-16 ${width} border-t border-line pb-10 pt-8 text-sm text-ink-soft sm:mx-6 min-[96rem]:mx-auto`} data-testid="public-footer">
-      <nav aria-label="More about Gadaboo" className="grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-3">
+    <footer className={`mx-auto mt-16 ${width} px-4 pb-10 text-sm text-ink-soft sm:px-6`} data-testid="public-footer">
+      <nav aria-label="More about Gadaboo" className="grid grid-cols-2 gap-x-6 gap-y-8 border-t border-line pt-8 sm:grid-cols-3">
         {LINKS.map((group) => (
           <div key={group.title}>
             <h2 className="font-semibold text-ink">{group.title}</h2>

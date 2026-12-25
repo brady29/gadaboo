@@ -303,7 +303,7 @@ export function TryIt({ startLabel, onStart, onPlan = onStart }: { startLabel: s
     <section id="try-it" aria-labelledby={`${base}-title`} className="mx-auto grid w-full max-w-[96rem] scroll-mt-6 px-4 pt-16 sm:px-6 sm:pt-24 xl:grid-cols-[minmax(0,5fr)_minmax(0,8fr)] xl:grid-rows-[auto_1fr] xl:gap-x-16">
       <div>
       <h2 id={`${base}-title`} className="title text-4xl leading-none text-ink sm:text-6xl">
-        Try it on a city you like
+        Try it on one city
       </h2>
       <p className="mt-4 max-w-xl text-base text-ink-soft">
         {tab === "vote"

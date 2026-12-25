@@ -17,7 +17,7 @@ export interface PublicPageEntry {
   description: string;
   section: "Gadaboo" | "Planning guides" | "Places" | "Help and small print";
   updated?: string;
-  /** Its Markdown copy, made on demand; null where the page is only a form or is written by the API's data. */
+  /** Its Markdown copy, made on demand; null where the page shows the API's data and its copy is written on request (live-pages.ts). */
   markdown: (() => string) | null;
 }
 
@@ -84,12 +84,12 @@ export function markdownCopy(key: string): string | null {
 /** /llms.txt: what the site is and where its pages' Markdown copies are (llmstxt.org). */
 export function llmsTxt(): string {
   const pages = publicPages();
-  const line = (p: PublicPageEntry) => `- [${p.title}](${absolute(p.markdown ? markdownPath(p.path) : p.path)}): ${p.description}`;
+  const line = (p: PublicPageEntry) => `- [${p.title}](${absolute(markdownPath(p.path))}): ${p.description}`;
   const section = (name: PublicPageEntry["section"]) => `## ${name}\n\n${pages.filter((p) => p.section === name).map(line).join("\n")}`;
   return `${[
     "# Gadaboo",
     `> ${SITE_DESCRIPTION}`,
-    "Gadaboo is a free web app. Every page listed here has a Markdown copy at the same address with .md on the end, except Popular trips and the data page, which change with what is in the database. Trips are private to the people on them and are not listed.",
+    "Gadaboo is a free web app. Every page listed here has a Markdown copy at the same address with .md on the end. Trips are private to the people on them and are not listed.",
     section("Gadaboo"),
     section("Planning guides"),
     section("Help and small print"),

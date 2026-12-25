@@ -56,7 +56,7 @@ Plan one thing a day that everyone does, and leave the rest open. People need an
 You give it places, dates and a group size, and it drafts a route with nights in each city, checks it for visa days and fixed dates, and collects ideas for the group to vote on. You can [start without the group](/) and invite them when there is something to look at.
 `),
   g("group-trip-budget", "Set a group budget everyone can live with", "How to ask about money without embarrassing anyone, and plan so nobody is priced out.", `
-Money ends more group trips than bad weather does. The fix is to talk about it early, privately and in totals.
+Friends often have very different ideas of what a trip should cost, and nobody likes to say so first. Talk about it early, privately and in totals.
 
 ## Ask for a ceiling, in private
 

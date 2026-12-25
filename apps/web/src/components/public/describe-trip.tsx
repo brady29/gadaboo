@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { draftFromWords } from "@/lib/describe-trip";
 import { loadAirportBook } from "@/lib/home-airports";
 import { EMPTY_DRAFT, hasAnswers, loadDraft, saveDraft } from "@/lib/signup-draft";
@@ -8,7 +8,8 @@ import { Button } from "../ui";
 
 /** "Describe your trip": hands the words to `onRead` where Gadaboo can read them, else fills in the questions and opens them. */
 export function DescribeTrip({ onRead, onStart }: { onRead?: (text: string) => void; onStart: () => void }) {
-  const [text, setText] = useState("");
+  // Left to the browser, so words typed before the page has finished loading are kept.
+  const box = useRef<HTMLTextAreaElement>(null);
   const [busy, setBusy] = useState(false);
   return (
     <section aria-labelledby="describe-title" className="mx-auto w-full max-w-[96rem] px-4 pt-14 sm:px-6 sm:pt-20">
@@ -17,7 +18,9 @@ export function DescribeTrip({ onRead, onStart }: { onRead?: (text: string) => v
         data-testid="describe-trip"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (!text.trim() || busy) return;
+          const text = box.current?.value.trim() ?? "";
+          if (busy) return;
+          if (!text) return box.current?.focus();
           if (onRead) return onRead(text);
           setBusy(true);
           try {
@@ -43,13 +46,13 @@ export function DescribeTrip({ onRead, onStart }: { onRead?: (text: string) => v
               id="describe-text"
               rows={2}
               maxLength={4000}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
+              ref={box}
+              required
               placeholder="Ten days in Portugal for 6 friends: Lisbon, Porto and a beach"
               className="block w-full resize-y rounded-lg border border-line bg-card px-3 py-2.5 text-base text-ink placeholder:text-ink-faint focus:border-ink-soft"
             />
           </div>
-          <Button type="submit" variant="primary" className="h-12 shrink-0 px-6 !text-base" disabled={busy || !text.trim()}>
+          <Button type="submit" variant="primary" className="h-12 shrink-0 px-6 !text-base" disabled={busy}>
             {busy ? "Reading it…" : "Plan this"}
           </Button>
         </div>

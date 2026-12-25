@@ -401,7 +401,7 @@ function Hero({ onStart, guests, product }: { onStart: () => void; guests?: bool
           </div>
         </div>
       </div>
-      {product ? <div className="lg:min-h-[26rem] lg:flex-1 [&>*]:h-full">{product}</div> : null}
+      {product ? <div className="lg:flex lg:min-h-[26rem] lg:flex-1">{product}</div> : null}
     </section>
   );
 }

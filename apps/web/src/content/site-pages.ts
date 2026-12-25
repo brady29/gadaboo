@@ -170,7 +170,7 @@ Please report these privately, with **Report a vulnerability** on the [repositor
 The [quick guide](/guide) walks through the app in about three minutes. [Privacy](/privacy) says what is kept and how to remove it.
 `);
 
-export const ABOUT = page("/about", "About Gadaboo", "What Gadaboo is, why it exists, how it treats AI and data, and who makes it.", `
+export const ABOUT = page("/about", "About", "What Gadaboo is, why it exists, how it treats AI and data, and who makes it.", `
 Gadaboo is a trip planner for groups. You say where and when, it drafts a route, and your group votes on what to do, keeps the bookings together and splits the costs.
 
 ## Why it exists

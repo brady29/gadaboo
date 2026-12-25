@@ -45,14 +45,14 @@ export function Prose({ markdown }: { markdown: string }) {
         if (b.kind === "table") {
           return (
             <div key={i} className="overflow-x-auto rounded-xl border border-line bg-card" tabIndex={0} role="region" aria-label="Table">
-              <table className="w-full min-w-[34rem] text-left text-sm">
+              <table className={`w-full text-left text-sm [overflow-wrap:normal] ${b.head.length > 3 ? "min-w-[34rem]" : ""}`}>
                 <thead className="border-b border-line text-ink">
                   <tr>{b.head.map((c, j) => <th key={j} scope="col" className="px-3 py-2.5 font-semibold"><Inline pieces={c} /></th>)}</tr>
                 </thead>
                 <tbody className="divide-y divide-line">
                   {b.rows.map((r, j) => (
                     <tr key={j}>
-                      {r.map((c, k) => (k === 0 ? <th key={k} scope="row" className="px-3 py-2.5 align-top font-medium text-ink"><Inline pieces={c} /></th> : <td key={k} className="px-3 py-2.5 align-top"><Inline pieces={c} /></td>))}
+                      {r.map((c, k) => (k === 0 ? <th key={k} scope="row" className="px-3 py-2.5 align-top font-medium [overflow-wrap:normal] text-ink"><Inline pieces={c} /></th> : <td key={k} className="px-3 py-2.5 align-top"><Inline pieces={c} /></td>))}
                     </tr>
                   ))}
                 </tbody>

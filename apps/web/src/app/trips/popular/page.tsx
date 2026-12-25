@@ -13,7 +13,7 @@ import { fetchGallery } from "@/lib/share-server";
  * Open to everyone, signed in or not. Filters are plain links, so the page works without JavaScript.
  */
 
-export const metadata = publicMetadata({ ...POPULAR_PAGE, markdown: false });
+export const metadata = publicMetadata(POPULAR_PAGE);
 
 type Props = { searchParams: Promise<{ country?: string | string[]; length?: string | string[] }> };
 
@@ -79,7 +79,7 @@ export default async function PopularTripsPage({ searchParams }: Props) {
             </Link>
           </p>
         ) : (
-          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {page.items.map((item) => (
               <Card key={item.slug} item={item} />
             ))}

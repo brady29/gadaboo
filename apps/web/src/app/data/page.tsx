@@ -20,7 +20,7 @@ import { fetchPublic } from "@/lib/public-api";
  * usage panels below stream in as their reads finish. Rendered per request, from reads cached for five minutes.
  */
 export const dynamic = "force-dynamic";
-export const metadata = publicMetadata({ ...DATA_PAGE, markdown: false });
+export const metadata = publicMetadata(DATA_PAGE);
 
 /** A panel's place while its read is on the way. */
 function Pending({ title }: { title: string }) {

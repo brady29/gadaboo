@@ -12,7 +12,12 @@ const config: NextConfig = {
   devIndicators: process.env.NEXT_DIST_DIR === ".next-e2e" ? false : { position: "bottom-right" },
   // Every public page has a Markdown copy at its address with .md on the end (app/md).
   async rewrites() {
-    return [{ source: "/:page*.md", destination: "/md/:page*" }];
+    return [
+      // These two change with the database, so they are written on request.
+      { source: "/trips/popular.md", destination: "/md-live/popular" },
+      { source: "/data.md", destination: "/md-live/data" },
+      { source: "/:page*.md", destination: "/md/:page*" },
+    ];
   },
   // Hardening headers on every page. No CSP yet: Clerk, MapLibre's workers and Sentry need a carefully tuned one.
   async headers() {

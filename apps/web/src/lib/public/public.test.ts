@@ -5,6 +5,7 @@ import { CHANGELOG } from "@/content/changelog";
 import { COMPARE, PRIVACY, SUPPORT, TERMS } from "@/content/site-pages";
 import { FAQ, homeMarkdown, showcase } from "./home";
 import { breadcrumbLd, faqLd, ldJson } from "./json-ld";
+import { liveMarkdown, popularMarkdown } from "./live-pages";
 import { publicMetadata } from "./metadata";
 import { copyKey, llmsTxt, markdownCopies, markdownCopy, planningGuides, publicPages } from "./pages";
 import { allPlaces, areasOf, dayCosts, entryFacts, placeBySlug, uniqueSlugs } from "./places";
@@ -61,12 +62,22 @@ describe("the public pages", () => {
       expect(text).not.toMatch(/undefined|\[object/);
     }
     expect(llmsTxt()).toContain("/places/lisbon.md");
-    expect(llmsTxt()).toContain("/trips/popular)");
+    expect(llmsTxt()).toContain("/trips/popular.md)");
   });
 
   it("say their canonical address", () => {
     expect(publicMetadata({ title: "T", description: "D", path: "/data", markdown: false }).alternates).toEqual({ canonical: "/data" });
     expect(publicMetadata({ title: "T", description: "D", path: "/" })).toMatchObject({ title: { absolute: "T · Gadaboo" }, alternates: { types: { "text/markdown": "/index.md" } } });
+  });
+});
+
+describe("the copies written on request", () => {
+  it("list trips as plain words, and say so when the API is away", () => {
+    const item = { slug: "abcdefghij", title: "[x](javascript:1) *hi*", byGadaboo: true, days: 4, nights: 3, cities: ["Lisbon"], countries: [], cover: null, recentCopies: 0, copies: 0 };
+    const text = popularMarkdown({ items: [item], countries: [] })!;
+    expect(text).toContain("A sample trip by Gadaboo.");
+    expect(text).not.toContain("](javascript");
+    expect(liveMarkdown(popularMarkdown(null)).status).toBe(503);
   });
 });
 

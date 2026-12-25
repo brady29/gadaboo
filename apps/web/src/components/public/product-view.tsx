@@ -6,6 +6,7 @@ const VOTES = [
   { title: "Fushimi Inari torii trail", city: "Kyoto", for: 4, against: 0 },
   { title: "Dotonbori street food", city: "Osaka", for: 3, against: 0 },
   { title: "Jagalchi Fish Market", city: "Busan", for: 2, against: 1 },
+  { title: "Osaka Castle", city: "Osaka", for: 1, against: 1 },
 ];
 
 /**
@@ -14,8 +15,8 @@ const VOTES = [
  */
 export function ProductView({ trip }: { trip: Showcase }) {
   return (
-    <div role="img" aria-label={`Gadaboo showing a sample trip, ${trip.title}: a map of its ${trip.stops.length} stops with the nights in each, and a phone where the group votes on ideas`} className="h-full w-full bg-black text-white" data-testid="product-view">
-      <div aria-hidden className="relative mx-auto h-full max-w-[96rem] overflow-hidden px-4 pt-5 sm:px-6 lg:pt-8">
+    <div role="img" aria-label={`Gadaboo showing a sample trip, ${trip.title}: a map of its ${trip.stops.length} stops with the nights in each, and a phone where the group votes on ideas`} className="w-full bg-black lg:flex text-white" data-testid="product-view">
+      <div aria-hidden className="relative mx-auto w-full max-w-[96rem] overflow-hidden px-4 pt-5 sm:px-6 lg:pt-8">
         <div className="lg:mr-[23rem] xl:mr-[27rem]">
           <div className="flex items-baseline justify-between gap-4">
             <p className="title text-2xl leading-none sm:text-3xl">{trip.title}</p>
@@ -23,7 +24,7 @@ export function ProductView({ trip }: { trip: Showcase }) {
               {trip.nights} nights · {trip.travellers} people
             </p>
           </div>
-          <NightMap stops={trip.stops.map((s) => ({ code: s.code, name: s.name, lat: s.lat, lon: s.lon, mode: s.mode }))} className="mt-3 h-52 sm:h-64 lg:h-72" />
+          <NightMap stops={trip.stops.map((s) => ({ code: s.code, name: s.name, lat: s.lat, lon: s.lon, mode: s.mode }))} className="mt-3 h-52 sm:h-64 lg:h-[max(16rem,calc(100svh-30.5rem))]" />
           <ol className="mt-3 grid grid-cols-3 gap-2 pb-6 sm:grid-cols-6">
             {trip.stops.map((s) => (
               <li key={s.code} className="rounded-lg bg-[#161616] px-3 py-2.5">
@@ -33,7 +34,7 @@ export function ProductView({ trip }: { trip: Showcase }) {
             ))}
           </ol>
         </div>
-        <div className="absolute right-6 top-8 hidden w-[19rem] rounded-t-[2.2rem] border-[7px] border-b-0 border-[#2a2a2a] bg-[#f5f5f5] px-4 pb-16 pt-6 text-[#0a0a0a] lg:block xl:right-14">
+        <div className="absolute bottom-0 right-6 top-8 hidden w-[19rem] rounded-t-[2.2rem] border-[7px] border-b-0 border-[#2a2a2a] bg-[#f5f5f5] px-4 pb-16 pt-6 text-[#0a0a0a] lg:block xl:right-14">
           <p className="title text-xl">Ideas</p>
           <p className="mt-0.5 text-xs text-[#474747]">Best liked first</p>
           <ul className="mt-3 space-y-2.5">

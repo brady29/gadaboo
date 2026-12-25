@@ -563,7 +563,7 @@ function Editor({ view }: { view: RouteView }) {
                 }
               />
             ) : null}
-            {china?.entries.length ? (
+            {china?.entries.length && !china.daysUnknown ? (
               <BoardStat
                 label="China days"
                 hint={`Days in China on each visit, of the ${china.limitDays} ${china.kind === "visa-free" ? "you can stay without a visa" : "the visa allows"}`}

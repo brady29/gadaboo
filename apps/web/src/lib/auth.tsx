@@ -34,6 +34,8 @@ export interface ClerkState {
   getToken?: () => Promise<string | null>;
   profile?: { name?: string; email?: string };
   signOut?: () => Promise<void>;
+  /** Deletes the sign-in itself at Clerk; false when it couldn't be. */
+  deleteSignIn?: () => Promise<boolean>;
 }
 
 interface AuthConfig {
@@ -78,6 +80,8 @@ interface AuthContextValue {
   claimError: string | null;
   retryClaim(): void;
   signOut(): Promise<void>;
+  /** After the account's data is deleted: deletes the Clerk sign-in too, and says whether it's gone. */
+  deleteSignIn(): Promise<boolean>;
   /** Takes the account as the API just returned it (after choosing a username, say). */
   updateMe(user: Me): void;
   /** Used by the Clerk bridge to report its state. */
@@ -303,6 +307,7 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
         setLocalToken(null);
         if (!localToken && clerk.signOut) await clerk.signOut();
       },
+      deleteSignIn: async () => (localToken || !clerk.signedIn ? true : ((await clerk.deleteSignIn?.()) ?? false)),
       updateMe(user) {
         const next = { ...user, isDemo: me?.isDemo };
         storage.set(ME_KEY, savedMe(next));

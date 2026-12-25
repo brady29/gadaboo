@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { AiApps } from "@/components/ai-apps";
+import { MyPaySettings } from "@/components/pay-details";
+import { CurrencySettings, DeleteAccount, PassportSettings } from "@/components/profile-settings";
 import { NotificationSettings } from "@/components/notification-settings";
 import { SavedPlaces } from "@/components/saved-places";
 import { TasteSummary } from "@/components/taste-quiz";
@@ -21,9 +23,13 @@ export default function MePage() {
         ) : status === "signedIn" ? (
           <>
             {me?.isDemo ? null : <TasteSummary />}
+            {me?.isDemo ? null : <PassportSettings />}
+            {me?.isDemo ? null : <CurrencySettings />}
+            {me?.isDemo ? null : <MyPaySettings />}
             <NotificationSettings />
             {me?.isDemo ? null : <SavedPlaces />}
             {me?.isDemo || me?.guest ? null : <AiApps />}
+            {me?.isDemo ? null : <DeleteAccount />}
           </>
         ) : (
           <p className="text-sm text-ink-soft">

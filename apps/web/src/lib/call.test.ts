@@ -78,6 +78,12 @@ describe("files", () => {
     expect(upload).toHaveBeenLastCalledWith("/trips/t%2F1/inbox/upload?via=share%20sheet", form, { signal });
   });
 
+  it("callUpload refuses an endpoint that isn't a POST, before anything is sent", async () => {
+    const replace = endpoint<{ body: FormData; answer: string[] }>()("PUT", "/trips/:id/photo");
+    await expect(callUpload(replace, { params: { id: "t1" }, body: new FormData() })).rejects.toThrow("callUpload sends a POST, and /trips/:id/photo takes PUT");
+    expect(upload).not.toHaveBeenCalled();
+  });
+
   it("callDownload fetches the file through download(), with the name to fall back on", async () => {
     vi.mocked(download).mockResolvedValue(undefined);
     await callDownload(csv, "expenses.csv", { params: { id: "t/1" }, query: { from: "1 May" } });

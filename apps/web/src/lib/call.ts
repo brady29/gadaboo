@@ -44,10 +44,14 @@ export async function call<E extends Endpoint>(endpoint: E & AnswersJson<E>, ...
   });
 }
 
-/** Sends files and text fields to an endpoint that takes a form, always as a POST: `callUpload(endpoints.seed.read, { body: form })`. */
+/**
+ * Sends files and text fields to an endpoint that takes a form: `callUpload(endpoints.seed.read, { body: form })`.
+ * upload() always sends a POST, so an endpoint with another method is refused.
+ */
 export async function callUpload<E extends Endpoint>(endpoint: E & TakesForm<E>, args: UploadArgs<E>): Promise<AnswerOf<E>> {
   const { params = {}, query, body, signal }: { params?: object; query?: object; body: FormData; signal?: AbortSignal } = args;
-  const { path }: Endpoint = endpoint;
+  const { method, path }: Endpoint = endpoint;
+  if (method !== "POST") throw new Error(`callUpload sends a POST, and ${path} takes ${method}`);
   return upload<AnswerOf<E>>(pathOf(path, params, query), body, signal ? { signal } : {});
 }
 

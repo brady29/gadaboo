@@ -245,6 +245,10 @@ describe("a path picked by what it is for", () => {
     }
     api.mockClear();
     expect(await asked(() => useBookingOffers({ kind: "stay", tripId: "t1", stopId: "s1", hotelId: "h1", title: "Inn" }, 4, true))).toEqual(get("/stops/s1/stays/h1/offers", ["people", "4"]));
+    // An id with a space is encoded once.
+    api.mockClear();
+    expect(await asked(() => useBookingOffers({ ...activity, activityId: "a 1" }, 2, true))).toEqual(get("/activities/a 1/offers", ["people", "2"], ["date", "2027-04-11"]));
+    expect(api.mock.calls[0]![0]).toContain("/activities/a%201/offers?");
   });
 
   it.each(["apply", "dismiss"] as const)("decideProposal: %s, in the Assistant and in chat", async (action) => {

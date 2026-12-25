@@ -49,7 +49,7 @@ export function useToggleSave() {
   const qc = useQueryClient();
   const toast = useToast();
   return useMutation({
-    mutationFn: ({ activityId, saved }: { activityId: string; saved: boolean; title?: string }) =>
+    mutationFn: async ({ activityId, saved }: { activityId: string; saved: boolean; title?: string }) =>
       saved ? call(endpoints.map.save, { params: { id: activityId } }) : call(endpoints.map.unsave, { params: { id: activityId } }),
     onMutate: async ({ activityId, saved, title }) => {
       await qc.cancelQueries({ queryKey: keys.saved });

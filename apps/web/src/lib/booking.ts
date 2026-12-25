@@ -1,6 +1,6 @@
 "use client";
 
-import { endpoints, pathOf, type BookingProviderInfo, type BookingRecord, type CheckoutBody, type CheckoutMessage } from "@gadaboo/contracts";
+import { endpoints, type BookingProviderInfo, type BookingRecord, type CheckoutBody, type CheckoutMessage } from "@gadaboo/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "./auth";
 import { call } from "./call";
@@ -20,12 +20,6 @@ export type BookTarget =
 /** The booking provider, or null when there is none (or the config hasn't loaded). */
 export function useBookingProvider(): BookingProviderInfo | null {
   return useAuth().config?.booking ?? null;
-}
-
-/** The address of a target's offers. */
-export function offersPath(target: BookTarget, people: number): string {
-  if (target.kind === "stay") return pathOf(endpoints.bookingCheckout.stayOffers.path, { id: target.stopId, hotelId: target.hotelId }, { people });
-  return pathOf(endpoints.bookingCheckout.activityOffers.path, { id: target.activityId }, { people, date: target.date || undefined });
 }
 
 /** The checkout request for one offer. */

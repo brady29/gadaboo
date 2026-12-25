@@ -131,8 +131,8 @@ export const endpoints = {
   map: {
     explore: endpoint<{ query: ExploreQuery; answer: ExploreResponse }>()("GET", "/trips/:id/explore"),
     saved: endpoint<{ answer: SavedResponse }>()("GET", "/me/saved"),
-    save: endpoint<{ answer: unknown }>()("PUT", "/activities/:id/save"),
-    unsave: endpoint<{ answer: unknown }>()("DELETE", "/activities/:id/save"),
+    save: endpoint<{ answer: { id: string; saved: true; savedAt: string | null } }>()("PUT", "/activities/:id/save"),
+    unsave: endpoint<{ answer: { id: string; saved: false } }>()("DELETE", "/activities/:id/save"),
     addSaved: endpoint<{ answer: AddSavedResult }>()("POST", "/trips/:id/saved/:activityId"),
   },
   explorer: {

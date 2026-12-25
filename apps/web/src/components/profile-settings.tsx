@@ -152,7 +152,8 @@ export function DeleteAccount() {
           <ul className="list-disc space-y-1 pl-5 text-ink-soft">
             <li>Trips only you are on are deleted, with everything in them.</li>
             <li>Trips you share carry on without you. Where you&apos;re the only owner, someone else on the trip becomes the owner: an editor if there is one.</li>
-            <li>Your packing lists, documents, votes, comments, messages and settings are deleted.</li>
+            <li>Your private packing lists, the documents you didn&apos;t share with everyone, and your votes, comments, messages, photos and settings are deleted.</li>
+            <li>On trips you share, ideas you added, items on the shared packing list and documents you shared with everyone stay, without your name.</li>
             <li>Shared expenses stay, under the name &quot;Former member&quot;, so the others&apos; sums don&apos;t change.</li>
           </ul>
           <div>

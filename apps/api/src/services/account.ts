@@ -70,6 +70,10 @@ export async function deleteAccount(
     await leaveTrip({ repos, files }, trip.id, userId, log);
     result.left.push(trip.id);
   }
+  // Their chat messages go with them below, so the photos in those go too.
+  for (const fileId of files ? await repos.account.files(userId) : []) {
+    await files?.remove(fileId).catch((err: unknown) => log.warn({ err: String(err), fileId }, "account delete: a photo wasn't removed"));
+  }
   await repos.account.unassign(userId);
   await repos.account.forgetShown(userId);
   // Who made an idea or a to-do is only an id by now; it goes too.

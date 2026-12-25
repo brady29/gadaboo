@@ -5,14 +5,14 @@ import type { DocumentsView, LedgerView, Me, PackingView, RouteView, TodosView, 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { crew, send, TRIP } from "./crew-kit";
 import { client, signIn, startHarness, type Harness } from "./harness";
-import { pdf } from "./upload-kit";
+import { jpeg, pdf } from "./upload-kit";
 
 let h: Harness;
 let dir: string;
 let c: Awaited<ReturnType<typeof crew>>;
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "gadaboo-account-"));
-  h = await startHarness({ env: { UPLOADS_DIR: dir } });
+  h = await startHarness({ env: { UPLOADS_DIR: dir, CHAT: "on" } });
   c = await crew(h, "Account");
 });
 afterAll(async () => {
@@ -102,6 +102,14 @@ describe("deleting an account", () => {
       send(h, c.owner, `/trips/${tripId}/documents`, [{ name: "title", value: title }, { name: "kind", value: "passport" }, { name: "file", filename: "a.pdf", type: "application/pdf", data: pdf(1) }]);
     expect((await add(solo, "Solo")).status).toBe(201);
     expect((await add(TRIP, "Shared trip")).status).toBe(201);
+    // Shared with everyone, so it is the group's and stays; the photo in their message goes with the message.
+    const shared = await send(h, c.owner, `/trips/${TRIP}/documents`, [{ name: "title", value: "Group booking" }, { name: "kind", value: "booking" }, { name: "file", filename: "b.pdf", type: "application/pdf", data: pdf(1) }]);
+    expect(shared.status).toBe(201);
+    const photo = await send(h, c.owner, `/trips/${TRIP}/chat`, [{ name: "text", value: "Look" }, { name: "photo", filename: "a.jpg", type: "image/jpeg", data: await jpeg() }]);
+    expect(photo.status, photo.text).toBe(201);
+    expect(files()).toBe(filesBefore + 4);
+    // A comment also shows as a line in the chat.
+    expect((await c.owner.api.post("/activities/act-teamlab/comments", { text: "Zebra crossing" })).status).toBe(201);
     const money = (await c.owner.api.get<LedgerView>(`/trips/${TRIP}/expenses`)).body;
     await c.owner.api.post(`/trips/${TRIP}/expenses`, { title: "Dinner", amount: 9000, currency: money.currency, paidBy: c.owner.id, date: "2026-11-04", split: { mode: "equal", people: [c.owner.id, c.viewer.id, c.editor.id] } });
     await c.owner.api.post(`/trips/${TRIP}/todos`, { title: "Buy passes", assignee: c.owner.id });
@@ -118,11 +126,14 @@ describe("deleting an account", () => {
     expect(after.settleUp.map((t) => [t.from, t.cents])).toEqual(before.map((t) => [t.from, t.cents]));
     expect(after.people.map((p) => p.name)).toContain("Former member");
     expect((await c.editor.api.get<TodosView>(`/trips/${TRIP}/todos`)).body.todos.find((t) => t.title === "Buy passes")).toMatchObject({ assignee: null });
-    expect(files()).toBe(filesBefore);
+    expect(files()).toBe(filesBefore + 1);
+    const kept = (await c.viewer.api.get<DocumentsView>(`/trips/${TRIP}/documents`)).body.documents;
+    expect(kept).toMatchObject([{ title: "Group booking", addedBy: { name: "Someone who left" } }]);
+    expect((await c.viewer.api.get(`/files/${kept[0]!.fileId}`)).status).toBe(200);
 
     // Nothing left that points at them.
     const nodes = await h.db.query<{ labels: string[]; props: Record<string, unknown> }>("MATCH (n) RETURN labels(n) AS labels, properties(n) AS props");
-    const still = nodes.filter((n) => JSON.stringify(n.props).includes(c.owner.id) || JSON.stringify(n.props).includes("Account Owner"));
+    const still = nodes.filter((n) => JSON.stringify(n.props).includes(c.owner.id) || /Account Owner|Zebra crossing/.test(JSON.stringify(n.props)));
     expect(still).toEqual([]);
   });
 

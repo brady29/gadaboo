@@ -920,7 +920,8 @@ sent, invite accepted, first vote by an invited friend. Only the people in `ADMI
 - Trips only they were on are deleted with everything in them, files included.
 - Trips with others carry on. If they were the only owner, an editor becomes the owner, or a viewer when there is no
   editor. What they paid and owe stays under a ledger guest called "Former member", so the others' balances don't move.
-- Their votes, comments, messages, packing lists, documents, guides, saved places, notification settings, passports and
+- What they added for everyone stays without their name: ideas, shared packing items, and documents shared with everyone.
+- Their votes, comments, messages and the photos in them, private packing lists, other documents, guides, saved places, notification settings, passports and
   payment details are deleted, and their id is taken off what stays.
 - The web app then deletes the sign-in at Clerk. That needs **Allow users to delete their accounts** on in the Clerk
   dashboard (User & authentication). When it is off, or Clerk wants a fresh sign-in first, the page says the sign-in is

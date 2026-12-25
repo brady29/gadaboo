@@ -9,6 +9,8 @@ export function accountRepository(db: GraphClient) {
     unassign: (userId: string) => run("account/unassign", { userId, quoted: JSON.stringify(userId) }),
     forgetSender: (tripId: string, userId: string, email: string | null) => run("account/inbox", { tripId, userId, email }),
     forgetShown: (userId: string) => run("account/shown", { userId }),
+    /** Files that were only theirs: chat photos, not documents the group shares. */
+    files: async (userId: string) => (await db.query<{ id: string }>(cypher("account/files", db.dialect), { userId })).map((r) => r.id),
     remove: (userId: string) => run("account/delete", { userId }),
   };
 }

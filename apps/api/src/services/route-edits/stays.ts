@@ -53,7 +53,10 @@ export function createStayWrites({ repos, load }: Pick<AppContext, "repos"> & { 
       return { saved: (await repos.routes.deleteStay(stopId, hotelId, version)) !== null };
     },
 
-    /** A paid booking. It keeps the dates it was made for when it has both in order, else none: never the Stop's. */
+    /**
+     * A paid booking. It is always saved as "booked", whatever status the write names. It keeps the dates it was made
+     * for when it has both in order, else none: never the Stop's.
+     */
     recordStay({ stopId, hotelId, body }: Write<"setStay">, version: number): Promise<Written> {
       const { arrive, depart } = body;
       const dates = arrive && depart && arrive < depart ? { arrive, depart } : { arrive: null, depart: null };

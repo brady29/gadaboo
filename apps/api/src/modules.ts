@@ -193,7 +193,7 @@ export function createModules(base: AppBase, options: ModuleOptions = {}): AppMo
     ...((config.PICKS ?? "on") === "on" ? { picks: loadPicks(seedDir) } : {}),
     notify: (tripId) => live.publish(tripId, { kind: "activities" }, "system"),
   });
-  // Every Route write is checked and made here. The endpoints that edit a Route are adapters over it.
+  // The one module that checks and makes Route writes. The endpoints that edit a Route are adapters over it.
   const routeEdits = createRouteEdits({ ...base, ideas, media });
   // Changes made as a Member through this API's own routes: the inbox, the assistant and trip setup write only through these.
   const members = createMemberActions({ ...base, places });

@@ -10,7 +10,6 @@ import {
   type Hub,
   type Leg,
   type RouteView,
-  type RouteWrite,
   type SavedEdit,
   type StopLibrary,
   type StopStay,
@@ -27,22 +26,6 @@ import { sendEdit } from "./route-kit";
  */
 
 const TRANSPORTS = ["over HTTP", "through the module"] as const;
-
-/** The kinds the module makes. The rest go over HTTP in both runs until they move. */
-const MOVED: ReadonlySet<RouteWrite["kind"]> = new Set([
-  "patchRoute",
-  "addStop",
-  "reorder",
-  "setNights",
-  "patchStop",
-  "deleteStop",
-  "addLeg",
-  "addHomeLeg",
-  "patchLeg",
-  "deleteLeg",
-  "setStay",
-  "removeStay",
-]);
 
 let h: Harness;
 let editor: Awaited<ReturnType<typeof signIn>>;
@@ -81,7 +64,7 @@ const worked = (v: RouteView) => ({
 /** Makes the edit the way this run does, and answers the Route view that came back. */
 async function send(view: RouteView, edit: SavedEdit): Promise<RouteView> {
   const write = toWrite(MAIN, edit);
-  if (transport === "through the module" && MOVED.has(write.kind)) {
+  if (transport === "through the module") {
     return (await h.routeEdits.apply({ id: editor.id }, write, view.route.version)).view;
   }
   const res = await sendEdit(editor.api, requestFor(view.route.version, write));

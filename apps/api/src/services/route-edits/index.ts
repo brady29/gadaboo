@@ -1,7 +1,8 @@
 /**
- * The one place a Route write is checked and made (ADR 0006). The HTTP routes are adapters over it. Each kind's own
- * checks live beside it (`stops.ts`, `legs.ts`, `stays.ts`). This file holds what every write shares: who may make it,
- * its schema, the answer when someone else saved first, the live update and the Route view.
+ * The one place a Route write is checked and made (ADR 0006). The endpoints that edit a Route are adapters over
+ * `apply`. Each kind's own checks and its write live beside it (`stops.ts`, `legs.ts`, `stays.ts`, `plans.ts`). This
+ * file holds the rest: who may make each kind, its schema, the answer when someone else saved first, the live update
+ * and the Route view. `record` is the one way in with no role check.
  */
 import { parseWrite, type Role, type RouteView, type RouteWrite } from "@gadaboo/contracts";
 import type { AppContext } from "../../app";
@@ -9,6 +10,7 @@ import { badRequest, forbidden, notFound, versionConflict } from "../../errors";
 import type { StoredRoute } from "../../repositories";
 import { buildRouteView } from "../route-view";
 import { createLegWrites } from "./legs";
+import { createPlanWrites } from "./plans";
 import { createStayWrites } from "./stays";
 import { createStopWrites } from "./stops";
 
@@ -38,7 +40,8 @@ export interface RouteEdits {
   /**
    * Records on the Route something that already happened outside Gadaboo (a paid booking). No role check: the money
    * has moved, whatever the buyer's role is now. Made at the Route's current version, tried 3 times if it moved,
-   * published as "system".
+   * published as "system". Request handlers must never call it: only the booking settler does, once the provider's
+   * webhook is verified.
    */
   record(write: Write<"setStay">, buyerId: string): Promise<Recorded>;
 }
@@ -56,7 +59,7 @@ export interface Written {
   added?: string;
 }
 
-/** Who is making the write, and what checking their role found. Every kind's own function gets this beside the write. */
+/** Who is making the write, and what checking their role found. */
 export interface WriteContext {
   editor: Editor;
   role: Role;
@@ -66,7 +69,7 @@ export interface WriteContext {
   stopId: string | null;
 }
 
-/** The same for every kind but `plan` and `unplan`, which take no version. */
+/** What a kind's own function gets beside the write. `plan` and `unplan` get only the write, as they take no version. */
 export interface VersionedContext extends WriteContext {
   /** The Route's version as the Member last saw it. */
   version: number;
@@ -84,6 +87,7 @@ export function createRouteEdits(ctx: RouteEditsContext): RouteEdits {
   const stops = createStopWrites({ repos, load });
   const legs = createLegWrites({ repos, load });
   const stays = createStayWrites({ repos, load });
+  const plans = createPlanWrites({ repos });
 
   async function viewAs(role: Role, routeId: string): Promise<RouteView> {
     const built = buildRouteView(await load(routeId), role);
@@ -96,7 +100,7 @@ export function createRouteEdits(ctx: RouteEditsContext): RouteEdits {
 
   /**
    * Checks the role on what this kind of write changes, and finds the Route it is on. Other ids it carries don't count,
-   * except a Stay's hotel, which has to be on the same Trip.
+   * except a Stay's hotel and a planned Idea, which have to be on the same Trip.
    */
   async function guard(editor: Editor, write: RouteWrite): Promise<WriteContext> {
     switch (write.kind) {
@@ -112,7 +116,6 @@ export function createRouteEdits(ctx: RouteEditsContext): RouteEdits {
       case "deleteStop":
       case "addLeg":
       case "removeStay":
-      case "plan":
       case "unplan": {
         const { role, tripId, routeId } = await guards.stop(editor, write.stopId, "editor");
         return { editor, role, tripId, routeId, stopId: write.stopId };
@@ -121,6 +124,12 @@ export function createRouteEdits(ctx: RouteEditsContext): RouteEdits {
         const { role, tripId, routeId } = await guards.stop(editor, write.stopId, "editor");
         const hotel = await guards.hotel(editor, write.hotelId, "viewer");
         if (hotel.tripId !== tripId) throw notFound("Hotel");
+        return { editor, role, tripId, routeId, stopId: write.stopId };
+      }
+      case "plan": {
+        const { role, tripId, routeId } = await guards.stop(editor, write.stopId, "editor");
+        const idea = await guards.activity(editor, write.activityId, "viewer");
+        if (idea.tripId !== tripId) throw notFound("Activity");
         return { editor, role, tripId, routeId, stopId: write.stopId };
       }
       case "patchLeg":
@@ -164,8 +173,9 @@ export function createRouteEdits(ctx: RouteEditsContext): RouteEdits {
       case "removeStay":
         return stays.removeStay(write, at());
       case "plan":
+        return plans.plan(write);
       case "unplan":
-        throw new Error("not moved yet");
+        return plans.unplan(write);
     }
   }
 

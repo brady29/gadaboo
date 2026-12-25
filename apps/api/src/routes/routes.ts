@@ -1,20 +1,18 @@
-import {
-  planBody,
-  type AddStopBody,
-  type PatchRouteBody,
-  type PatchStopBody,
-  type ReorderBody,
-  type Role,
-  type RouteView,
-  type SetNightsBody,
-  type StopLibrary,
+import type {
+  AddStopBody,
+  PatchRouteBody,
+  PatchStopBody,
+  PlanBody,
+  ReorderBody,
+  RouteView,
+  SetNightsBody,
+  StopLibrary,
 } from "@gadaboo/contracts";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../app";
-import { badRequest, notFound } from "../errors";
+import { notFound } from "../errors";
 import { routeToIcs, routeToText } from "../services/export";
-import { buildRouteView } from "../services/route-view";
 import { sent } from "./sent";
 
 const idParams = z.object({ id: z.string().min(1) });
@@ -22,17 +20,6 @@ const planParams = z.object({ id: z.string().min(1), activityId: z.string().min(
 
 export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
   const { repos, guards } = ctx;
-
-  async function view(routeId: string, role: Role): Promise<RouteView> {
-    const stored = await repos.routes.load(routeId);
-    if (!stored) throw notFound("Route");
-    const built = buildRouteView(stored, role);
-    // Cities the catalogue doesn't cover get ideas looked up in the background (once per trip and city).
-    void ctx.ideas.ensure(built.route.tripId, built.stops.map((s) => s.city.code));
-    // Cities without a cover photo get one looked up the same way (world cities the bundle doesn't cover).
-    void ctx.media.ensureCityCovers(built.route.tripId, built.stops.map((s) => s.city));
-    return built;
-  }
 
   async function loadOrThrow(routeId: string) {
     const stored = await repos.routes.load(routeId);
@@ -122,31 +109,13 @@ export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
   app.put("/stops/:id/plans/:activityId", async (req) => {
     const user = ctx.user(req);
     const { id, activityId } = ctx.parse(planParams, req.params);
-    const { role, routeId, tripId } = await guards.stop(user, id, "editor");
-    const activity = await guards.activity(user, activityId, "viewer");
-    if (activity.tripId !== tripId) throw notFound("Activity");
-    const body = ctx.parse(planBody, req.body);
-    const raw = (req.body ?? {}) as Record<string, unknown>;
-    // Absent fields keep their stored value; null clears them.
-    const when = {
-      ...("day" in raw ? { day: body.day ?? null } : {}),
-      ...("startTime" in raw ? { startTime: body.startTime ?? null } : {}),
-      ...("durationMin" in raw ? { durationMin: body.durationMin ?? null } : {}),
-    };
-    if (!(await repos.routes.plan(id, activityId, when))) {
-      throw badRequest("That activity is in a different city from this stop");
-    }
-    ctx.notify(tripId, { kind: "route", routeId }, user.id);
-    return view(routeId, role);
+    return (await ctx.routeEdits.apply(user, { kind: "plan", stopId: id, activityId, body: sent<PlanBody>(req) })).view;
   });
 
   app.delete("/stops/:id/plans/:activityId", async (req) => {
     const user = ctx.user(req);
     const { id, activityId } = ctx.parse(planParams, req.params);
-    const { role, routeId, tripId } = await guards.stop(user, id, "editor");
-    await repos.routes.unplan(id, activityId);
-    ctx.notify(tripId, { kind: "route", routeId }, user.id);
-    return view(routeId, role);
+    return (await ctx.routeEdits.apply(user, { kind: "unplan", stopId: id, activityId })).view;
   });
 
   // --- export (stretch) --------------------------------------------------------

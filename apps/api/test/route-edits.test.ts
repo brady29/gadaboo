@@ -1,4 +1,4 @@
-import { requestFor, type HubRef, type RouteView, type RouteWrite, type StayBody } from "@gadaboo/contracts";
+import { requestFor, type HubRef, type PlanBody, type RouteView, type RouteWrite, type StayBody } from "@gadaboo/contracts";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { AppError } from "../src/errors";
 import { cypher } from "../src/repositories/queries";
@@ -21,6 +21,10 @@ let stranger: Awaited<ReturnType<typeof signIn>>;
 let inn: string;
 let lodge: string;
 let elsewhere: string;
+/** Two Ideas in the first Stop's city, `tea` planned there and `walk` not, and one in the second Stop's. */
+let tea: string;
+let walk: string;
+let farIdea: string;
 
 const { listen, landAfter } = routeKit(() => h);
 const route = async () => (await owner.api.get<RouteView>(`/routes/${MAIN}`)).body;
@@ -41,6 +45,20 @@ async function addHotel(by: Awaited<ReturnType<typeof signIn>>, tripId: string, 
   const hotel = await by.api.post<{ id: string }>("/hotels", { tripId, areaId: area.body.id, name });
   expect(hotel.status).toBe(201);
   return hotel.body.id;
+}
+
+const plan = (stopId: string, activityId: string, body?: PlanBody) => ({ kind: "plan" as const, stopId, activityId, ...(body ? { body } : {}) });
+const plannedAt = (view: RouteView, stopId: string, activityId: string) => view.stops.find((s) => s.id === stopId)!.planned.find((p) => p.id === activityId);
+/** The day, start time and length a planned Idea has. */
+const whenOf = (view: RouteView, stopId: string, activityId: string) => {
+  const idea = plannedAt(view, stopId, activityId);
+  return idea && [idea.day ?? null, idea.startTime ?? null, idea.durationMin ?? null];
+};
+
+async function addIdea(by: Awaited<ReturnType<typeof signIn>>, tripId: string, cityCode: string, title: string) {
+  const idea = await by.api.post<{ id: string }>("/activities", { tripId, cityCode, title });
+  expect(idea.status).toBe(201);
+  return idea.body.id;
 }
 
 /** A refusal's status, code, message and details, the same shape from the module and over HTTP. */
@@ -70,6 +88,12 @@ beforeAll(async () => {
   elsewhere = await addHotel(owner, TRIP, stops[1]!.city.code, "Edits Elsewhere");
   const listed = await sendEdit(owner.api, requestFor(at.version + 2, setStay(stops[0]!.id, inn, { status: "shortlist" })));
   expect(listed.status).toBe(200);
+  // Ideas for the writes that plan one.
+  tea = await addIdea(owner, TRIP, stops[0]!.city.code, "Edits tea");
+  walk = await addIdea(owner, TRIP, stops[0]!.city.code, "Edits walk");
+  farIdea = await addIdea(owner, TRIP, stops[1]!.city.code, "Edits far away");
+  const planned = await sendEdit(owner.api, requestFor(at.version + 3, plan(stops[0]!.id, tea)));
+  expect(planned.status).toBe(200);
 });
 
 afterAll(async () => {
@@ -331,9 +355,11 @@ describe("route edits: Stays", () => {
   });
 
   it("leaves the chosen hotel alone when someone else saves before another is chosen", async () => {
+    const start = await route();
+    const { id: stopId } = start.stops[0]!;
+    await h.routeEdits.apply(editor, setStay(stopId, lodge, { status: "chosen" }), start.route.version);
     const before = await route();
     const { version } = before.route;
-    const { id: stopId } = before.stops[0]!;
     expect(stayAt(before, stopId, lodge)?.status).toBe("chosen");
     const race = landAfter(
       (query) => query === cypher("routes/meta", h.db.dialect),
@@ -485,6 +511,128 @@ describe("route edits: a paid booking", () => {
   });
 });
 
+describe("route edits: plans", () => {
+  it("plans without a version and leaves the Route's version alone", async () => {
+    const before = await route();
+    const { version } = before.route;
+    const { id: stopId } = before.stops[0]!;
+    const unplan: RouteWrite = { kind: "unplan", stopId, activityId: walk };
+    expect(plannedAt(before, stopId, walk)).toBeUndefined();
+    // A version given anyway counts for nothing, even a stale one.
+    for (const at of [undefined, version, version - 1]) {
+      const planned = await h.routeEdits.apply(editor, plan(stopId, walk), at);
+      expect(whenOf(planned.view, stopId, walk)).toEqual([null, null, null]);
+      expect([planned.added, planned.view.route.version]).toEqual([null, version]);
+      const gone = await h.routeEdits.apply(editor, unplan, at);
+      expect(plannedAt(gone.view, stopId, walk)).toBeUndefined();
+      expect([gone.added, gone.view.route.version]).toEqual([null, version]);
+    }
+    expect(await route()).toEqual(before);
+  });
+
+  it("a field left out keeps its value and null clears it, by HTTP and directly", async () => {
+    const { id: stopId } = (await route()).stops[0]!;
+    const make = {
+      direct: async (body: PlanBody) => (await h.routeEdits.apply(editor, plan(stopId, walk, body))).view,
+      http: async (body: PlanBody) => {
+        const res = await sendEdit(editor.api, requestFor(0, plan(stopId, walk, body)));
+        expect(res.status).toBe(200);
+        return res.body;
+      },
+    };
+    for (const how of ["direct", "http"] as const) {
+      const steps: [PlanBody, (string | number | null)[]][] = [
+        [{ day: 2, startTime: "10:00", durationMin: 60 }, [2, "10:00", 60]],
+        [{ startTime: null }, [2, null, 60]],
+        [{ startTime: "11:30" }, [2, "11:30", 60]],
+        [{ day: null }, [null, "11:30", 60]],
+        [{ day: 1, durationMin: null }, [1, "11:30", null]],
+        [{}, [1, "11:30", null]],
+      ];
+      for (const [body, when] of steps) expect([how, body, whenOf(await make[how](body), stopId, walk)]).toEqual([how, body, when]);
+      await h.routeEdits.apply(editor, { kind: "unplan", stopId, activityId: walk });
+    }
+  });
+
+  it("a field given as undefined keeps its value, like one left out", async () => {
+    const { id: stopId } = (await route()).stops[0]!;
+    await h.routeEdits.apply(editor, plan(stopId, walk, { day: 2, startTime: "10:00", durationMin: 60 }));
+    const { view } = await h.routeEdits.apply(editor, plan(stopId, walk, { day: undefined, startTime: undefined, durationMin: undefined }));
+    expect(whenOf(view, stopId, walk)).toEqual([2, "10:00", 60]);
+    const mixed = await h.routeEdits.apply(editor, plan(stopId, walk, { day: undefined, startTime: null }));
+    expect(whenOf(mixed.view, stopId, walk)).toEqual([2, null, 60]);
+    await h.routeEdits.apply(editor, { kind: "unplan", stopId, activityId: walk });
+  });
+
+  it("plans when the request has no body, and keeps what is stored", async () => {
+    const { id: stopId } = (await route()).stops[0]!;
+    const url = `/stops/${stopId}/plans/${walk}`;
+    const headers = { authorization: `Bearer ${editor.token}` };
+    const first = await h.app.inject({ method: "PUT", url, headers });
+    expect([first.statusCode, whenOf(first.json(), stopId, walk)]).toEqual([200, [null, null, null]]);
+    await h.routeEdits.apply(editor, plan(stopId, walk, { day: 2, startTime: "10:00" }));
+    // A body of null counts as none.
+    for (const body of [{ headers }, { headers: { ...headers, "content-type": "application/json" }, payload: "null" }]) {
+      const again = await h.app.inject({ method: "PUT", url, ...body });
+      expect([again.statusCode, whenOf(again.json(), stopId, walk)]).toEqual([200, [2, "10:00", null]]);
+    }
+    await h.routeEdits.apply(editor, { kind: "unplan", stopId, activityId: walk });
+  });
+
+  it("refuses an Idea from another city", async () => {
+    const before = await route();
+    const write = plan(before.stops[0]!.id, farIdea, { day: 1 });
+    const heard = listen(TRIP);
+    const e = told(await refusal(h.routeEdits.apply(editor, write)));
+    expect(e).toMatchObject({ status: 400, code: "bad_request", message: "That activity is in a different city from this stop" });
+    expect(answered(await sendEdit(editor.api, requestFor(0, write)))).toEqual(e);
+    heard.stop();
+    expect(heard.changes).toEqual([]);
+    expect(await route()).toEqual(before);
+  });
+
+  it("refuses an Idea from another Trip as not found", async () => {
+    const before = await route();
+    const { id: stopId, city } = before.stops[0]!;
+    // One on another Trip of the editor's own, and one on a Trip they aren't on.
+    for (const by of [editor, stranger]) {
+      const trip = await by.api.post<{ id: string }>("/trips", { name: "Edits other Ideas", startDate: "2027-09-01" });
+      const activityId = await addIdea(by, trip.body.id, city.code, "Edits foreign Idea");
+      // It is told before a bad body.
+      for (const write of [plan(stopId, activityId), plan(stopId, activityId, { startTime: "9am" })]) {
+        const e = told(await refusal(h.routeEdits.apply(editor, write)));
+        expect(e).toMatchObject({ status: 404, code: "not_found", message: "Activity not found" });
+        expect(answered(await sendEdit(editor.api, requestFor(0, write)))).toEqual(e);
+      }
+    }
+    expect(await route()).toEqual(before);
+  });
+
+  it("refuses a bad time before a city that doesn't match", async () => {
+    const before = await route();
+    const write = plan(before.stops[0]!.id, farIdea, { startTime: "9am" });
+    const e = told(await refusal(h.routeEdits.apply(editor, write)));
+    expect(e).toMatchObject({ status: 400, code: "bad_request", message: "Invalid request", details: { fieldErrors: { startTime: ["Use a 24-hour time like 09:30"] } } });
+    expect(answered(await sendEdit(editor.api, requestFor(0, write)))).toEqual(e);
+    expect(await route()).toEqual(before);
+  });
+
+  it("publishes one change for each write, directly and over HTTP", async () => {
+    const { id: stopId } = (await route()).stops[0]!;
+    const writes: RouteWrite[] = [plan(stopId, walk, { day: 1 }), { kind: "unplan", stopId, activityId: walk }];
+    for (const how of ["direct", "http"] as const) {
+      for (const write of writes) {
+        const heard = listen(TRIP);
+        if (how === "direct") await h.routeEdits.apply(editor, write);
+        else expect((await sendEdit(editor.api, requestFor(0, write))).status).toBe(200);
+        heard.stop();
+        expect([how, write.kind, heard.changes]).toEqual([how, write.kind, [{ kind: "route", routeId: MAIN, by: editor.id }]]);
+        expect(plannedAt(await route(), stopId, walk)?.day).toBe(write.kind === "plan" ? 1 : undefined);
+      }
+    }
+  });
+});
+
 describe("route edits: refusals", () => {
   it.each([
     ["a stranger", () => stranger, 404, "not_found"],
@@ -578,7 +726,8 @@ describe("route edits: refusals", () => {
     const badLeg = { kind: "patchLeg", legId: before.stops[0]!.legs[0]!.id, body: { mode: "rocket" } } as unknown as RouteWrite;
     const badHome = { kind: "patchLeg", legId: before.homeLegs[0]!.id, body: { mode: "rocket" } } as unknown as RouteWrite;
     const badStay = setStay(stopId, inn, { status: "bought" } as unknown as StayBody);
-    for (const [write, what] of [[bad, "Route"], [badStop, "Stop"], [badLeg, "Leg"], [badHome, "Leg"], [badStay, "Stop"]] as const) {
+    const badPlan = plan(stopId, walk, { startTime: "9am" });
+    for (const [write, what] of [[bad, "Route"], [badStop, "Stop"], [badLeg, "Leg"], [badHome, "Leg"], [badStay, "Stop"], [badPlan, "Stop"]] as const) {
       const notFound = { status: 404, code: "not_found", message: `${what} not found` };
       expect(told(await refusal(h.routeEdits.apply(stranger, write)))).toMatchObject(notFound);
       expect(answered(await sendEdit(stranger.api, requestFor(before.route.version, write)))).toMatchObject(notFound);
@@ -599,12 +748,15 @@ describe("route edits: refusals", () => {
         ["POST", `/routes/${MAIN}/home-legs`],
         ["PATCH", `/legs/${before.stops[0]!.legs[0]!.id}`],
         ["PUT", `/stops/${stopId}/stays/${inn}`],
+        ["PUT", `/stops/${stopId}/plans/${walk}`],
       ] as const) {
+        // A plan needs no body, and null counts as none.
+        if (payload === "null" && url.includes("/plans/")) continue;
         const res = await h.app.inject({ method, url, payload, headers: { authorization: `Bearer ${editor.token}`, "content-type": "application/json" } });
         expect([method, url, payload, res.statusCode, res.json().error.code, res.json().error.message]).toEqual([method, url, payload, 400, "bad_request", "Invalid request"]);
       }
     }
-    expect((await route()).route.version).toBe(before.route.version);
+    expect(await route()).toEqual(before);
   });
 
   /** One write of each kind, good but for who sends it or its version. */
@@ -631,7 +783,13 @@ describe("route edits: refusals", () => {
     ["removeStay", (v) => ({ kind: "removeStay", stopId: v.stops[0]!.id, hotelId: inn })],
   ];
 
-  it.each([...STOP_KINDS, ...LEG_KINDS, ...STAY_KINDS])("%s: HTTP and the module refuse a viewer and a stale version alike", async (_kind, make) => {
+  /** These take no version, so none can be stale. */
+  const PLAN_KINDS: [RouteWrite["kind"], (view: RouteView) => RouteWrite][] = [
+    ["plan", (v) => plan(v.stops[0]!.id, walk, { day: 1 })],
+    ["unplan", (v) => ({ kind: "unplan", stopId: v.stops[0]!.id, activityId: tea })],
+  ];
+
+  it.each([...STOP_KINDS, ...LEG_KINDS, ...STAY_KINDS, ...PLAN_KINDS])("%s: HTTP and the module refuse a viewer and a stranger alike", async (_kind, make) => {
     const before = await route();
     const { version } = before.route;
     const write = make(before);
@@ -639,6 +797,18 @@ describe("route edits: refusals", () => {
     const viewed = told(await refusal(h.routeEdits.apply(viewer, write, version)));
     expect(viewed).toMatchObject({ status: 403, code: "forbidden", message: "This needs the editor role on the trip" });
     expect(answered(await sendEdit(viewer.api, requestFor(version, write)))).toEqual(viewed);
+
+    const unknown = told(await refusal(h.routeEdits.apply(stranger, write, version)));
+    expect(unknown).toMatchObject({ status: 404, code: "not_found" });
+    expect(answered(await sendEdit(stranger.api, requestFor(version, write)))).toEqual(unknown);
+
+    expect(await route()).toEqual(before);
+  });
+
+  it.each([...STOP_KINDS, ...LEG_KINDS, ...STAY_KINDS])("%s: HTTP and the module refuse a stale version alike", async (_kind, make) => {
+    const before = await route();
+    const { version } = before.route;
+    const write = make(before);
 
     const stale = told(await refusal(h.routeEdits.apply(editor, write, version - 1)));
     expect(stale).toMatchObject({ status: 409, code: "version_conflict", details: { currentVersion: version } });

@@ -1,7 +1,7 @@
 "use client";
 
-import type { GraphNode } from "@trippr/contracts";
-import { isFixedDate, shortDate, whenLabel, type When } from "@trippr/rules";
+import type { GraphNode } from "@gadaboo/contracts";
+import { isFixedDate, shortDate, whenLabel, type When } from "@gadaboo/rules";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { ThumbDownIcon, ThumbUpIcon, XIcon } from "@/components/icons";
@@ -12,6 +12,7 @@ import { NODE_LABEL, primaryTag, TAG_LABEL } from "@/lib/graph-palette";
 import { NodeGlyph } from "./glyphs";
 import { MapsLink } from "@/components/maps-link";
 import { routeHref } from "@/lib/routes";
+import { refreshAfter } from "@/lib/query-keys";
 
 const MODE: Record<string, string> = { flight: "Flight", hsr: "High-speed train", train: "Train", maglev: "Maglev", boat: "Boat", road: "Road" };
 
@@ -52,11 +53,7 @@ export function DetailsPanel({
   const qc = useQueryClient();
   const vote = useMutation({
     mutationFn: (value: -1 | 0 | 1) => api(`/activities/${node.id.replace(/^act:/, "")}/vote`, { method: "PUT", body: { value } }),
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: ["graph", tripId] });
-      void qc.invalidateQueries({ queryKey: ["library"] });
-      void qc.invalidateQueries({ queryKey: ["trip-activities"] });
-    },
+    onSettled: () => refreshAfter(qc, { kind: "ideaTally" }),
   });
 
   const connections = [
@@ -74,8 +71,8 @@ export function DetailsPanel({
       <div className="flex items-start gap-3 border-b border-line p-4">
         <NodeGlyph node={node} size={22} />
         <div className="min-w-0 flex-1">
-          <div className="text-[11px] font-medium uppercase tracking-wide text-ink-faint">{NODE_LABEL[node.type]}</div>
-          <h2 className="text-lg font-semibold leading-snug">{node.label}</h2>
+          <div className="text-xs font-medium text-ink-faint">{NODE_LABEL[node.type]}</div>
+          <h2 className="title text-lg font-semibold leading-snug">{node.label}</h2>
         </div>
         <button type="button" onClick={onClose} className="grid h-11 w-11 place-items-center rounded-lg text-ink-soft hover:bg-paper-2" aria-label="Close details">
           <XIcon />
@@ -199,7 +196,7 @@ export function DetailsPanel({
           </button>
         </div>
 
-        <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-ink-faint">Connected to ({connections.length})</h3>
+        <h3 className="mb-2 text-xs font-medium text-ink-faint">Connected to ({connections.length})</h3>
         <ul className="space-y-1">
           {connections.slice(0, 40).map(({ edge, other }) => (
             <li key={`${edge}-${other.id}`}>

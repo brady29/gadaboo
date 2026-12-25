@@ -1,7 +1,7 @@
 "use client";
 
-import type { RouteView } from "@trippr/contracts";
-import { estimateFlows, estimateNightly, overBudgetFixes, sankeyLayout, type BudgetFix, type NightsChange, type RuleLeg, type RuleStop, type TripEstimate } from "@trippr/rules";
+import type { RouteView } from "@gadaboo/contracts";
+import { estimateFlows, estimateNightly, overBudgetFixes, sankeyLayout, type BudgetFix, type NightsChange, type RuleLeg, type RuleStop, type TripEstimate } from "@gadaboo/rules";
 import { useEffect, useMemo, useState } from "react";
 import { cad } from "./budget-panel";
 import { Button, Input } from "./ui";
@@ -203,7 +203,7 @@ export function BudgetFlow({
           over > 0 ? (
             <div className="space-y-2 rounded-xl bg-err/10 px-3 py-2.5 text-xs" data-testid="over-budget">
               <p>
-                <span className="font-semibold text-err">{cad(over)} per person over budget.</span> These keep every booking:
+                <span className="font-semibold text-err">{cad(over)} per person over budget.</span> Each of these keeps every booking:
               </p>
               {fixes.length ? (
                 <div className="flex flex-wrap gap-1.5">

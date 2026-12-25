@@ -2,8 +2,8 @@ import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * Smoke tests against a real API and a throwaway graph (trippr_e2e), which
- * is reset, re-seeded with the real trip and loaded with a small catalogue bundle every run.
+ * Smoke tests against a real API and a throwaway graph (gadaboo_e2e), which
+ * is reset, re-seeded with the made-up sample trip and loaded with a small catalogue bundle every run.
  */
 const API_PORT = 8081;
 const WEB_PORT = 3100;
@@ -19,10 +19,10 @@ const apiEnv = {
   NODE_ENV: "test",
   PORT: String(API_PORT),
   FALKORDB_URL: process.env.FALKORDB_URL ?? "redis://localhost:6379",
-  FALKORDB_GRAPH: "trippr_e2e",
+  FALKORDB_GRAPH: "gadaboo_e2e",
   APP_JWT_SECRET: "e2e-secret-e2e-secret-e2e-secret-0123",
   AUTH_DEV_LOGIN: "true",
-  DEMO_TRIP_ID: "asia-2027",
+  DEMO_TRIP_ID: "demo-trip",
   WEB_ORIGIN: `http://localhost:${WEB_PORT}`,
   PUBLIC_WEB_URL: `http://localhost:${WEB_PORT}`,
   SEED_OWNER_INVITE: E2E_OWNER_INVITE,
@@ -30,6 +30,10 @@ const apiEnv = {
   INBOX_LINK_PREVIEWS: "false",
   INBOX_LOOKUP: "off",
   GEOCODER: "none",
+  // The starter picks (seed/picks) stay out of the trips here: the catalogue specs count the fixture bundle.
+  PICKS: "off",
+  // Trip chat (feature 7), for e2e/chat.spec.ts.
+  CHAT: "on",
   // Never call Gemini from end-to-end runs: no project and no key, so the inbox uses the basic reader and the
   // Ask panel shows its "off" state.
   ASSISTANT_ENABLED: "false",
@@ -77,7 +81,7 @@ export default defineConfig({
     {
       command: process.env.CI ? `pnpm build && pnpm exec next start --port ${WEB_PORT}` : `pnpm exec next dev --port ${WEB_PORT}`,
       url: `http://localhost:${WEB_PORT}`,
-      env: { NEXT_PUBLIC_API_URL: E2E_API_URL, NEXT_PUBLIC_CLERK_TELEMETRY_DISABLED: "1", NEXT_DIST_DIR: ".next-e2e" },
+      env: { NEXT_PUBLIC_API_URL: E2E_API_URL, NEXT_PUBLIC_CLERK_TELEMETRY_DISABLED: "1", NEXT_DIST_DIR: ".next-e2e", DATA_PAGE_REVALIDATE: "0" },
       reuseExistingServer: !process.env.CI,
       timeout: 240_000,
     },

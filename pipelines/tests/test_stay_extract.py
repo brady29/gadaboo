@@ -11,10 +11,10 @@ from pathlib import Path
 
 import pytest
 
-from trippr_data.cities import load_cities, select_cities
-from trippr_data.extract import boc_fx, insideairbnb, osm_lodging
-from trippr_data.extract.polite_http import HttpError, PoliteClient, RobotsDisallowedError, quote_url
-from trippr_data.layout import read_json
+from gadaboo_data.cities import load_cities, select_cities
+from gadaboo_data.extract import boc_fx, insideairbnb, osm_lodging
+from gadaboo_data.extract.http import HttpError, PoliteClient, RobotsDisallowedError, quote_url
+from gadaboo_data.layout import read_json
 
 from .conftest import FIXTURE_DATE, STAY_FIXTURES
 
@@ -22,8 +22,8 @@ RAW = STAY_FIXTURES / "raw" / "insideairbnb" / FIXTURE_DATE
 INDEX_LINKS = {
     ("japan", "kantō", "tokyo"): ["2026-06-20", "2026-09-25"],
     ("singapore", "sg", "singapore"): ["2026-09-23"],
-    ("japan", "kansai", "osaka-fixture"): ["2026-09-01"],  # a dataset in a Trippr country we have not mapped
-    ("france", "idf", "paris"): ["2026-09-10"],
+    ("japan", "kansai", "osaka-fixture"): ["2026-09-01"],  # a dataset in a Gadaboo country we have not mapped
+    ("argentina", "ciudad-autónoma-de-buenos-aires", "buenos-aires"): ["2026-09-10"],
 }
 
 
@@ -89,8 +89,15 @@ def site() -> Iterator[Site]:
 
 
 def fast_client(**kw) -> PoliteClient:
+    """A client that never really sleeps: its clock moves only when it "sleeps"."""
     slept: list[float] = []
-    client = PoliteClient(min_interval_s=0.0, backoff_s=0.0, sleep=slept.append, **kw)
+    now = [0.0]
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    client = PoliteClient(min_interval=0.0, backoff=0.0, sleep=sleep, clock=lambda: now[0], **kw)
     client.slept = slept  # type: ignore[attr-defined]
     return client
 
@@ -139,17 +146,26 @@ def test_parse_index_finds_the_snapshots_of_each_dataset():
     assert ("japan", "kantō", "tokyo") in insideairbnb.parse_index(encoded)
 
 
-def test_unmapped_datasets_in_trippr_countries_are_reported():
+def test_unmapped_datasets_in_gadaboo_countries_are_reported():
     index = insideairbnb.parse_index(index_html(insideairbnb.DATA_HOST))
     unmapped = insideairbnb.unmapped_datasets(index, insideairbnb.load_city_map(), load_cities())
-    assert unmapped == [("japan", "kansai", "osaka-fixture")]  # france is not one of Trippr's countries
+    assert unmapped == [("japan", "kansai", "osaka-fixture")]  # argentina is not one of Gadaboo's countries
 
 
-def test_city_map_covers_exactly_the_five_known_cities():
+def test_city_map_covers_the_known_cities():
     mapping = insideairbnb.load_city_map()
-    assert sorted(mapping) == ["BKK", "HKG", "SIN", "TPE", "TYO"]
-    assert {m.currency for m in mapping.values()} == {"JPY", "HKD", "SGD", "TWD", "THB"}
+    asia = ["BKK", "HKG", "SIN", "TPE", "TYO"]
+    world = ["AMS", "ATN", "AUS", "BCN", "BER", "BLQ", "BOD", "BOS", "BRU", "SAN", "SEA", "SEV", "SFO", "STO"]
+    assert sorted(mapping) == sorted(asia + world)
+    assert {m.currency for m in mapping.values()} == {"JPY", "HKD", "SGD", "TWD", "THB", "EUR", "SEK", "USD"}
+    # No CAD: Bank of Canada has no CAD-to-CAD series, so a Canadian city needs a pass-through first.
+    assert all(m.currency != "CAD" for m in mapping.values())
     assert {c.code for c in load_cities()} >= set(mapping)
+    assert all(
+        m.country in insideairbnb.COUNTRY_SLUGS[c.country]
+        for c in load_cities()
+        if (m := mapping.get(c.code))
+    )
 
 
 def test_quote_url_encodes_non_ascii_paths():
@@ -168,7 +184,7 @@ def test_client_sends_a_generic_user_agent_and_obeys_robots(site):
     with pytest.raises(RobotsDisallowedError):
         client.get_bytes(site.base + "/private/x")
     ua = {u for _, u in site.hits}
-    assert len(ua) == 1 and "TrippRData" in ua.pop()
+    assert len(ua) == 1 and "GadabooData" in ua.pop()
     assert ("/private/x", "") not in [(p, "") for p, _ in site.hits]  # never requested
 
 
@@ -200,7 +216,7 @@ def test_client_spaces_requests(site):
         slept.append(s)
         now[0] += s
 
-    client = PoliteClient(min_interval_s=2.0, sleep=sleep, monotonic=lambda: now[0], check_robots=False)
+    client = PoliteClient(min_interval=2.0, sleep=sleep, clock=lambda: now[0], check_robots=False)
     client.get_bytes(site.base + "/a")
     client.get_bytes(site.base + "/a")
     assert slept == [2.0]
@@ -209,7 +225,7 @@ def test_client_spaces_requests(site):
 def test_download_checks_the_size_and_leaves_no_partial_file(site, tmp_path):
     site.routes["/short"] = (200, {"Content-Length": "100"}, b"x" * 10)
     site.routes["/whole"] = (200, {}, b"hello")
-    client = fast_client(check_robots=False, retries=1)
+    client = fast_client(check_robots=False, attempts=2)
     size, sha = client.download(site.base + "/whole", tmp_path / "d" / "whole.bin")
     assert size == 5 and len(sha) == 64 and (tmp_path / "d" / "whole.bin").read_bytes() == b"hello"
     with pytest.raises(HttpError):
@@ -241,7 +257,7 @@ def test_extract_downloads_the_newest_snapshot_of_covered_cities(site, registry,
     assert meta["coverage"]["covered"] == ["SIN", "TYO"]
     assert meta["coverage"]["not_covered_in_this_run"] == ["OSA"]  # Inside Airbnb has no Osaka dataset
     assert meta["licence"] == "CC-BY-4.0" and "Inside Airbnb" in meta["attribution"]
-    assert meta["row_count"] == 145 and "TrippRData" in meta["user_agent"]
+    assert meta["row_count"] == 145 and "GadabooData" in meta["user_agent"]
     fixture_meta = read_json(RAW / "_meta.json")
     assert set(fixture_meta) - {"fixture"} <= set(
         meta
@@ -251,7 +267,7 @@ def test_extract_downloads_the_newest_snapshot_of_covered_cities(site, registry,
         assert f["sha256"] == fixture_meta["files"][rel]["sha256"] and set(f) == set(
             fixture_meta["files"][rel]
         )
-    assert all(ua.startswith("TrippRData") for _, ua in site.hits)
+    assert all(ua.startswith("GadabooData") for _, ua in site.hits)
 
 
 def test_a_second_run_does_not_download_again(site, registry, tmp_path):
@@ -287,7 +303,7 @@ def test_extract_stops_when_robots_forbids_the_data_host(site, registry, tmp_pat
 
 
 def test_extract_and_stage_work_together(site, registry, tmp_path):
-    from trippr_data.stay.airbnb import stage_airbnb
+    from gadaboo_data.stay.airbnb import stage_airbnb
 
     serve_airbnb(site)
     insideairbnb_meta = run_extract(site, tmp_path, registry)
@@ -303,7 +319,9 @@ def test_extract_and_stage_work_together(site, registry, tmp_path):
         date=FIXTURE_DATE,
         registry=registry,
         client=fast_client(check_robots=False),
+        endpoint=site.base + "/valet/observations",  # the local server, not the Bank of Canada
     )
+    assert "/valet/observations/FXJPYCAD,FXSGDCAD/json" in [p for p, _ in site.hits]
     assert meta["currencies"] == ["JPY", "SGD"]
     stats = stage_airbnb(tmp_path, FIXTURE_DATE, registry=registry)
     assert stats["listings"] == 145

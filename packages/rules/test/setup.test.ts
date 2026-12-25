@@ -125,7 +125,8 @@ describe("flight class", () => {
     const stops = [{ id: "a", nights: 5, countryIso: "JP", ...TYO, arriveMode: "flight" as const }];
     const economy = estimateTrip(stops, { home: YTO, style: { flight: 1 } });
     const business = estimateTrip(stops, { home: YTO, style: { flight: 3 } });
-    expect(business.perPerson.travel).toBeCloseTo(economy.perPerson.travel * 3.8, 0);
+    // Each way is rounded to 5 CAD after the cabin factor, so the ratio is 3.8 give or take the rounding.
+    expect(business.perPerson.travel / economy.perPerson.travel).toBeCloseTo(3.8, 1);
     expect(business.perPerson.stay).toBe(economy.perPerson.stay);
   });
 
@@ -156,5 +157,62 @@ describe("mustDoDay", () => {
     expect(mustDoDay("2027-04-01", 3, "2027-04-03")).toBe(3);
     expect(mustDoDay("2027-04-01", 3, "2027-04-05")).toBeNull();
     expect(mustDoDay("2027-04-01", 0, "2027-04-01")).toBe(1);
+  });
+});
+
+describe("fitRoute for a day trip", () => {
+  const day = "2027-06-12";
+  const place = (cityCode: string, lat: number, lon: number) => ({ cityCode, lat, lon });
+
+  it("puts each place on the same day with no nights, up to three of them", () => {
+    const fit = fitRoute({ startDate: day, latestReturn: day, cities: [place("AAA", 43, -79), place("BBB", 43.1, -79.1), place("CCC", 43.2, -79.2), place("DDD", 43.3, -79.3)] });
+    expect(fit.stops).toEqual([
+      { cityCode: "AAA", nights: 0, mustDos: [] },
+      { cityCode: "BBB", nights: 0, mustDos: [] },
+      { cityCode: "CCC", nights: 0, mustDos: [] },
+    ]);
+    expect(fit.returnDate).toBe(day);
+    expect(fit.dropped).toEqual(["DDD"]);
+  });
+
+  it("goes to that day's must-dos first and misses the ones on other days", () => {
+    const today = { cityCode: "BBB", title: "Show", from: day, to: day };
+    const later = { cityCode: "CCC", title: "Game", from: "2027-06-20", to: "2027-06-20" };
+    const fit = fitRoute({ startDate: day, latestReturn: day, mustDos: [today, later], cities: [place("AAA", 43, -79)] });
+    expect(fit.stops.map((s) => s.cityCode)).toEqual(["BBB", "AAA"]);
+    expect(fit.stops[0]!.mustDos).toEqual([today]);
+    expect(fit.missed).toEqual([later]);
+  });
+
+  it("drops places too far for a day out and goes to the nearest first", () => {
+    const osaka = { lat: 34.69, lon: 135.5 };
+    const fit = fitRoute({
+      startDate: day,
+      latestReturn: day,
+      shape: "day",
+      home: osaka,
+      cities: [place("TYO", 35.68, 139.69), place("NRA", 34.68, 135.8), place("UKY", 35.01, 135.77)],
+    });
+    expect(fit.stops.map((s) => s.cityCode)).toEqual(["NRA", "UKY"]);
+    expect(fit.dropped).toEqual(["TYO"]);
+  });
+
+  it("goes by the shape, not the dates: a tour home the day it starts is not a day trip", () => {
+    const cities = [place("AAA", 43, -79), place("BBB", 44, -80)];
+    const tour = fitRoute({ startDate: day, latestReturn: day, cities, shape: "tour" });
+    expect(tour.stops.every((s) => s.nights > 0)).toBe(true);
+    const out = fitRoute({ startDate: day, latestReturn: "2027-06-15", cities, shape: "day" });
+    expect(out.stops.every((s) => s.nights === 0)).toBe(true);
+    expect(out.returnDate).toBe(day);
+  });
+});
+
+describe("fitRoute for a stay", () => {
+  const place = (cityCode: string, lat: number, lon: number) => ({ cityCode, lat, lon });
+
+  it("keeps one place and lists the planner's others as dropped", () => {
+    const fit = fitRoute({ startDate: "2027-06-01", latestReturn: "2027-06-08", shape: "stay", cities: [place("CUN", 21.16, -86.85), place("TQO", 20.21, -87.46)] });
+    expect(fit.stops).toEqual([{ cityCode: "CUN", nights: 7, mustDos: [] }]);
+    expect(fit.dropped).toEqual(["TQO"]);
   });
 });

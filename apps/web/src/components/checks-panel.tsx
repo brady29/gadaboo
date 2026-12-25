@@ -1,8 +1,8 @@
 "use client";
 
-import type { RouteView } from "@trippr/contracts";
-import type { TripEstimate } from "@trippr/rules";
-import { entryKindLabel, shortDate } from "@trippr/rules";
+import type { RouteView } from "@gadaboo/contracts";
+import type { TripEstimate } from "@gadaboo/rules";
+import { entryKindLabel, shortDate } from "@gadaboo/rules";
 import { roughCad } from "./budget-panel";
 import { ChecksBadge, LevelIcon, Panel } from "./ui";
 
@@ -14,19 +14,19 @@ export function ChecksPanel({ view, estimate = view.estimate }: { view: RouteVie
     <Panel title="Checks" action={<ChecksBadge level={checks.level} />}>
       <dl className="mb-4 grid grid-cols-3 gap-2 text-center">
         <div className="rounded-lg bg-paper px-2 py-2">
-          <dt className="text-[10px] uppercase tracking-[0.15em] text-ink-faint">Nights</dt>
+          <dt className="text-xs text-ink-faint">Nights</dt>
           <dd className="font-mono text-lg font-semibold" data-testid="total-nights">
             {checks.totalNights}
           </dd>
         </div>
         <div className="rounded-lg bg-paper px-2 py-2">
-          <dt className="text-[10px] uppercase tracking-[0.15em] text-ink-faint">Home</dt>
+          <dt className="text-xs text-ink-faint">Home</dt>
           <dd className="font-mono text-lg font-semibold" data-testid="return-date">
             {shortDate(checks.returnDate)}
           </dd>
         </div>
         <div className="rounded-lg bg-paper px-2 py-2">
-          <dt className="text-[10px] uppercase tracking-[0.15em] text-ink-faint">Per person, about</dt>
+          <dt className="text-xs text-ink-faint">Per person, about</dt>
           <dd className="font-mono text-lg font-semibold" data-testid="checks-per-person">
             {roughCad(estimate.perPerson.total)}
           </dd>
@@ -35,7 +35,7 @@ export function ChecksPanel({ view, estimate = view.estimate }: { view: RouteVie
 
       {checks.visa.length ? (
         <div className="mb-4 space-y-3" data-testid="entry-rules">
-          <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-faint">
+          <div className="text-xs font-semibold text-ink-faint">
             Getting in{checks.visa.some((c) => c.passport === "CA") ? " · Canadian passports" : ""}
           </div>
           {checks.visa.map((country) => {
@@ -49,12 +49,15 @@ export function ChecksPanel({ view, estimate = view.estimate }: { view: RouteVie
                     <span className={`ml-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${needsAction ? "bg-warn/15 text-warn" : "bg-ok/10 text-ok"}`}>{entryKindLabel(country.kind)}</span>
                   </span>
                   <span className="text-xs text-ink-soft">
-                    {country.entries.length} entr{country.entries.length === 1 ? "y" : "ies"} · up to {country.limitDays} days each
+                    {country.entries.length} entr{country.entries.length === 1 ? "y" : "ies"} ·{" "}
+                    {country.windowDays ? `up to ${country.limitDays} days in any ${country.windowDays}` : `up to ${country.limitDays} days each`}
                   </span>
                 </div>
                 <ul className="space-y-2">
                   {country.entries.map((e, i) => {
-                    const pct = Math.min(100, (e.days / country.limitDays) * 100);
+                    // A route saved on this device before days were counted across entries has no usedDays.
+                    const used = e.usedDays ?? e.days;
+                    const pct = Math.min(100, (used / country.limitDays) * 100);
                     return (
                       <li key={i} data-testid="visa-entry">
                         <div className="mb-1 flex justify-between text-xs">
@@ -62,10 +65,10 @@ export function ChecksPanel({ view, estimate = view.estimate }: { view: RouteVie
                             {shortDate(e.arrive)} to {shortDate(e.depart)} · {e.cities.join(", ")}
                           </span>
                           <span className={`font-mono font-semibold ${e.overLimit ? "text-err" : "text-ink"}`}>
-                            {e.days}/{country.limitDays}
+                            {used}/{country.limitDays}
                           </span>
                         </div>
-                        <div className="h-2 overflow-hidden rounded-full bg-paper-2" role="meter" aria-valuenow={e.days} aria-valuemin={0} aria-valuemax={country.limitDays} aria-label={`${country.countryName} entry ${i + 1} days`}>
+                        <div className="h-2 overflow-hidden rounded-full bg-paper-2" role="meter" aria-valuenow={used} aria-valuemin={0} aria-valuemax={country.limitDays} aria-label={`${country.countryName} entry ${i + 1} days`}>
                           <div className={`h-full rounded-full ${e.overLimit ? "bg-err" : pct > 85 ? "bg-warn" : "bg-ok"}`} style={{ width: `${pct}%` }} />
                         </div>
                       </li>

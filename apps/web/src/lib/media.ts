@@ -1,9 +1,11 @@
 "use client";
 
-import type { MediaItem, MediaResponse } from "@trippr/contracts";
+import type { MediaItem, MediaResponse } from "@gadaboo/contracts";
+import { keys } from "./query-keys";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 import { useAuth } from "./auth";
+import { rubberBand } from "./rubber-band";
 
 /**
  * Photos and clips for activities. Cards ask one at a time; the requests made
@@ -47,7 +49,7 @@ export function loadMedia(tripId: string, activityId: string): Promise<MediaItem
 export function useMedia(tripId: string, activityId: string | undefined) {
   const ready = useAuth().status === "signedIn";
   return useQuery({
-    queryKey: ["media", tripId, activityId],
+    queryKey: keys.media(tripId, activityId ?? ""),
     queryFn: () => loadMedia(tripId, activityId!),
     enabled: ready && Boolean(activityId),
     staleTime: 60 * 60 * 1000,
@@ -74,8 +76,11 @@ export function swipeMedia(index: number, count: number, dy: number, height: num
   return Math.min(count - 1, Math.max(0, index));
 }
 
-/** How far the photos follow a vertical drag: all the way between items, a quarter of the way past either end. */
-export function dragMedia(index: number, count: number, dy: number): number {
+/**
+ * How far the photos follow a vertical drag: all the way between items, and past either end on a rubber band that
+ * gets stiffer the further it is pulled, so the first or last photo says it is the end and springs back.
+ */
+export function dragMedia(index: number, count: number, dy: number, height = 600): number {
   const pastEnd = (dy > 0 && index <= 0) || (dy < 0 && index >= count - 1);
-  return pastEnd ? dy * 0.25 : dy;
+  return pastEnd ? rubberBand(dy, height) : dy;
 }

@@ -11,11 +11,15 @@ coverage/
 .env.*.local
 playwright-report/
 test-results/
+usertest-results/
+apps/web/usertest/scratch/
 .e2e-embeddings/
 .turbo/
 .vercel/
 *.log
-.claude/
+# Shared Claude Code setup is committed; personal settings and worktrees are not
+.claude/settings.local.json
+.claude/worktrees/
 # Data pipeline (Python)
 pipelines/out/
 pipelines/.venv/

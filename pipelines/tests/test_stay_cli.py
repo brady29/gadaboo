@@ -6,9 +6,10 @@ import shutil
 
 import pytest
 
-from trippr_data import cli
-from trippr_data.registry import load_registry
-from trippr_data.stage import stage
+from gadaboo_data import cli
+from gadaboo_data.layout import stay_staging_dir
+from gadaboo_data.registry import load_registry
+from gadaboo_data.stage import stage
 
 from .conftest import FIXTURE_DATA, FIXTURE_DATE, STAY_FIXTURES
 
@@ -40,15 +41,15 @@ def test_stage_skips_raw_folders_it_has_no_rules_for(tmp_path, registry, ctx):
 
 
 def test_main_report_gets_a_stay_section_when_the_stay_stages_ran(stay_out, staged_out, registry, tmp_path):
-    from trippr_data.checks import check
-    from trippr_data.report import build_report
+    from gadaboo_data.checks import check
+    from gadaboo_data.report import build_report
 
     out = tmp_path / "out"
     shutil.copytree(staged_out, out)
-    shutil.copytree(stay_out / "staging" / FIXTURE_DATE / "stay", out / "staging" / FIXTURE_DATE / "stay")
+    shutil.copytree(stay_staging_dir(stay_out, FIXTURE_DATE), stay_staging_dir(out, FIXTURE_DATE))
     shutil.copytree(stay_out / "curated", out / "curated")
     check(out, FIXTURE_DATE, registry=registry, baseline=None)
     text, _ = build_report(out, FIXTURE_DATE, registry=registry)
-    assert "## Stay analytics" in text and "Inside Airbnb has data for 2 of Trippr's 108 cities" in text
+    assert "## Stay analytics" in text and "Inside Airbnb has data for 2 of Gadaboo's 208 cities" in text
     plain, _ = build_report(staged_out, FIXTURE_DATE, registry=registry)
     assert "Stay analytics" not in plain

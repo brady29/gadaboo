@@ -1,11 +1,13 @@
 "use client";
 
-import type { ExpenseView, LedgerView } from "@trippr/contracts";
-import { CURRENCIES, EXPENSE_CATEGORIES, EXPENSE_CATEGORY_LABEL, formatMoney, shortDate, type ExpenseCategory } from "@trippr/rules";
+import type { ExpenseView, LedgerView } from "@gadaboo/contracts";
+import { CURRENCIES, EXPENSE_CATEGORIES, EXPENSE_CATEGORY_LABEL, formatMoney, shortDate, type ExpenseCategory } from "@gadaboo/rules";
 import { useRef, useState } from "react";
 import { checkDraft, draftFrom, newDraft, startingRate, useFxRates, type ExpenseDraft } from "@/lib/expenses";
 import { useDialogFocus } from "@/lib/focus";
+import { localToday } from "@/lib/local-date";
 import { Button, Input, Label, Select } from "./ui";
+import { useSwipeToClose } from "./motion";
 
 const MODES: { id: ExpenseDraft["mode"]; label: string }[] = [
   { id: "equal", label: "Equally" },
@@ -44,7 +46,8 @@ export function ExpenseForm({
   const panel = useRef<HTMLFormElement>(null);
   const first = useRef<HTMLInputElement>(null);
   useDialogFocus(panel, onClose, first);
-  const [d, setD] = useState<ExpenseDraft>(() => (expense ? draftFrom(expense, view) : newDraft(view, me, new Date().toISOString().slice(0, 10), initial)));
+  useSwipeToClose(panel, onClose);
+  const [d, setD] = useState<ExpenseDraft>(() => (expense ? draftFrom(expense, view) : newDraft(view, me, localToday(), initial)));
   const [tried, setTried] = useState(false);
   const set = <K extends keyof ExpenseDraft>(key: K, value: ExpenseDraft[K]) => setD((x) => ({ ...x, [key]: value }));
   const fx = useFxRates().data;
@@ -62,10 +65,10 @@ export function ExpenseForm({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label={expense ? "Change expense" : "Add an expense"}>
-      <button className="absolute inset-0 bg-board/40" aria-label="Close" onClick={onClose} type="button" />
-      <form ref={panel} tabIndex={-1} onSubmit={submit} className="relative flex h-full w-full max-w-md flex-col bg-paper shadow-2xl focus:outline-none" data-testid="expense-form">
+      <button className="stage-backdrop absolute inset-0 bg-board/40" aria-label="Close" onClick={onClose} type="button" />
+      <form ref={panel} tabIndex={-1} onSubmit={submit} className="stage-drawer relative flex h-full w-full max-w-md flex-col bg-paper shadow-2xl focus:outline-none" data-testid="expense-form">
         <div className="bg-board px-4 py-4">
-          <div className="font-mono text-[11px] uppercase tracking-[0.25em] text-amber-soft/70">{settlement ? "Payment" : "Expense"}</div>
+          <div className="text-xs text-amber-soft/70">{settlement ? "Payment" : "Expense"}</div>
           <div className="mt-1 text-xl font-semibold text-amber">{expense ? expense.title : "Add an expense"}</div>
         </div>
         <div className="flex-1 space-y-4 overflow-y-auto p-4">
@@ -100,9 +103,9 @@ export function ExpenseForm({
                   ? "Your rate."
                   : fallbackRate
                     ? fromBank
-                      ? `The Bank of Canada's rate for ${shortDate(fx!.date!)} is filled in; type the one on your card statement for an exact split.`
-                      : "A rough rate is filled in; type the one on your card statement for an exact split."
-                    : "Type the rate."}
+                      ? `I've filled in the Bank of Canada's rate for ${shortDate(fx!.date!)}. For an exact split, type the rate from your card statement.`
+                      : "I've filled in a rough rate. For an exact split, type the rate from your card statement."
+                    : "Type the exchange rate."}
                 {check.ledgerAmount ? ` That's ${formatMoney(check.ledgerAmount, view.currency)}.` : ""}
               </p>
             </div>
@@ -138,7 +141,7 @@ export function ExpenseForm({
               </div>
               <fieldset>
                 {/* The same look as the other field labels in the form (it was the one label not in capitals). */}
-                <legend className="mb-1.5 text-xs font-medium uppercase tracking-wide text-ink-soft">Split</legend>
+                <legend className="mb-1.5 text-xs font-medium text-ink-soft">Split</legend>
                 <div className="mb-2 grid grid-cols-3 gap-1 rounded-lg bg-paper-2 p-1" role="radiogroup" aria-label="How to split">
                   {MODES.map((m) => (
                     <button

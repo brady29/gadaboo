@@ -1,4 +1,4 @@
-import type { ExpenseView, FxRatesView, LedgerView } from "@trippr/contracts";
+import type { ExpenseView, FxRatesView, LedgerView } from "@gadaboo/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createRepositories } from "../src/repositories";
 import { mergeWithTable, parseBoc, rateBetween, tableRates } from "../src/services/fx/rates";
@@ -34,7 +34,7 @@ describe("rates in the API", () => {
   let h: Harness;
   const calls = { n: 0 };
   beforeAll(async () => {
-    h = await startHarness({ env: { FX_RATES: "boc" }, fxFetch: fakeFetch(valet, calls) });
+    h = await startHarness({ fetches: { fx: fakeFetch(valet, calls) } });
   });
   afterAll(async () => h?.close());
 
@@ -70,9 +70,9 @@ describe("rates in the API", () => {
   it("falls back to stored rates, then the table, when the bank can't be reached", async () => {
     const repos = createRepositories(h.db);
     const later = Date.now() + 3 * 86_400_000;
-    const stale = createFx({ repos, enabled: true, fetchImpl: fakeFetch({}, { n: 0 }, false), now: () => later });
+    const stale = createFx({ repos, fetch: fakeFetch({}, { n: 0 }, false), now: () => later });
     expect((await stale.current()).date).toBe("2026-11-27");
-    const off = createFx({ repos, enabled: false });
+    const off = createFx({ repos, fetch: null });
     expect((await off.current()).source).toBe("table");
   });
 });

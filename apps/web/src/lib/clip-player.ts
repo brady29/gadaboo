@@ -14,16 +14,18 @@ export type ClipState = "playing" | "starting" | "waiting";
 
 /**
  * The embed address the card loads. YouTube only reports its state to a page
- * whose origin it was told, so that is added here, in the browser.
+ * whose origin it was told, so that is added here, in the browser. A player
+ * loaded ahead of its turn (`autoplay` false) waits to be asked to play.
  */
-export function playerSrc(provider: ClipProvider, embedUrl: string, pageOrigin: string): string {
-  if (provider !== "youtube" || /[?&]origin=/.test(embedUrl)) return embedUrl;
-  return `${embedUrl}${embedUrl.includes("?") ? "&" : "?"}origin=${encodeURIComponent(pageOrigin)}`;
+export function playerSrc(provider: ClipProvider, embedUrl: string, pageOrigin: string, autoplay = true): string {
+  const url = autoplay ? embedUrl : embedUrl.replace(/([?&])autoplay=1\b/, "$1autoplay=0");
+  if (provider !== "youtube" || /[?&]origin=/.test(url)) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}origin=${encodeURIComponent(pageOrigin)}`;
 }
 
 /** Sent once the player has loaded, so it starts reporting its state. */
 export function listenMessages(provider: ClipProvider): unknown[] {
-  return provider === "youtube" ? [JSON.stringify({ event: "listening", id: "trippr", channel: "widget" })] : [];
+  return provider === "youtube" ? [JSON.stringify({ event: "listening", id: "gadaboo", channel: "widget" })] : [];
 }
 
 /**
@@ -88,4 +90,21 @@ export function readClipState(provider: ClipProvider, data: unknown): ClipState 
     return null;
   }
   return null;
+}
+
+/** The video a YouTube player's address is for. */
+export const youtubeId = (embedUrl: string): string | null => /\/embed\/([A-Za-z0-9_-]+)/.exec(embedUrl)?.[1] ?? null;
+
+/** Ask a YouTube player that is already on the page to show another video from its start, keeping its sound as it is. */
+export const loadMessage = (videoId: string): unknown => JSON.stringify({ event: "command", func: "loadVideoById", args: [videoId, 0] });
+
+/** Whether a YouTube player's message says its video has ended. A player given another video no longer loops by itself. */
+export function hasEnded(data: unknown): boolean {
+  if (typeof data !== "string") return false;
+  try {
+    const { event, info } = JSON.parse(data) as { event?: unknown; info?: unknown };
+    return event === "onStateChange" ? info === 0 : (info as { playerState?: unknown } | null)?.playerState === 0;
+  } catch {
+    return false;
+  }
 }

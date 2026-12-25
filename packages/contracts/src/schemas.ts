@@ -1,5 +1,6 @@
-import { ARRIVE_MODES, INTERESTS, PACES, isIsoDate, type ArriveMode, type Interest, type TripPace } from "@trippr/rules";
+import { ARRIVE_MODES, INTERESTS, PACES, TRIP_SHAPES, isIsoDate, type ArriveMode, type Interest, type TripPace, type TripShape } from "@gadaboo/rules";
 import { z } from "zod";
+import { usernameSchema } from "./username";
 
 export const isoDate = z.string().refine(isIsoDate, { message: "Expected a real date as YYYY-MM-DD" });
 
@@ -11,6 +12,9 @@ export const hasRole = (actual: Role | null | undefined, minimum: Role) =>
   actual != null && ROLE_RANK[actual] >= ROLE_RANK[minimum];
 
 export const arriveModeSchema = z.enum(ARRIVE_MODES as [ArriveMode, ...ArriveMode[]]);
+
+/** What kind of trip: a tour of several places, a stay in one, or a day trip. */
+export const tripShapeSchema = z.enum(TRIP_SHAPES as unknown as [TripShape, ...TripShape[]]);
 
 export const whenSchema = z.union([
   z.object({ on: isoDate }).strict(),
@@ -50,6 +54,7 @@ export const devLoginBody = z.object({
 export const updateMeBody = z.object({
   name: shortText(60).min(1).optional(),
   email: z.string().trim().email().max(120).optional(),
+  username: usernameSchema.optional(),
 });
 
 // --- trips and invites ------------------------------------------------------
@@ -101,6 +106,8 @@ export const createTripBody = z
   .object({
     name: shortText(80).min(1),
     startDate: isoDate,
+    /** A tour, a stay in one place, or a day trip; unset is a tour. */
+    shape: tripShapeSchema.optional(),
     homeCity: shortText(80).optional(),
     /** The home city when it was picked from the list: flights from home are estimated from it. */
     homeCityCode: cityCode.optional(),
@@ -117,11 +124,16 @@ export const createTripBody = z
     /** The rest of the quiz; with it, POST /trips/:id/setup can set the trip up. */
     setup: tripSetupBody.optional(),
   })
-  .refine((t) => !t.latestReturn || t.latestReturn > t.startDate, { message: "The latest return has to be after the start", path: ["latestReturn"] });
+  .refine((t) => !t.latestReturn || t.latestReturn > t.startDate || (t.shape === "day" && t.latestReturn === t.startDate), {
+    message: "The latest return has to be after the start",
+    path: ["latestReturn"],
+  });
 
 export const patchTripBody = z.object({
   name: shortText(80).min(1).optional(),
   startDate: isoDate.optional(),
+  /** A tour, a stay in one place, or a day trip. */
+  shape: tripShapeSchema.optional(),
   homeCity: shortText(80).optional(),
   /** How many people are travelling; drives the group budget. */
   travellers: z.number().int().min(1).max(20).optional(),

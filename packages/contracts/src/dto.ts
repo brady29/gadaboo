@@ -1,6 +1,7 @@
-import type { ArriveMode, Budget, TripEstimate, Check, CheckLevel, EventCheck, PlaceStatus, VisaRule, VisaSummary, When } from "@trippr/rules";
+import type { ArriveMode, Budget, TripShape, TripEstimate, Check, CheckLevel, EventCheck, PlaceStatus, VisaRule, VisaSummary, When } from "@gadaboo/rules";
 import type { BestTime, GoodFor, PriceLevel } from "./catalogue";
 import type { Leg, StopStay } from "./explorer";
+import type { Cover } from "./media";
 import type { Role } from "./schemas";
 
 /** Every error response uses this one shape. */
@@ -14,16 +15,40 @@ export type ErrorCode =
   | "forbidden"
   | "not_found"
   | "version_conflict"
+  /** 409: something else is already doing this (e.g. trip setup is running). */
+  | "conflict"
   | "invite_expired"
   | "unavailable"
   | "rate_limited"
+  /** Today's AI allowance for this person is used up (see AiLimitDetails). */
+  | "ai_limit"
+  /** Gadaboo's daily AI budget is spent: guests and non-members are paused. */
+  | "ai_busy"
+  /** An upload was refused: wrong type, too big, too many files or too many pages. */
+  | "file_rejected"
+  /** A guest tried something that needs an account (inviting, calendar feeds, the inbox address, Telegram, sharing). */
+  | "sign_up_needed"
   | "internal";
+
+/**
+ * The name an account has until someone gives it one (a Clerk account with no name on it, say). The API writes the
+ * same word in users/upsert.cypher; the app greets nobody by it.
+ */
+export const PLACEHOLDER_NAME = "Traveller";
 
 export interface Me {
   id: string;
   name: string;
   email?: string | null;
+  /** Chosen once after signing up; null until then. */
+  username?: string | null;
+  /** username@the inbox domain, where they email bookings; null without a username or on a deployment without one. */
+  inboxAddress?: string | null;
   isDemo?: boolean;
+  /** A guest account on this device (spec feature 2): nothing is kept unless they sign up. */
+  guest?: boolean;
+  /** When the guest account was made, for the banner's "deleted after 30 days" note. */
+  guestSince?: string | null;
 }
 
 export interface AuthToken {
@@ -35,6 +60,8 @@ export interface TripRef {
   id: string;
   name: string;
   startDate: string;
+  /** A tour of several places, a stay in one, or a day trip. Unset (older trips) is a tour. */
+  shape?: TripShape | null;
   homeCity?: string | null;
   /** Number of people travelling; 1 when not set. */
   travellers?: number | null;
@@ -61,6 +88,8 @@ export interface TripRef {
 export interface TripListItem extends TripRef {
   role: Role;
   routeCount: number;
+  /** The live demo's trip: the demo sign-in opens it, so it can't be deleted. */
+  demo?: boolean;
 }
 
 export interface Member {
@@ -120,7 +149,7 @@ export interface Country {
   color?: string | null;
 }
 
-/** A town found by name on OpenStreetMap; `cityCode` is set when Trippr already has it as a city. */
+/** A town found by name on OpenStreetMap; `cityCode` is set when Gadaboo already has it as a city. */
 export interface TownResult {
   name: string;
   lat: number;
@@ -142,7 +171,16 @@ export interface City {
   countryName: string;
   /** IANA time zone, e.g. "Asia/Tokyo". */
   tz?: string | null;
+  /** The city's cover photo (Wikidata P18 or its Wikivoyage banner); absent until one is known. */
+  cover?: Cover | null;
+  /**
+   * How much Gadaboo knows about the city: "full" when the data pipeline has curated places, stays and areas there,
+   * "basic" for the rest of the world (ideas looked up on Wikidata only). Shown as "Full guide" or "Basic".
+   */
+  guide?: CityGuide;
 }
+
+export type CityGuide = "full" | "basic";
 
 export interface ActivityRef {
   id: string;
@@ -154,6 +192,8 @@ export interface ActivityRef {
   /** Local start time at the stop, "HH:MM". */
   startTime?: string | null;
   durationMin?: number | null;
+  /** The place's cover photo (the catalogue's Wikidata P18); absent when there is none yet. */
+  cover?: Cover | null;
 }
 
 export interface Activity extends ActivityRef {

@@ -1,8 +1,8 @@
-# Trippr case study: a group trip planner on a graph, and the data platform behind it
+# Gadaboo case study: a group trip planner on a graph, and the data platform behind it
 
-Nov 25, 2026 · live at https://trippr-chi.vercel.app · data page at https://trippr-chi.vercel.app/data · code in this repository
+Nov 25, 2026 · live at https://gadaboo.ca · data page at https://gadaboo.ca/data · code in this repository
 
-This is the write-up of how Trippr's data platform was built, what it measured, what it cost and where it falls short. If you have five minutes, read "The short version" and "What went wrong". Everything else is there to check the claims.
+This is the write-up of how Gadaboo's data platform was built, what it measured, what it cost and where it falls short. If you have five minutes, read "The short version" and "What went wrong". Everything else is there to check the claims.
 
 ## The short version
 
@@ -91,7 +91,7 @@ Only the load job writes catalogue data into the graph, and the browser never ta
 
 ```
 extract -> raw/<source>/<date>/        exactly as received, with a _meta.json (licence, query, rows, checksum)
-stage   -> staging/<date>/             one staged_place schema, normalised names, Trippr's 33 categories
+stage   -> staging/<date>/             one staged_place schema, normalised names, Gadaboo's 33 categories
 match   -> matched/<date>/             links.parquet + golden.parquet (one record per real-world place)
 curate  -> curated/<date>/             score, per-city budget, category mix
 enrich  -> enriched/<date>/            LLM fields, cached by content hash
@@ -253,7 +253,7 @@ Haiku was chosen: the same tag F1 at about one seventeenth of the cost, and it r
 
 **The hybrid as built.**
 
-- **Places** (laptop): `trippr-data embed` with the 8-bit BGE-M3. The text is "names in every script, category, city, summary, description". It is cached by content hash, so later runs embed only what changed. The real run embedded all 8,000 places (7,964 distinct texts) in 3,149 seconds, about 52 minutes, roughly twice the spike's 24 minutes; the text is longer now that it includes the AI summary, and why the rest was not isolated.
+- **Places** (laptop): `gadaboo-data embed` with the 8-bit BGE-M3. The text is "names in every script, category, city, summary, description". It is cached by content hash, so later runs embed only what changed. The real run embedded all 8,000 places (7,964 distinct texts) in 3,149 seconds, about 52 minutes, roughly twice the spike's 24 minutes; the text is longer now that it includes the AI summary, and why the rest was not isolated.
 - **Query** (cloud): Cloudflare Workers AI, `@cf/baai/bge-m3`, called from the API with a 2.5 s timeout, a 300-entry cache of repeated questions, and a circuit breaker after three failures. The vendor was chosen because it serves the same model; the alternative (a small Cloud Run service with the same weights) was costed at about $19 a month to avoid a cold start, and kept as the fallback.
 - **Parity check.** A script embeds 30 query strings both locally and through Cloudflare and compares them. The owner reports that the minimum cosine was at least 0.983, above the 0.98 gate. The script's output is not checked in, so that figure is the owner's, not reproduced here.
 
@@ -267,7 +267,7 @@ Haiku was chosen: the same tag F1 at about one seventeenth of the cost, and it r
 
 ### Stay analytics
 
-**Decision: aggregates only, and be explicit that coverage is thin.** Inside Airbnb (CC BY 4.0) publishes listing snapshots only for some cities. It covers **5 of Trippr's 108 cities**: Tokyo, Hong Kong, Singapore, Taipei and Bangkok (checked 2026-11-23; there is nothing for Osaka, Kyoto, Seoul, Bali or Hanoi). For every other city there is no market layer, only open-data hotels and a place-based score. Nothing is taken from Airbnb, Booking or Google; Inside Airbnb is read once, politely, and the app's "Search Airbnb" links are plain keyword searches.
+**Decision: aggregates only, and be explicit that coverage is thin.** Inside Airbnb (CC BY 4.0) publishes listing snapshots only for some cities. It covers **5 of Gadaboo's 108 cities**: Tokyo, Hong Kong, Singapore, Taipei and Bangkok (checked 2026-11-23; there is nothing for Osaka, Kyoto, Seoul, Bali or Hanoi). For every other city there is no market layer, only open-data hotels and a place-based score. Nothing is taken from Airbnb, Booking or Google; Inside Airbnb is read once, politely, and the app's "Search Airbnb" links are plain keyword searches.
 
 | City | Snapshot | Listings | With a usable price | Median per night (CAD) | Median per person-night (CAD) |
 |---|---|---:|---:|---:|---:|
@@ -325,6 +325,30 @@ The taste signal beats every baseline at every depth. The checks that must alway
 **What the numbers say about the settings, honestly.** The diversity constants I shipped (lambda 0.7, a 0.04 charge per earlier pick in a category) were chosen before real vectors existed, and on real vectors they look too strong: with no category charge hit@10 rises from 0.168 to 0.488, and a group that voted only for temples gets about two temples in ten suggestions. The protocol cannot settle this, because the hidden place is always in the profile's categories, so it rewards concentration by construction, while the diversity columns reward the opposite; only real groups reacting to real lists can say how much variety they want. The sweep shows the trade rather than a clearly better setting (a charge of 0.01 gives hit@10 0.315 with 6.7 categories, 0.02 gives 0.231 with 7.9). I did not retune; a charge between 0.01 and 0.02 is the change to consider first.
 
 **Not proven.** No real group has used it, so there is no evidence that real groups like the suggestions or that the 0.45 closeness cutoff for naming a liked place is right on BGE-M3. Per-member taste vectors and day-trip candidates from nearby cities were not built. The Cypher and the end-to-end tests ran in CI, not against a hosted deployment's real data.
+
+## The AI platform
+
+Eight features use a model, and they all go through one port (`apps/api/src/ai`): a feature says what it wants
+(instructions, tools defined once with zod, an output schema, limits, a deadline) and an adapter does one round with
+one provider. Gemini and Claude both pass the same contract test, and `AI_PROVIDER` picks one. The decisions are
+written up in [docs/adr](adr/README.md).
+
+- **Claude adapter.** Streaming with structured output, web search and web fetch as server tools, server-side
+  fallback on refusals, and prompt caching on the system prompt. A feature the account doesn't have (a 400) is dropped
+  for that purpose and the round is retried; what Claude can't do (map grounding, audio) is reported once and left out.
+- **Tracing.** OpenTelemetry spans for each request, Cypher query, AI answer, model round and tool call, after the
+  GenAI conventions, with cost per round. No prompts or trip data on spans.
+- **AI in use.** Each answer's calls are added up, and `/data` shows answers per feature for the last week, the
+  share that came back and the cost and tokens per answer.
+- **MCP.** `POST /mcp` gives Claude, ChatGPT or an editor the agent's own tools on a member's trips. The only write is
+  a suggestion card the member applies in Gadaboo. Tokens are scoped to `/mcp` and revocable all at once.
+- **Next.js 16.** `/data` is drawn on the server and streams its panels; measured, the content now arrives in the first
+  HTML and the browser makes 2 API calls instead of 7, but JavaScript only fell from 340 to 333 KB because the
+  layout's providers dominate (ADR 0004).
+
+Not done: OAuth for MCP, an OpenAPI document generated from the zod schemas (the routes parse with zod inside their
+handlers, so a spec would mean declaring every route's schema), infrastructure as code, and a recorded agent eval on
+Claude against Gemini (it costs real money, so it is run by hand).
 
 ## What it looks like
 
@@ -399,6 +423,7 @@ The enrichment figures are what the pipeline's own state files recorded at batch
 
 | What | Where |
 |---|---|
+| Architecture decisions (Model port, tracing, MCP, Server Components, mobile CI) | [adr/README.md](adr/README.md) |
 | Pipeline commands, sources, staging and matching detail, first full run | [pipelines/README.md](../pipelines/README.md) |
 | Curation, bundle, load job, semantic search, stay analytics in the app | [data-platform.md](data-platform.md) |
 | The original spec, risks and build plan | [data-platform-spec.md](data-platform-spec.md) |

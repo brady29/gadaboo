@@ -1,5 +1,5 @@
-import { bookingsQuery, hasRole, type BookingItem, type BookingsResult, type Leg, type LegPrivate } from "@trippr/contracts";
-import { daysBetween } from "@trippr/rules";
+import { bookingsQuery, hasRole, type BookingItem, type BookingsResult, type Leg, type LegPrivate } from "@gadaboo/contracts";
+import { daysBetween } from "@gadaboo/rules";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../app";
@@ -23,12 +23,9 @@ export function bookingsRoutes(app: FastifyInstance, ctx: AppContext) {
     const { role } = await guards.trip(user, id, "viewer");
     const { routeId: wanted } = ctx.parse(bookingsQuery, req.query);
 
-    const ids = await repos.trips.routeIds(id);
-    const stored = (await Promise.all(ids.map((rid) => repos.routes.load(rid)))).filter((r) => r !== null);
-    if (!stored.length) throw notFound("Route");
-    const chosen = wanted
-      ? stored.find((r) => r.route.id === wanted)
-      : (stored.find((r) => r.route.isCurrent) ?? stored[0]);
+    const routes = await repos.trips.routeList(id);
+    const chosenId = wanted ? routes.find((r) => r.id === wanted)?.id : await repos.trips.currentRouteId(id);
+    const chosen = chosenId ? await repos.routes.load(chosenId) : null;
     if (!chosen) throw notFound("Route");
 
     const view = buildRouteView(chosen, role);
@@ -124,7 +121,7 @@ export function bookingsRoutes(app: FastifyInstance, ctx: AppContext) {
         ? {
             date: view.checks.returnDate,
             fromCity: { code: last.city.code, name: last.city.name, countryIso: last.city.countryIso },
-            // The home city is free text when it isn't one of Trippr's cities ("Toronto").
+            // The home city is free text when it isn't one of Gadaboo's cities ("Toronto").
             toCity: home
               ? { code: home.code, name: home.name, countryIso: home.countryIso }
               : view.trip.homeCity
@@ -142,7 +139,7 @@ export function bookingsRoutes(app: FastifyInstance, ctx: AppContext) {
     return {
       trip: { id: view.trip.id, name: view.trip.name, travellers },
       route: { id: view.route.id, name: view.route.name, isCurrent: view.route.isCurrent },
-      routes: stored.map((r) => ({ id: r.route.id, name: r.route.name, isCurrent: r.route.isCurrent })),
+      routes,
       canSeePrivate,
       booked,
       pending,

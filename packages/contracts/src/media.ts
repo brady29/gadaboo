@@ -12,7 +12,7 @@ export type MediaItem =
     }
   | {
       kind: "video";
-      /** A short clip played muted on the card (Wikimedia Commons). */
+      /** A short clip played on the card (Wikimedia Commons). */
       url: string;
       poster: string | null;
       credit: MediaCredit;
@@ -27,6 +27,21 @@ export type MediaItem =
       credit: MediaCredit;
     };
 
+/**
+ * A cover photo for a place or a city (docs/mindtrip-features-spec.md, P5). Usually a Wikimedia Commons file, which
+ * the web shows at 320, 640 and 1280 px with `srcset`; otherwise one photo at a fixed size (`url`).
+ */
+export interface Cover {
+  /** The Commons file name without "File:", e.g. "Sensoji 2012.jpg". */
+  file: string | null;
+  /** A photo that is not a Commons file (Flickr through Openverse), shown as it is. */
+  url: string | null;
+  /** The original's size, when known: the web never asks Commons for a copy wider than this. */
+  width: number | null;
+  height: number | null;
+  credit: MediaCredit;
+}
+
 export interface MediaCredit {
   /** "Kakidai", or "Shared by the group" for a clip someone sent. */
   author: string | null;
@@ -39,7 +54,7 @@ export interface MediaCredit {
   source: string;
 }
 
-/** How many of the ideas looked up so far (ones somebody has seen in Trippr Taste) have photos or clips. Counts only. */
+/** How many of the ideas looked up so far (ones somebody has seen in Gadaboo Taste) have photos or clips. Counts only. */
 export interface MediaCoverage {
   lookedUp: number;
   /** With at least one photo or clip. */

@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/auth";
 import { flushOutbox, listOutbox } from "@/lib/outbox";
 import { restore, startPersisting } from "@/lib/persist";
 import { useToast } from "./toast";
+import { refreshAfter } from "@/lib/query-keys";
 
 const subscribe = (on: () => void) => {
   window.addEventListener("online", on);
@@ -37,7 +38,7 @@ export function OfflineBanner() {
     <div className="sticky top-0 z-30 flex items-center justify-center gap-2 bg-warn px-4 py-1.5 text-center text-xs font-medium text-on-warn print:hidden" role="status" aria-live="polite" data-testid="offline-banner">
       {online && !savedCopy
         ? `Reconnecting… ${waiting} change${waiting === 1 ? "" : "s"} waiting to save.`
-        : `${online ? "Can't reach Trippr right now." : "You're offline."} Showing what this device saved. ${changes || "New expenses are kept here and sent later."}`}
+        : `${online ? "I can't reach the server right now." : "You're offline."} Here's what this device saved. ${changes || "New expenses stay here and I'll send them later."}`}
     </div>
   );
 }
@@ -90,10 +91,10 @@ export function OfflineManager() {
         if (!result) return;
         const { sent, refused } = result;
         if (sent.length) {
-          void qc.invalidateQueries({ queryKey: ["expenses"] });
+          refreshAfter(qc, { kind: "expenses" });
           toast(`${sent.length} expense${sent.length === 1 ? "" : "s"} recorded offline ${sent.length === 1 ? "is" : "are"} now saved`, "ok");
         }
-        for (const r of refused) toast(`Couldn't save "${r.item.label}": ${r.message}`, "error");
+        for (const r of refused) toast(`I couldn't save "${r.item.label}": ${r.message}`, "error");
       } finally {
         running = false;
       }

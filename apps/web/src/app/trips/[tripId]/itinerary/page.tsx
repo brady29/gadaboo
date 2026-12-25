@@ -1,17 +1,19 @@
 "use client";
 
 import { DndContext, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
-import { hasRole } from "@trippr/contracts";
-import { buildItinerary, dayDate, dayPlaceName, type DayKind, type Itinerary as TripItinerary, type ItineraryDay, type ItineraryItem, type ItineraryLeg, type ItineraryStop } from "@trippr/rules";
+import { hasRole, type ActivityRef } from "@gadaboo/contracts";
+import { buildItinerary, dayDate, dayPlaceName, homeTheWayItCame, tripShape, type DayKind, type Itinerary as TripItinerary, type ItineraryDay, type ItineraryItem, type ItineraryLeg, type ItineraryStop } from "@gadaboo/rules";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useMemo, useState } from "react";
+import { createContext, Suspense, useContext, useMemo, useState } from "react";
 import { CalendarFeedPanel } from "@/components/calendar-feed";
 import { CalendarIcon, ModeIcon } from "@/components/icons";
+import { IdeaPhoto } from "@/components/photo";
 import { BoardHeader, BoardStat, Flaps, RequireAuth } from "@/components/shell";
 import { useToast } from "@/components/toast";
 import { Button, ButtonLink, ErrorNote, Select, Spinner } from "@/components/ui";
-import { usePlanDay, useRoute, useTrip } from "@/lib/queries";
+import { useRoute, useTrip } from "@/lib/queries";
+import { usePlanDay } from "@/lib/route-save";
 import { routeHref } from "@/lib/routes";
 
 const KIND_LABEL: Record<DayKind, string> = { travel: "Travel day", full: "Full", light: "Light", free: "Free day" };
@@ -26,6 +28,20 @@ const hours = (m: number) => (m < 60 ? `${m} min` : `${m / 60} h`.replace(".5 h"
 const clock = (t: string | null | undefined) => (t && /T(\d{2}:\d{2})/.test(t) ? t.match(/T(\d{2}:\d{2})/)![1] : null);
 
 type Plan = ReturnType<typeof usePlanDay>;
+
+/** The route's planned places by id, for the small photos beside them (a cover, or one looked up as it scrolls in). */
+const Planned = createContext<{ tripId: string; byId: Map<string, ActivityRef> }>({ tripId: "", byId: new Map() });
+
+function Thumb({ activityId }: { activityId: string }) {
+  const { tripId, byId } = useContext(Planned);
+  const activity = byId.get(activityId);
+  if (!activity || !tripId) return null;
+  return (
+    <span className="block h-10 w-10 shrink-0 overflow-hidden rounded-md" data-testid="itinerary-thumb">
+      <IdeaPhoto tripId={tripId} activity={activity} aspect="1/1" sizes="40px" credit={false} />
+    </span>
+  );
+}
 
 function ItemRow({
   item,
@@ -60,9 +76,14 @@ function ItemRow({
             ⋮⋮
           </button>
         ) : null}
-        <span className="w-12 shrink-0 font-mono text-xs text-ink-soft">{item.startTime ?? "Any time"}</span>
+        {/* The time has its own column on wider screens; on a phone it sits over the title, so the title gets the width. */}
+        <span className="hidden w-12 shrink-0 font-mono text-xs text-ink-soft sm:block">{item.startTime ?? "Any time"}</span>
+        <Thumb activityId={item.activityId} />
         <div className="min-w-0 flex-1">
-          <div className="font-medium leading-snug">{item.title}</div>
+          <div className="font-mono text-xs text-ink-soft sm:hidden">
+            {item.startTime ?? "Any time"}
+          </div>
+          <div className="font-medium leading-snug break-words">{item.title}</div>
           {item.durationMin ? <div className="text-xs text-ink-faint">{hours(item.durationMin)}</div> : null}
           {item.fixedDay ? (
             <div className="text-xs text-ink-soft" data-testid="fixed-day">
@@ -172,7 +193,7 @@ function DayCard({
     >
       {/* Date column, like the date on a ticket. */}
       <div className="border-r-2 border-dashed border-line pr-2 text-center">
-        <div className="text-[9px] uppercase tracking-[0.18em] text-ink-faint">Day</div>
+        <div className="text-xs text-ink-faint">Day</div>
         <div className="font-mono text-2xl font-semibold leading-tight">{day.index}</div>
         <h2 className="mt-0.5 text-[11px] leading-tight text-ink-soft">
           <span className="block font-semibold text-ink">{weekday}</span>
@@ -225,7 +246,7 @@ function DayCard({
         ) : null}
         {firstDayOfStop && (stop.unscheduled.length || stop.needsNewDay.length) ? (
           <div className="mt-3 rounded-xl border border-dashed border-line bg-paper p-2.5" data-testid="unscheduled">
-            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-soft">
+            <div className="mb-1.5 text-xs font-semibold text-ink-soft">
               Planned in {stop.cityName}, not on a day yet
             </div>
             <ul className="space-y-1.5">
@@ -298,21 +319,27 @@ function Itinerary({ tripId }: { tripId: string }) {
   const clashes = days.reduce((n, d) => n + d.items.filter((i) => i.conflicts.length).length, 0);
   const codes = useMemo(() => new Map((route.data?.stops ?? []).map((s) => [s.id, s.city.code])), [route.data]);
   const groups = useMemo(() => groupByStop(itinerary, codes), [itinerary, codes]);
+  const planned = useMemo(() => ({ tripId, byId: new Map((route.data?.stops ?? []).flatMap((s) => s.planned.map((a) => [a.id, a] as const))) }), [tripId, route.data]);
   // A travel day whose journey has no ticket at all: the day you arrive somewhere, or the day home. (A day whose
   // ticket left the evening before has one; it just sits on the day before.)
   const missingTicket = (d: ItineraryDay): { text: string; href: string } | null => {
-    if (!route.data || d.kind !== "travel" || d.legs.length) return null;
+    if (!route.data || d.kind !== "travel") return null;
     const href = routeHref(tripId, routeId);
-    if (d.stopId) {
-      const stop = d.stopDay === 1 ? route.data.stops.find((s) => s.id === d.stopId) : undefined;
-      return stop && !stop.legs.length ? { text: `No ticket to ${stop.city.name} yet.`, href: `${href}#stop-${stop.id}` } : null;
-    }
-    return d.date === route.data.checks.returnDate && !(route.data.homeLegs ?? []).length ? { text: "No ticket home yet.", href: `${href}#home-card` } : null;
+    const stops = route.data.stops;
+    const shape = tripShape(route.data.trip);
+    // A stay or a day trip driven from home has no ticket there to chase, nor one back when it goes home the same way.
+    const first = stops[0];
+    const drivenThere = shape !== "tour" && first?.arriveMode === "road";
+    const drivenBack = drivenThere && homeTheWayItCame(shape, stops.length);
+    const stop = d.stopId && d.stopDay === 1 ? stops.find((s) => s.id === d.stopId) : undefined;
+    if (stop && !d.legs.length && !stop.legs.length && !(drivenThere && stop.id === first?.id)) return { text: `No ticket to ${stop.city.name} yet.`, href: `${href}#stop-${stop.id}` };
+    // The day home may also be a day stop's own day, so it is checked whether or not a stop owns the day.
+    if (!drivenBack && d.date === route.data.checks.returnDate && !(route.data.homeLegs ?? []).length) return { text: "No ticket home yet.", href: `${href}#home-card` };
+    return null;
   };
   return (
-    <>
+    <Planned.Provider value={planned}>
       <BoardHeader
-        eyebrow={`${trip.data?.trip.name ?? "Trip"}${route.data ? ` · ${route.data.route.name}` : ""}`}
         title="Itinerary"
         doc={["Itinerary", trip.data?.trip.name]}
         meta={
@@ -408,7 +435,7 @@ function Itinerary({ tripId }: { tripId: string }) {
           </DndContext>
         </div>
       </main>
-    </>
+    </Planned.Provider>
   );
 }
 

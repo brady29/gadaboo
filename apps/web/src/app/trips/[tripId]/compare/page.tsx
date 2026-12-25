@@ -1,7 +1,7 @@
 "use client";
 
-import type { CompareResult } from "@trippr/contracts";
-import { ESTIMATE_CATEGORIES, ESTIMATE_LABEL, shortDate } from "@trippr/rules";
+import type { CompareResult } from "@gadaboo/contracts";
+import { ESTIMATE_CATEGORIES, ESTIMATE_LABEL, shortDate } from "@gadaboo/rules";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
@@ -14,9 +14,9 @@ import { routeHref } from "@/lib/routes";
 
 /**
  * One colour per route on the whole page, the same as on the line map: A is ink (dark by day, light at night),
- * B is signal yellow. Both read on the card in either theme.
+ * B is signal yellow (deeper by day). Both read on the card in either theme, at 3:1 or more.
  */
-const SIDE_FILL = { a: "bg-ink text-paper", b: "bg-mark text-board" } as const;
+const SIDE_FILL = { a: "bg-ink text-paper", b: "bg-mark text-on-mark" } as const;
 const SIDE_BAR = { a: "bg-ink", b: "bg-mark" } as const;
 
 function SideBadge({ side }: { side: "A" | "B" }) {
@@ -75,7 +75,7 @@ function CompareView({ data }: { data: CompareResult }) {
         <table className="w-full min-w-[30rem] text-sm" data-testid="compare-budget">
           <thead>
             <tr className="border-b border-line text-left">
-              <th scope="col" className="px-4 py-2.5 text-[10px] font-medium uppercase tracking-[0.16em] text-ink-faint">
+              <th scope="col" className="px-4 py-2.5 text-xs font-medium text-ink-faint">
                 <span className="sr-only">Measure</span>
               </th>
               <th scope="col" className="px-4 py-2.5 text-right">
@@ -113,7 +113,7 @@ function CompareView({ data }: { data: CompareResult }) {
           </tbody>
         </table>
         <p className="border-t border-line px-4 py-2 text-xs text-ink-faint">
-          Costs in CAD per person: what is booked or entered, plus an estimate for the rest at the trip&apos;s saved style. Change the style on a route&apos;s page.
+          Costs are in CAD per person: what you&apos;ve booked or entered, plus my estimate for the rest at the trip&apos;s saved style. You can change the style on a route&apos;s page.
         </p>
       </section>
 
@@ -204,7 +204,7 @@ function Compare({ tripId }: { tripId: string }) {
   const byId = new Map(routes.map((r) => [r.id, r]));
   return (
     <>
-      <BoardHeader eyebrow={`${trip.data?.trip.name ?? "Trip"} · compare`} title="Compare routes" doc={["Compare routes", trip.data?.trip.name]} width="max-w-5xl" />
+      <BoardHeader title="Compare routes" doc={["Compare routes", trip.data?.trip.name]} width="max-w-5xl" />
       <main className="mx-auto max-w-5xl space-y-5 px-4 py-5 sm:px-6">
         {trip.data && routes.length < 2 ? (
           <section className="rounded-2xl border border-dashed border-line bg-card px-5 py-8 text-center" data-testid="compare-one-route">

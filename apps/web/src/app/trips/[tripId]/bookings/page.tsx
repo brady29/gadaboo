@@ -1,7 +1,7 @@
 "use client";
 
-import type { BookingItem, LegBooking, StayBooking } from "@trippr/contracts";
-import { dayDate } from "@trippr/rules";
+import type { BookingItem, LegBooking, StayBooking } from "@gadaboo/contracts";
+import { dayDate } from "@gadaboo/rules";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
@@ -37,7 +37,7 @@ function LegCard({ item, travellers, extra }: { item: LegBooking; travellers: nu
           <span className="text-ink-faint">→</span>
           <span className="font-semibold">{item.to.name}</span>
           <MapsLink name={item.to.name} label="" />
-          <span className={`ml-auto rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${STATUS_STYLE[item.status] ?? ""}`}>{item.status}</span>
+          <span className={`ml-auto rounded-full px-2 py-0.5 text-xs font-semibold capitalize ${STATUS_STYLE[item.status] ?? ""}`}>{item.status}</span>
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-soft">
           {item.operator || item.number ? <span>{[item.operator, item.number].filter(Boolean).join(" ")}</span> : null}
@@ -91,7 +91,7 @@ function StayCard({ item, travellers, extra }: { item: StayBooking; travellers: 
           <span className="text-ink-soft">
             {item.areaName}, {item.cityName}
           </span>
-          <span className={`ml-auto rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${STATUS_STYLE[item.status] ?? ""}`}>{item.status}</span>
+          <span className={`ml-auto rounded-full px-2 py-0.5 text-xs font-semibold capitalize ${STATUS_STYLE[item.status] ?? ""}`}>{item.status}</span>
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-soft">
           <span>
@@ -144,7 +144,6 @@ function Bookings({ tripId }: { tripId: string }) {
   return (
     <>
       <BoardHeader
-        eyebrow={`${b?.trip.name ?? "Trip"} · bookings`}
         title="Booked"
         doc={["Booked", b?.trip.name]}
         width="max-w-5xl"
@@ -165,7 +164,7 @@ function Bookings({ tripId }: { tripId: string }) {
         {b ? (
           <>
             <p className="text-sm text-ink-soft" data-testid="to-book-link">
-              {left ? `${left} thing${left === 1 ? "" : "s"} still to book on ${b.route.name}: ` : `Nothing left to book on ${b.route.name}. `}
+              {left ? `You still have ${left} thing${left === 1 ? "" : "s"} to book on ${b.route.name}: ` : `Nothing left to book on ${b.route.name}. `}
               <Link href={`/trips/${tripId}/to-book${routeId ? `?route=${encodeURIComponent(routeId)}` : ""}`} className="font-medium text-sky hover:underline">
                 {left ? "see To book" : "See To book"}
               </Link>
@@ -179,7 +178,7 @@ function Bookings({ tripId }: { tripId: string }) {
                 <ItemList items={b.booked} travellers={b.trip.travellers} expense={expense} />
               ) : (
                 <p className="rounded-2xl border border-dashed border-line px-4 py-6 text-center text-sm text-ink-soft">
-                  Nothing booked on {b.route.name} yet. Mark a ticket or hotel as booked in the route editor and it shows up here.
+                  Nothing booked on {b.route.name} yet. Once you book a ticket or hotel, mark it as booked in the route editor and I&apos;ll list it here.
                 </p>
               )}
             </section>
@@ -193,7 +192,7 @@ function Bookings({ tripId }: { tripId: string }) {
               </section>
             ) : null}
             <RemindersCard tripId={tripId} />
-            {!b.canSeePrivate ? <p className="text-xs text-ink-faint">Booking references and seats are visible to editors and the owner.</p> : null}
+            {!b.canSeePrivate ? <p className="text-xs text-ink-faint">Only editors and the owner can see booking references and seats.</p> : null}
           </>
         ) : null}
       </main>

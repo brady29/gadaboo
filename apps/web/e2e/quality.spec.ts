@@ -17,6 +17,8 @@ test.beforeAll(async ({ request }) => {
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript((t) => window.localStorage.setItem("trippr.token", t), token);
+  // These tests read every stop at once: the list view, not the carousel (carousel.spec.ts covers that).
+  await page.addInitScript(() => window.localStorage.setItem("trippr.stopView", "list"));
 });
 
 const PAGES = [
@@ -28,7 +30,7 @@ const PAGES = [
   ["today", "/trips/asia-2027/today", '[data-testid="today-tonight"]'],
   ["expenses", "/trips/asia-2027/expenses", '[data-testid="balances-section"]'],
   ["to-dos", "/trips/asia-2027/todos", '[aria-label="The list"]'],
-  ["my trips", "/", '[data-testid="trip-row"]'],
+  ["my trips", "/", '[data-testid="next-departure"]'],
 ] as const;
 
 /** Buttons, links and form fields with no accessible name, by a simple version of the browser's rules. */
@@ -72,7 +74,7 @@ for (const [name, url, ready] of PAGES) {
 
 test("the stop dialog keeps focus inside and gives it back", async ({ page }) => {
   await page.goto("/trips/asia-2027/routes/route-main");
-  const opener = page.locator('[data-testid="stop-card"][data-city="TYO"]').getByRole("button", { name: "Where to stay" });
+  const opener = page.locator('[data-testid="stop-card"][data-city="SEL"]').getByRole("button", { name: "Where to stay" });
   await opener.click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
@@ -85,18 +87,18 @@ test("the stop dialog keeps focus inside and gives it back", async ({ page }) =>
 
 test("a change made while offline waits, then saves when the connection is back", async ({ page, context }) => {
   await page.goto("/trips/asia-2027/routes/route-main");
-  const bali = page.locator('[data-testid="stop-card"][data-city="DPS"]');
-  const before = Number((await bali.getByTestId("stop-nights").innerText()).split(" ")[0]);
+  const chiangMai = page.locator('[data-testid="stop-card"][data-city="CNX"]');
+  const before = Number((await chiangMai.getByTestId("stop-nights").innerText()).split(" ")[0]);
   await context.setOffline(true);
-  await bali.getByRole("button", { name: "One more night in Bali" }).click();
+  await chiangMai.getByRole("button", { name: "One more night in Chiang Mai" }).click();
   await expect(page.getByTestId("offline-banner")).toContainText("You're offline");
-  await expect(page.getByTestId("change-bar")).toContainText("Saving when you're back online");
+  await expect(page.getByTestId("change-bar")).toContainText("I'll save your changes, in order, when you're back online");
   await context.setOffline(false);
   await expect(page.getByTestId("offline-banner")).toHaveCount(0, { timeout: 20_000 });
   await page.reload();
-  await expect(page.locator('[data-testid="stop-card"][data-city="DPS"]').getByTestId("stop-nights")).toHaveText(`${before + 1} nights`);
+  await expect(page.locator('[data-testid="stop-card"][data-city="CNX"]').getByTestId("stop-nights")).toHaveText(`${before + 1} nights`);
   // Put it back.
-  await page.locator('[data-testid="stop-card"][data-city="DPS"]').getByRole("button", { name: "One fewer night in Bali" }).click();
+  await page.locator('[data-testid="stop-card"][data-city="CNX"]').getByRole("button", { name: "One fewer night in Chiang Mai" }).click();
   await expect(page.getByTestId("change-bar")).toBeVisible();
 });
 
@@ -133,11 +135,11 @@ async function nightsChangeMs(page: Page, url: string, city: string, cityName: s
 const NIGHTS_BUDGET_MS = process.env.CI ? 100 : 400;
 
 test("a nights change shows on screen quickly", async ({ page }) => {
-  const ms = await nightsChangeMs(page, "/trips/asia-2027/routes/route-main", "DPS", "Bali");
+  const ms = await nightsChangeMs(page, "/trips/asia-2027/routes/route-main", "CNX", "Chiang Mai");
   console.log(`nights change on screen in ${Math.round(ms)} ms (11 stops)`);
   expect(ms).toBeLessThan(NIGHTS_BUDGET_MS);
-  const card = page.locator('[data-testid="stop-card"][data-city="DPS"]');
-  await card.getByRole("button", { name: "One fewer night in Bali" }).click();
+  const card = page.locator('[data-testid="stop-card"][data-city="CNX"]');
+  await card.getByRole("button", { name: "One fewer night in Chiang Mai" }).click();
   await expect(page.getByTestId("change-bar")).toBeVisible();
 });
 

@@ -5,6 +5,9 @@ import type { Config } from "./config";
 import { applySchema, createGraphClient, type AdminGraphClient } from "./db";
 import { migrateGraphExplorer } from "./db/explorer-migration";
 import { seedDatabase } from "./db/seed";
+import { seedDemoShare } from "./services/shares/demo";
+import { DEMO_USER_ID } from "./demo";
+import { cypher } from "./repositories/queries";
 
 type Logger = { info(obj: unknown, msg?: string): void; warn(obj: unknown, msg?: string): void };
 
@@ -54,10 +57,20 @@ export async function prepareDatabase(db: AdminGraphClient, config: Config, log:
       const url = `${config.PUBLIC_WEB_URL.replace(/\/$/, "")}/invite/${result.ownerInvite.token}`;
       log.info({ url, expiresAt: result.ownerInvite.expiresAt }, `Claim ownership of the trip: ${url}`);
     }
+    if (result.demo && config.DEMO_TRIP_ID && config.DEMO_TRIP_ID !== result.demo.tripId) {
+      log.warn({ DEMO_TRIP_ID: config.DEMO_TRIP_ID, sample: result.demo.tripId }, "DEMO_TRIP_ID isn't the made-up sample trip, so the demo is off");
+    }
   }
+  // Every start: the public demo account loses any trip but the sample one (it used to open the group's real trip).
+  await db.query(cypher("trips/demo-scope", db.dialect), { userId: DEMO_USER_ID, tripId: config.DEMO_TRIP_ID ?? "" });
   if (config.DB_AUTO_MIGRATE) {
     // After the seed, so a brand-new database gets legs for its seeded routes.
     const result = await migrateGraphExplorer(db, { seedDir: config.SEED_DIR ?? repoPath("seed") });
     log.info(result, "graph explorer migration");
+  }
+  if (config.DB_AUTO_SEED && config.SHARES === "on" && config.DEMO_TRIP_ID) {
+    // The demo as a listed shared trip (feature 13): a copy of the demo trip's route, names hidden. Made once.
+    const share = await seedDemoShare(db, { tripId: config.DEMO_TRIP_ID });
+    if (share?.created) log.info({ slug: share.slug }, "demo share made");
   }
 }

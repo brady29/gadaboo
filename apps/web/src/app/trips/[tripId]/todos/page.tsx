@@ -1,8 +1,8 @@
 "use client";
 
-import type { TodoBody, TodoPatchBody, TodosView, TodoView } from "@trippr/contracts";
-import { dueState, isComplete, shortDate, sortTodos } from "@trippr/rules";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { TodoBody, TodoPatchBody, TodosView, TodoView } from "@gadaboo/contracts";
+import { dueState, isComplete, shortDate, sortTodos } from "@gadaboo/rules";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { BoardHeader, BoardStat, RequireAuth } from "@/components/shell";
@@ -10,7 +10,9 @@ import { useToast } from "@/components/toast";
 import { Button, ErrorNote, Input, Label, Select, Spinner } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { useTrip } from "@/lib/queries";
+import { localToday } from "@/lib/local-date";
+import { useTodoList, useTrip } from "@/lib/queries";
+import { keys, refreshAfter } from "@/lib/query-keys";
 
 const DUE_STYLE: Record<ReturnType<typeof dueState>, string> = {
   overdue: "bg-err/15 text-err",
@@ -19,18 +21,15 @@ const DUE_STYLE: Record<ReturnType<typeof dueState>, string> = {
   later: "bg-paper-2 text-ink-soft",
   none: "",
 };
-const localToday = () => new Date().toISOString().slice(0, 10);
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
 
 function useTodos(tripId: string) {
-  const { status, me: who } = useAuth();
-  const ready = status === "signedIn";
-  const me = who?.id;
+  const me = useAuth().me?.id;
   const qc = useQueryClient();
   const toast = useToast();
-  const key = ["todos", tripId];
-  const query = useQuery({ queryKey: key, queryFn: () => api<TodosView>(`/trips/${tripId}/todos`), enabled: ready });
-  const done = () => qc.invalidateQueries({ queryKey: key });
+  const key = keys.todos(tripId);
+  const query = useTodoList(tripId);
+  const done = () => refreshAfter(qc, { kind: "todos", tripId });
   const onError = (e: unknown) => toast(errorText(e), "error");
   return {
     query,
@@ -182,7 +181,6 @@ function Todos({ tripId }: { tripId: string }) {
   return (
     <>
       <BoardHeader
-        eyebrow={`${trip.data?.trip.name ?? "Trip"} · before we go`}
         title="To-dos"
         doc={["To-dos", trip.data?.trip.name]}
         width="max-w-3xl"
@@ -215,7 +213,7 @@ function Todos({ tripId }: { tripId: string }) {
               ) : (
                 <p className="text-sm text-ink-soft">Nothing on the list yet.{view.canEdit ? " Add one, or start from the suggestions below." : ""}</p>
               )}
-              <p className="mt-3 text-xs text-ink-faint">Due dates show up in the daily reminders: three days before, the day before and on the day.</p>
+              <p className="mt-3 text-xs text-ink-faint">I&apos;ll put each due date in the daily reminders three days before, the day before and on the day.</p>
             </section>
             {view.suggestions.length ? (
               <section className="ticket p-4 sm:p-5" aria-label="Suggestions" data-testid="todo-suggestions">

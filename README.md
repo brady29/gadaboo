@@ -1,16 +1,16 @@
-# Trippr: Trip Graph
+# Gadaboo: Trip Graph
 
-[![CI](https://github.com/brady29/Trippr/actions/workflows/ci.yml/badge.svg)](https://github.com/brady29/Trippr/actions/workflows/ci.yml)
+[![CI](https://github.com/brady29/gadaboo/actions/workflows/ci.yml/badge.svg)](https://github.com/brady29/gadaboo/actions/workflows/ci.yml)
 
-Trippr is a group trip planner built on a graph database, with a data platform behind it: a Python pipeline that merges five open datasets into a catalogue of places, enriches them with an LLM, makes them searchable by meaning, scores where to stay, and loads the result into the live graph without touching anything the group has done.
+Gadaboo is a group trip planner built on a graph database, with a data platform behind it: a Python pipeline that merges five open datasets into a catalogue of places, enriches them with an LLM, makes them searchable by meaning, scores where to stay, and loads the result into the live graph without touching anything the group has done.
 
-- **Live app:** https://trippr-chi.vercel.app (choose "Look around the demo" for a read-only tour)
-- **Live Data page:** https://trippr-chi.vercel.app/data (sources, licences, counts, freshness, quality checks)
+- **Live app:** https://gadaboo.ca (choose "Sample trip" for a read-only tour)
+- **Live Data page:** https://gadaboo.ca/data (sources, licences, counts, freshness, quality checks)
 - **Case study:** [docs/case-study.md](docs/case-study.md): architecture, metrics, costs, and what went wrong
 
 ## What it looks like
 
-Screenshots of the read-only public demo (https://trippr-chi.vercel.app, choose "Look around the demo").
+Screenshots of the read-only public demo (https://gadaboo.ca, choose "Sample trip").
 
 | | |
 |---|---|
@@ -37,19 +37,19 @@ Not everything is finished or proven: OpenStreetMap covers 2 of 108 cities, Insi
 
 A shared trip planner backed by a graph database. A group builds several tagged routes for one trip, and every activity they add belongs to a **place**, not a plan, so it shows up in every route that visits that place.
 
-Version one plans the Asia 2027 graduation trip: 11 stops, 40 nights, 5 to 6 travellers.
+Version one was built for one group's month-long trip. The repository seeds a made-up trip of the same size instead (`seed/`, this repository is public): 11 stops, 39 nights, 4 travellers.
 
-> **The modelling decision in one line:** activities belong to places, not plans. A route is an ordered list of stops; each stop points at a shared city; activities hang off the city. Add "Liziba station" to Chongqing once and every route through Chongqing can plan it.
+> **The modelling decision in one line:** activities belong to places, not plans. A route is an ordered list of stops; each stop points at a shared city; activities hang off the city. Add "Canton Tower" to Guangzhou once and every route through Guangzhou can plan it.
 
-**Live demo:** https://trippr-chi.vercel.app. Choose "Look around the demo" for a read-only tour of the real trip.
+**Live demo:** https://gadaboo.ca. Choose "Sample trip" for a read-only tour of a made-up sample trip (`seed/demo-trip.json`): invented people and plans, never a real group's trip.
 
 ## What it does
 
 | | Feature | Where |
 |---|---|---|
 | 1 | Sign-in, invite links, owner / editor / viewer roles | Trip home → Invite friends |
-| 2 | Trips and tagged routes: create, duplicate, rename, tag, mark as current | Trip home |
-| 3 | Route editor: drag to reorder, inline nights / travel mode / notes, dates recomputed from the trip start; each stop suggests the ideas the group said yes to in Trippr Taste, one tap to plan (nothing is planned by itself), and says what its dates are usually like there (highs, lows and rainy days from ten years of Open-Meteo records, with hot, cold and rainy times of year flagged) | `/trips/:id/routes/:routeId` (old `/routes/:id` links redirect) |
+| 2 | Trips and tagged routes: create, duplicate, rename, tag, mark as current | Trip home → All routes |
+| 3 | Route editor: drag to reorder, inline nights / travel mode / notes, dates recomputed from the trip start; each stop suggests the ideas the group said yes to in Gadaboo Taste, one tap to plan (nothing is planned by itself), and says what its dates are usually like there (highs, lows and rainy days from ten years of Open-Meteo records, with hot, cold and rainy times of year flagged) | `/trips/:id/routes/:routeId` (old `/routes/:id` links redirect) |
 | 4 | Shared activity library per city, with planned toggles | Activity drawer, Activities page |
 | 5 | Map (solid lines for trains, dashed arcs for flights) and a timeline sized by nights | Route editor |
 | 6 | Checks: what each country on the route needs to get in on a Canadian passport (visa-free days, e-visa, visa on arrival, arrival forms), with its source and the date it was checked; days per entry against what the country allows, repeat entries where they matter, policy end dates, fixed-date events, return date | Route editor |
@@ -63,25 +63,27 @@ Version one plans the Asia 2027 graduation trip: 11 stops, 40 nights, 5 to 6 tra
 | 16 | Trip inbox: forward a booking confirmation, a TikTok or a receipt (email, photo or Telegram), and Gemini adds the ticket, hotel, activity idea or shared expense to the trip | `/trips/:id/inbox` |
 | 17 | Bookings as anchors: booked tickets, hotels and the flight home fix their dates. Changing nights suggests a trade with another stop that keeps every booking, moving a booking has to be chosen on purpose, and every change shows what it did with Undo ([`rules/anchors.ts`](packages/rules/src/anchors.ts), [design notes](docs/redesign/route-builder-anchors.html)) | Route editor |
 | 18 | Building help: problems on the stop card with one-click fixes (visa days, events, bookings off their dates, home-by date), Next to book ranked by risk with "Did you book it?", smart add stop (where it fits, nights, the effect on bookings), a pace meter, a compact view, and an assistant that keeps bookings in place | Route editor |
-| 19 | Trip setup: a five-step quiz (dates and where you fly from; cities or whole countries, notes, interests, pace and must-dos; a group-size slider and a budget that can be a number per person or for the group, "flexible" or "not sure"; comfort sliders for the flight cabin, stays, food and activities) that hands off to a planner agent. Gemini on Vertex AI chooses cities, nights, neighbourhoods and ideas with tools over the graph and Google Maps grounding; the rules fit the nights to the dates with every must-do on its day, estimate flights in the chosen cabin and check the budget. Progress shows live, the plan lands on the route, and without a model the built-in rules plan instead ([how](#trip-setup-agent)) | My trips → Plan a new trip, `/trips/:id/setup` |
-| 20 | Trippr Taste, swipe to vote, full screen: a deck of the ideas you haven't voted on, by city (swipe right for yes, left for no; Must do and Skip are buttons; with undo), with every photo and clip about the place: the TikTok, YouTube Short or Instagram Reel the group shared, short YouTube videos that name it (with a YouTube key), its Wikidata photo, freely licensed Wikimedia Commons photos found by name, and openly licensed Flickr photos that name it (through Openverse), each credited; swipe up or down to move through them, tap a clip to pause or play it, and turn its sound on; the page behind is held still, so a swipe never scrolls it; group taste charts built from yes and no counts only, behind a button | `/trips/:id/swipe`, Activities → Group taste |
+| 19 | Trip setup: a five-step quiz (dates and where you fly from; cities or whole countries, notes, interests, pace and must-dos; a group-size slider and a budget that can be a number per person or for the group, "flexible" or "not sure"; comfort sliders for the flight cabin, stays, food and activities) that hands off to a planner agent. Gemini on Vertex AI chooses cities, nights, neighbourhoods and ideas with tools over the graph and Google Maps grounding; the rules fit the nights to the dates with every must-do on its day, estimate flights in the chosen cabin and check the budget. Progress shows live, a first draft by the rules is on the route within seconds while Gemini refines it, the plan lands on the route, and without a model the built-in rules plan instead ([how](#trip-setup-agent)). Straight after sign-up, when the welcome page was told somewhere to go and a start date, the first trip is made from those answers and the agent starts planning it without the quiz; with less, the quiz opens with them filled in | My trips → Plan a new trip, `/trips/:id/setup` |
+| 20 | Gadaboo Taste, full screen: a feed of the ideas you haven't voted on from the whole trip, with a filter for one city, scrolled up and down like a reels feed, each voted up or down from arrows on its right, which goes on to the next idea (press your vote again to take it back; the star is Must do), clips playing by themselves with sound, with every photo and clip about the place: the TikTok, YouTube Short or Instagram Reel the group shared, short YouTube videos that name it (with a YouTube key), its Wikidata photo, freely licensed Wikimedia Commons photos found by name, and openly licensed Flickr photos that name it (through Openverse), each credited; swipe sideways to move through them, tap a clip to pause or play it, and turn its sound on; the page behind is held still, so only the feed scrolls; group taste charts built from yes and no counts only, behind a button | `/trips/:id/swipe`, Activities → Group taste |
 | 21 | Telegram bot: add it to the group chat and shared reels and links land in the trip's Inbox; it replies with what it added. Off until its token is set | Inbox → Share from Telegram |
 | 22 | Trip strip: drag the line between two stops to move nights (booked dates ask first), with weekends, busy holidays, events, booking pins and pace | Route editor header |
 | 23 | Free cancellation dates on tickets and hotels: refundable bookings say so, and deadlines top Next to book | Route editor, hotel drawer |
 | 24 | Line map: the route as a rail-network diagram, both routes on one map in Compare, and Suggest a better order (least travel, no booking moved) | Route sidebar (Map / Line), Compare |
 | 25 | What the trip will cost: an estimate of the whole trip per person and for the group (stays, food, activities, getting around, flights and trains), set by three comfort sliders, with booked and entered prices replacing the model ([how](docs/world-data.md#what-the-trip-will-cost)); a flow from the total to categories to cities; and a budget per person with fixes when over | Route sidebar, trip overview, Compare |
 | 26 | Split-flap boards that turn like a real departure board, offline-friendly saving, keyboard-safe dialogs and phone layouts | Everywhere |
-| 27 | Places with map pins, a Map tab, a day-by-day itinerary with a private calendar feed, and Ask: a trip assistant that answers from the trip and suggests changes to apply ([spec](docs/places-map-itinerary-assistant-spec.md)) | Map, Itinerary, Ask |
+| 27 | Places with map pins, a Map tab, a day-by-day itinerary with a private calendar feed, and the Gadaboo agent: a sidebar (expandable to full screen) that answers from the trip, the web and Google Flights, and suggests changes shown before and after, applied only on approval ([spec](docs/places-map-itinerary-assistant-spec.md)) | Map, Itinerary, Gadaboo agent |
 | 28 | Shared expenses: who paid what in any currency (the rate to the trip's currency starts at the Bank of Canada's daily average), equal, weighted or exact splits, everyone's balance, the fewest payments that settle up with "Mark as paid", guests who haven't joined yet (merged into their account later), spending by category, a spreadsheet export, and "Record as expense" on every booking | `/trips/:id/expenses` |
 | 29 | Daily reminders on Telegram and by email: free cancellation ending, the countdown with what's still to book, fare drops, a morning brief during the trip (today's tickets, tonight's hotel, the plans) and settling up after it. Each nudge goes out once; a quiet day sends nothing | Booked → Daily reminders |
-| 30 | Works offline: install it on a phone, "Save for offline" keeps the itinerary, bookings and expenses on the device, the app opens from the saved copy when the API or sign-in can't be reached, and expenses recorded offline wait in an outbox until they can be sent | Trip overview → Offline |
+| 30 | Works offline: install it on a phone, "Save for offline" keeps the itinerary, bookings and expenses on the device, the app opens from the saved copy when the API or sign-in can't be reached, and expenses recorded offline wait in an outbox until they can be sent | Trip home → Offline (in Trip settings until the last week) |
 | 31 | Suggest a better order by door-to-door time: stored timetables where the trip has them, estimates for flights, trains, buses and driving otherwise, and the straight line when offline | Route sidebar |
 | 32 | Recommendations measured with real groups: "Not for us" on suggestions, and the Data page shows how many suggestions people went on to like or plan, by reason and position | Activity drawer, `/data` |
 | 33 | Today: the current route's day as you live it, with tonight's hotel (check-in and check-out), today's tickets with references and seats, the plans in time order and tomorrow at a glance; step day by day; saved for offline with the rest | `/trips/:id/today` (not in the menu) |
 | 34 | To-dos before we go: once for the group (book the rail pass, assigned to someone) or for everyone (passport, insurance, eSIM), with due dates, suggestions for the route (China entry, Alipay, a VPN, e-visas, a Japan Rail Pass) and nudges in the daily reminders naming who still has to do them | `/trips/:id/todos` (not in the menu) |
 | 35 | The trip on paper: every day of the current route with its tickets (references and seats for editors), hotels and plans in plain black on white, printed or saved as a PDF without the app around it | Itinerary (`/trips/:id/itinerary`, not in the menu) → Print, `/trips/:id/print` |
-| 36 | Plan a trip anywhere: about 10,700 more cities in 218 more countries (every city of 50,000 people or more, every capital, and towns with their own airport, from GeoNames) and 2,600 airports with scheduled flights (OurAirports), found by name, code or country without worrying about accents, and any smaller town looked up on OpenStreetMap from the same box; the first time a route goes to a city with hardly any ideas, its best-known sights (museums, temples, parks, landmarks) are looked up on Wikidata and land in the swipe deck with their photos; expenses in any of 155 currencies ([world data](docs/world-data.md)) | Add stop, Swipe, Expenses |
+| 36 | Plan a trip anywhere: about 10,700 more cities in 218 more countries (every city of 50,000 people or more, every capital, and towns with their own airport, from GeoNames) and 2,600 airports with scheduled flights (OurAirports), found by name, code or country without worrying about accents, and any smaller town looked up on OpenStreetMap from the same box; the first time a route goes to a city with hardly any ideas, its best-known sights (museums, temples, parks, landmarks) are looked up on Wikidata and land in Gadaboo Taste with their photos; expenses in any of 155 currencies ([world data](docs/world-data.md)) | Add stop, Swipe, Expenses |
 | 37 | A quick guide for new users, in the app and in [docs/user-guide.md](docs/user-guide.md); findings from the [mock user test](docs/user-test-2026-12-05.md) | Menu → Quick guide, `/guide` |
+| 38 | Instagram bot: each member links their Instagram once with a code, then sends Reels and posts to Gadaboo's Instagram account with Instagram's own Share button. The caption comes with each one, so the reader knows the place; receipt photos become expenses paid by the sender, and it replies with what it added. Off until the account's token is set ([setup](docs/instagram-bot.md)) | Inbox → Share from Instagram |
+| 39 | Starter picks for every city: up to 25 curated things to do and 3–5 neighbourhoods to stay in for each of the 208 seed cities and 135 more destinations (6,890 places, 88% matched to an Overture Maps place), added to a trip's ideas the first time a route visits the city, each summary labelled as written by AI ([how](docs/picks.md), [the run](docs/overnight-2026-12-19-report.md)) | Activities, Gadaboo Taste, Where to stay |
 
 Not built yet: splitting expenses by item on one receipt, and push notifications on the phone itself (reminders go to Telegram and email). The run that added rows 28 to 35 is written up in [docs/overnight-2026-11-28-report.md](docs/overnight-2026-11-28-report.md).
 
@@ -120,7 +122,7 @@ The browser never talks to the database. Every read and write goes through the A
 
 | Layer | Choice |
 |---|---|
-| Frontend | Next.js 15 (App Router), TypeScript, Tailwind 4, TanStack Query, MapLibre GL JS, dnd-kit. A departure-board look in a "Swiss Rail" palette with night mode, and one left menu, names only, sorted into dropdowns (Overview, Trippr Taste, Bookings, Explore), that folds to icons (see [docs/redesign](docs/redesign/trippr-redesign-directions.html)) |
+| Frontend | Next.js 15 (App Router), TypeScript, Tailwind 4, TanStack Query, MapLibre GL JS, dnd-kit. A departure-board look in a "Swiss Rail" palette with night mode, and one left menu, names only, sorted into dropdowns (Overview, Gadaboo Taste, Bookings, Explore), that folds to icons (see [docs/redesign](docs/redesign/gadaboo-redesign-directions.html)) |
 | API | Fastify 5 + zod, bundled with tsup, Docker image for Cloud Run |
 | Database | FalkorDB (default, local Docker) or Neo4j; one repository layer for both |
 | Rules | `packages/rules`: pure TypeScript, shared by the API and the browser |
@@ -139,7 +141,7 @@ apps/web            Next.js app: screens, components, Playwright smoke tests
 packages/rules      dates, China entries, fixed-date checks (+ Vitest)
 packages/contracts  zod schemas and DTOs
 db/schema           one migration file per database
-seed                the real trip as JSON; scripts/seed.ts loads it with idempotent MERGE
+seed                a made-up sample trip as JSON; scripts/seed.ts loads it with idempotent MERGE
 ```
 
 ## Graph model
@@ -198,7 +200,7 @@ RETURN ... ORDER BY total LIMIT 1
 ## Trade-offs
 
 - **Why a graph.** The core questions are traversals: which activities can this route reach, what do two routes share, how do I get from Xi'an to Hong Kong by train. The schema is also a clean demonstration of the "shared node, route-specific edge" pattern.
-- **FalkorDB vs Neo4j.** Both speak Cypher, so one repository layer serves both. FalkorDB runs free in Docker and has built-in weighted shortest paths; AuraDB Free needs no maintenance but pauses after 72 idle hours. The differences are isolated in a few dialect files (`shortestPath` is only allowed in `WITH`/`RETURN` on FalkorDB; constraints use `GRAPH.CONSTRAINT`) and in the adapters (Neo4j integers). **The same API test suite (480 tests: integration against the database, and unit tests) runs against both in CI.**
+- **FalkorDB vs Neo4j.** Both speak Cypher, so one repository layer serves both. FalkorDB runs free in Docker and has built-in weighted shortest paths; AuraDB Free needs no maintenance but pauses after 72 idle hours. The differences are isolated in a few dialect files (`shortestPath` is only allowed in `WITH`/`RETURN` on FalkorDB; constraints use `GRAPH.CONSTRAINT`) and in the adapters (Neo4j integers). **The same API test suite (688 tests: integration against the database, and unit tests) runs against both in CI.**
 - **A FalkorDB bug caught by tests.** FalkorDB 4.4 assigned relationship properties to the wrong edges when `MERGE` ran inside `UNWIND` (modes and minutes were shuffled between edges). The integration suite has a regression test, and Compose and CI pin 4.22.1, which fixes it.
 - **Computed dates.** Dates come from `rules.ts`, not the database, so reordering is a single write and the rules are unit-tested in isolation. The browser runs the same module, so optimistic edits show the right dates instantly.
 - **Optimistic locking.** Every structural write sends the route's `version`; the Cypher only matches when it is unchanged and bumps it. A mismatch returns 409, and the client rolls back and refetches, so two friends editing at once never overwrite each other silently. Edits to one route are queued so each reads the version the last one returned.
@@ -238,19 +240,20 @@ To use Neo4j instead: `docker compose --profile neo4j up -d neo4j`, set `DB_DIAL
 
 | Area | Command | What it covers |
 |---|---|---|
-| Rules and web | `pnpm test` | 365 tests. The rules (235): dates across month ends, China entries split by Hong Kong, an event on the arrival day, a 31-day entry flagged, reorders, policy end date, splits and settling up, reminders, ordering by travel time. Contracts (31). The web app (99): its pure modules, the offline store and outbox, and components in jsdom (the expense form, the reminders card, Suggest a better order) |
-| API | `pnpm test:integration` | 480 tests, most against a throwaway graph seeded with the real trip: roles and invites, reorder and 409s, add/edit/remove stops, duplicate, shared library, votes and comments, compare, pathfinding, export, the graph explorer, bookings, the inbox (with a fake reader), expenses, reminders (with a fake Telegram and mailer), rate limits, live updates over Redis, backup and restore, search and recommendations. Set `DB_DIALECT=neo4j` to run them on Neo4j |
+| Rules and web | `pnpm test` | 584 tests. The rules (334): dates across month ends, China entries split by Hong Kong, an event on the arrival day, a 31-day entry flagged, reorders, policy end date, splits and settling up, reminders, ordering by travel time. Contracts (45). The web app (205): its pure modules, the offline store and outbox, and components in jsdom (the expense form, the reminders card, Suggest a better order, the sign-in gate) |
+| API | `pnpm test:integration` | 750 tests in 53 files, most against a throwaway graph seeded with the sample trip: roles and invites, reorder and 409s, add/edit/remove stops, duplicate, shared library, votes and comments, compare, pathfinding, export, the graph explorer, bookings, the inbox (with a fake reader), expenses, reminders (with a fake Telegram and mailer), rate limits, live updates over Redis, backup and restore, search and recommendations. Set `DB_DIALECT=neo4j` to run them on Neo4j |
 | UI | `pnpm test:e2e` | Playwright (about 110 tests): add a stop, reorder, duplicate a route, compare, plan an activity from the library, the graph explorer, booking links, the inbox, expenses and settling up, reminders, offline (a saved trip opening with no network needs the production build, as in CI), a nights change under 100 ms on 11 and 20 stops, phone-width layout |
+| Like a user | `pnpm usertest` | Journeys a person takes (first visit, the demo tour, a first-time planner, a friend opening an invite on a phone) on a laptop-sized and a phone-sized browser, with a screenshot after every step and a report of what they would hit: sideways scrolling, buttons too small to tap, text cut short, errors on screen, failed requests. `USERTEST_URL=<deployment>` runs the look-around journeys against a deployed copy. Written for agents to run and extend: [apps/web/usertest/README.md](apps/web/usertest/README.md) |
 
-CI runs all of these on every pull request, plus lint, typecheck and a Docker build of the API.
+CI runs all of these on every pull request, plus lint, typecheck and a Docker build of the API. The user tests run when they change, by hand from the Actions tab, and on Vercel previews once a bypass secret is set (see the user-test README).
 
 ## Data pipeline
 
-`pipelines/` is a Python 3.12 package (uv, DuckDB, pydantic, pytest) that builds Trippr's place catalogue from open data, following the [Trip Data Platform Spec](docs/data-platform-spec.md). So far it extracts Overture Maps Places for each city's area straight from the public GeoParquet (bounding-box reads, no full downloads), stages it into one `staged_place` schema with normalised names and Trippr's 33-category taxonomy, runs quality checks and writes a run report. Foursquare Open Source Places is wired up but disabled until the owner has access, since its official copies now need an account. Every source's licence and attribution is recorded in `pipelines/sources.yaml`.
+`pipelines/` is a Python 3.12 package (uv, DuckDB, pydantic, pytest) that builds Gadaboo's place catalogue from open data, following the [Trip Data Platform Spec](docs/data-platform-spec.md). So far it extracts Overture Maps Places for each city's area straight from the public GeoParquet (bounding-box reads, no full downloads), stages it into one `staged_place` schema with normalised names and Gadaboo's 33-category taxonomy, runs quality checks and writes a run report. Foursquare Open Source Places is wired up but disabled until the owner has access, since its official copies now need an account. Every source's licence and attribution is recorded in `pipelines/sources.yaml`.
 
 ```sh
 cd pipelines && uv sync
-uv run python -m trippr_data run --cities TYO,OSA   # extract, stage, check, report
+uv run python -m gadaboo_data run --cities TYO,OSA   # extract, stage, check, report
 uv run pytest                                        # offline tests on checked-in fixtures
 ```
 
@@ -265,6 +268,7 @@ The pipeline now ends by ranking the places per city (a graph budget of about 8,
 Each flight between two airports on a trip's current route gets a daily price snapshot (the planned date and 3 days either side), a price history chart, a plain-language "book now or wait" estimate and a notice when a price falls 15% below its previous low. When no fare is found for the planned date, the flight is tracked by the cheapest fare within 3 days of it, and the app says which day the price is for. The feature is off until `FLIGHT_PRICES_ENABLED=true`. Prices come from the Travelpayouts Data API (cached fares from recent searches, so they are estimates and the app says so); the provider choice and the options that were ruled out are in [docs/flight-prices-provider-spike.md](docs/flight-prices-provider-spike.md). Nothing is scraped.
 
 - **Daily job:** `node dist/flight-snapshots.js` in the API image (run it as a Cloud Run Job on a schedule), or `pnpm flights:snapshot` locally. It does nothing until `FLIGHT_PRICES_ENABLED` is on and `TRAVELPAYOUTS_TOKEN` is set (a Secret Manager secret, never in the repo), takes one snapshot per route and day (re-runs cost nothing), keeps to `FLIGHT_PRICES_DAILY_BUDGET` requests a day and stops at the provider's rate limit. `--dry-run` prints the plan.
+- **Watches:** anyone on a trip can watch a flight (the flight out, between stops or home) from its price panel or the cost panel, with a drop percent and an optional target. The daily job sends a price-drop notice (web push by default) when a watched price falls that far below where it was when they started watching, or under the target. A stay's area can be watched on its typical price (the Inside Airbnb median), checked when the stay data loads; there is no live hotel provider yet ([docs/hotel-prices-provider-spike.md](docs/hotel-prices-provider-spike.md)).
 - **Demo mode:** `FLIGHT_PRICES_PROVIDER=demo` with `pnpm flights:snapshot --demo-seed` writes invented history, labelled "Sample data" everywhere it shows. End-to-end tests use it.
 - **API:** `GET /legs/:id/flight-prices` and `GET /trips/:id/flight-prices` (any member, viewers included). The signal is the pure `bookingSignal` in `packages/rules`.
 
@@ -272,12 +276,13 @@ Each flight between two airports on a trip's current route gets a daily price sn
 
 **Plan a new trip** asks five short questions, then `POST /trips/:id/setup` plans the trip:
 
-1. **Read the answers.** The planner gets the quiz as a brief: dates, home, cities and countries, notes, interests, pace, must-dos, group size, budget and comfort levels.
-2. **Choose the places.** Gemini calls functions over the graph (`search_places`, `cities_in_country`, `city_details` with each city's daily cost at the chosen comfort levels and the neighbourhoods Trippr knows, `travel_between` with times and fares in the chosen cabin) and answers with cities in order, rough nights, neighbourhoods to stay in, ideas and tips, in a JSON schema. With Google Maps and Search grounding it can check places against Maps and the web; ideas that match a Maps place get its Maps link. Its answer is checked again with zod.
-3. **Fit the route.** `fitRoute` in `packages/rules` shares the nights to the home-by date and puts each must-do on its day, keeping the planner's order. Cities that don't fit are listed, not squeezed in.
-4. **Set it up.** Stops (with the best way between them), suggested neighbourhoods, ideas tagged "suggested", flight estimates there, between and home, and a budget check against the estimate. If the route is empty the plan goes on it; otherwise on a new route.
+1. **Read the answers.** The planner gets the quiz as a brief: dates, home, cities and countries, notes, interests, pace, must-dos, group size, budget and comfort levels, with what `city_details` says about the picked cities and what `cities_in_country` says about the countries, so it needs fewer rounds (`PLANNER_MAX_ROUNDS`, default 6).
+2. **Draft a route straight away.** While Gemini works, the built-in rules plan in a moment and their stops go on the route, shown on the setup page (and in `GET /trips/:id/setup` as `draft`) as a first draft. Gemini's plan then replaces the draft's stops on that route; if the group changed the draft meanwhile, it stays as they left it and the plan goes on a new route.
+3. **Choose the places.** Gemini calls functions over the graph (`search_places`, `cities_in_country`, `city_details` with each city's daily cost at the chosen comfort levels and the neighbourhoods Gadaboo knows, `travel_between` with times and fares in the chosen cabin) and answers with cities in order, rough nights, neighbourhoods to stay in, ideas and tips, in a JSON schema. With Google Maps and Search grounding it can check places against Maps and the web; ideas that match a Maps place get its Maps link. Its answer is checked again with zod.
+4. **Fit the route.** `fitRoute` in `packages/rules` shares the nights to the home-by date and puts each must-do on its day, keeping the planner's order. Cities that don't fit are listed, not squeezed in.
+5. **Set it up.** Stops (with the best way between them), suggested neighbourhoods and ideas tagged "suggested" (a few at a time), flight estimates there, between and home, and a budget check against the estimate. If the route is empty the plan goes on it; otherwise on a new route.
 
-The steps report progress while they run (`GET /trips/:id/setup`). If no model is configured, or the model fails or times out, the built-in rules plan instead: the cities named, plus the best-known cities of each country named, ordered from home. The result says which planner made it. To use Gemini on Vertex AI, enable the Vertex AI API in the project, give the API's service account `roles/aiplatform.user`, and set `VERTEX_PROJECT_ID` (and `VERTEX_REGION`, default `global`); see `.env.example`. The same setting turns on the inbox reader and the Ask panel.
+The steps report progress while they run (`GET /trips/:id/setup`); progress is kept on the trip, so any API instance can answer the poll. One run at a time: a second `POST` while one is going gets a 409, and a run that stops without finishing (its instance went away) reads as failed once the planner's time limit plus a minute has passed, and can be run again. If no model is configured, or the caller has used today's AI setups, the built-in rules plan instead; if the model fails or takes longer than `PLANNER_TIMEOUT_MS` (default 90 seconds), the rules' draft stands. The rules plan the cities named, plus the best-known cities of each country named, ordered from home. The result says which planner made it. To use Gemini on Vertex AI, enable the Vertex AI API in the project, give the API's service account `roles/aiplatform.user`, and set `VERTEX_PROJECT_ID` (and `VERTEX_REGION`, default `global`); see `.env.example`. The same setting turns on the inbox reader and the Gadaboo agent. The agent's Google Flights search reads fares only when `FLIGHT_SEARCH_BROWSER` points at a Chromium (the API image includes Chromium and sets it; build with `--build-arg WITH_CHROMIUM=0` to leave it out); otherwise it shares the Google Flights link.
 
 ## Deploying
 
@@ -299,7 +304,7 @@ Production runs in `us-central1`:
 Production settings:
 
 - **API secrets** (Secret Manager): `trippr-app-jwt-secret` (generated) and `trippr-falkordb-url` (`redis://<VM internal IP>:6379`); for email reminders, a Postmark server token (mapped into the reminders job as `POSTMARK_SERVER_TOKEN`).
-- **API settings** (repository variables): `AUTH_JWKS_URL` and `AUTH_ISSUER` from Clerk (public values), `DEMO_TRIP_ID=asia-2027`, and `WEB_ORIGIN` and `PUBLIC_WEB_URL` set to the Vercel URL. `AUTH_DEV_LOGIN` must stay off; the API refuses to start with it on in production. For the AI features (trip setup, the Ask panel, the inbox), `VERTEX_PROJECT_ID` (optional `VERTEX_REGION`, `PLANNER_PROVIDER`, `PLANNER_MODEL`, `ASSISTANT_MODEL`, `INBOX_MODEL` to change models, and `PLANNER_THINKING` (default `low`) for how hard the planner thinks on each round), with the Vertex AI API enabled and `roles/aiplatform.user` for the API's service account. No AI key is stored anywhere. Without it the AI features are off and trip setup uses the built-in rules.
+- **API settings** (repository variables): `AUTH_JWKS_URL` and `AUTH_ISSUER` from Clerk (public values), `DEMO_TRIP_ID=demo-trip` (the made-up sample trip in `seed/demo-trip.json`; the demo refuses any other trip), and `WEB_ORIGIN` and `PUBLIC_WEB_URL` set to the Vercel URL. To let Vercel's preview deployments use the API too, add a pattern for them to `WEB_ORIGIN`, e.g. `https://gadaboo.ca,https://gadaboo-git-*-brady-e9fc.vercel.app` (one `*`, inside the host's first label with fixed text beside it; the API refuses to start with a broader one such as `https://*.vercel.app`). `AUTH_DEV_LOGIN` must stay off; the API refuses to start with it on in production. For the AI features (trip setup, the Gadaboo agent, the inbox), `VERTEX_PROJECT_ID` (optional `VERTEX_REGION`, `PLANNER_PROVIDER`, `PLANNER_MODEL`, `ASSISTANT_MODEL`, `INBOX_MODEL` to change models, and `PLANNER_THINKING` (default `low`) for how hard the planner thinks on each round), with the Vertex AI API enabled and `roles/aiplatform.user` for the API's service account. No AI key is stored anywhere. Without it the AI features are off and trip setup uses the built-in rules.
 - **Web** (Vercel environment variables): `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`. `CLERK_SECRET_KEY` is optional; without it Clerk runs client-side only and the Next.js middleware stays off.
 
 ## Decisions on the open questions
@@ -317,11 +322,11 @@ Production settings:
 
 ## 90-second demo script
 
-1. Open Asia 2027 and show the two routes, "Main" and "With Shanghai".
+1. Open "Sample trip: East Asia" and show the two routes, "Main" and "With Shanghai".
 2. Compare them: shared stops, unique stops, nights per country.
-3. Add an activity in Chongqing and show it appearing in every route through Chongqing.
-4. Move Chongqing earlier: the dates shift and the China entry counter updates.
-5. Ask "is there a train from Xi'an to Hong Kong?" on the Paths page.
+3. Add an activity in Beijing and show it appearing in every route through Beijing.
+4. Move Wuhan earlier: the dates shift and the China entry counter updates.
+5. Ask "is there a train from Wuhan to Hong Kong?" on the Paths page.
 
 ## Security
 

@@ -1,4 +1,6 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
+import type { ChangeSetLive, ChatLive } from "@gadaboo/contracts";
 
 /** What a write changed, so open clients refetch only what they need. */
 export type LiveChange =
@@ -8,7 +10,13 @@ export type LiveChange =
   | { kind: "members" }
   | { kind: "inbox" }
   | { kind: "expenses" }
-  | { kind: "todos" };
+  | { kind: "todos" }
+  /** The agent changed a route for someone (or it was undone): pages show who and offer Undo. */
+  | ChangeSetLive
+  /** A trip chat message was posted or changed (feature 7); it carries the message, so pages add it without asking. */
+  | ChatLive
+  /** The trip is gone: open pages leave it. */
+  | { kind: "deleted" };
 
 export interface LivePresence {
   id: string;
@@ -65,6 +73,8 @@ export class LiveHub {
   private readonly ttl: number;
   private readonly now: () => number;
   private readonly timer: ReturnType<typeof setInterval> | null = null;
+  /** Changes published while a hold is open, sent once each when it ends. */
+  private readonly held = new AsyncLocalStorage<{ open: boolean; changes: Map<string, { tripId: string; change: LiveChange; by: string }> }>();
 
   constructor(options: LiveHubOptions = {}) {
     this.bus = options.bus ?? null;
@@ -115,7 +125,28 @@ export class LiveHub {
     return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
   }
 
+  /**
+   * Runs `work`, holding back every change it publishes (in-process requests included), then sends each distinct
+   * change once, whether or not `work` succeeded. A hold inside a hold belongs to the outer one. Changes published
+   * after the hold ended (by background work it started) are sent straight away.
+   */
+  async hold<T>(work: () => Promise<T>): Promise<T> {
+    if (this.held.getStore()?.open) return work();
+    const batch = { open: true, changes: new Map<string, { tripId: string; change: LiveChange; by: string }>() };
+    try {
+      return await this.held.run(batch, work);
+    } finally {
+      batch.open = false;
+      for (const { tripId, change, by } of batch.changes.values()) this.publish(tripId, change, by);
+    }
+  }
+
   publish(tripId: string, change: LiveChange, by: string) {
+    const batch = this.held.getStore();
+    if (batch?.open) {
+      batch.changes.set(JSON.stringify([tripId, change, by]), { tripId, change, by });
+      return;
+    }
     this.deliver(tripId, change, by);
     this.bus?.publish({ from: this.instanceId, type: "change", tripId, change, by });
   }
@@ -141,7 +172,11 @@ export class LiveHub {
   }
 
   private deliver(tripId: string, change: LiveChange, by: string) {
-    for (const c of this.trips.get(tripId) ?? []) c.send("change", { ...change, by });
+    for (const c of this.trips.get(tripId) ?? []) {
+      // The public demo's visitors never get the group's chat.
+      if (c.silent && change.kind === "chat") continue;
+      c.send("change", { ...change, by });
+    }
   }
 
   private broadcastPresence(tripId: string) {

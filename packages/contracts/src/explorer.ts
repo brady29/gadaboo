@@ -336,6 +336,15 @@ export const travelOptionsQuery = z.object({
   to: cityCode,
   travellers: z.coerce.number().int().min(1).max(20).default(1),
   priority: z.enum(["balanced", "fastest", "cheapest"]).default("balanced"),
+  /** The Cabin level for flights: 1 economy to 4 first. */
+  cabin: z.coerce.number().int().min(1).max(4).default(1),
+  /** The day of travel: with it, a recent Live fare for a departure near that day is used. */
+  date: isoDate.optional(),
+  /** The group drives its own car (a stay or a day trip from home): the car costs fuel and tolls, not a rental. */
+  ownCar: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((v) => v === "true"),
 });
 export type TravelOptionsQuery = z.input<typeof travelOptionsQuery>;
 
@@ -349,17 +358,18 @@ export const travelMatrixQuery = z.object({
 export type TravelMatrixQuery = z.input<typeof travelMatrixQuery>;
 
 export interface TravelMatrixResult {
-  places: import("@trippr/rules").PlaceFacts[];
-  links: import("@trippr/rules").MatrixLink[];
+  places: import("@gadaboo/rules").PlaceFacts[];
+  links: import("@gadaboo/rules").MatrixLink[];
 }
 
 export interface TravelOptionsResult {
-  from: { code: string; name: string };
-  to: { code: string; name: string };
+  /** countryIso is "" when the place's country isn't known. */
+  from: { code: string; name: string; countryIso: string };
+  to: { code: string; name: string; countryIso: string };
   distanceKm: number;
   priority: "balanced" | "fastest" | "cheapest";
   travellers: number;
-  options: import("@trippr/rules").TravelOption[];
+  options: import("@gadaboo/rules").LegOption[];
 }
 
 // --- bookings -------------------------------------------------------------

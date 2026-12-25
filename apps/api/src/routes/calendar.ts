@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
-import { calendarFeedBody, hasRole, type CalendarFeedLink, type CalendarFeedStatus } from "@trippr/contracts";
-import { buildItinerary } from "@trippr/rules";
+import { calendarFeedBody, hasRole, type CalendarFeedLink, type CalendarFeedStatus } from "@gadaboo/contracts";
+import { buildItinerary } from "@gadaboo/rules";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../app";
@@ -91,7 +91,7 @@ export function calendarRoutes(app: FastifyInstance, ctx: AppContext) {
       await repos.calendar.remove(owner.userId, owner.tripId);
       throw notFound("Calendar");
     }
-    const routeId = await repos.calendar.currentRouteId(owner.tripId);
+    const routeId = await repos.trips.currentRouteId(owner.tripId);
     const stored = routeId ? await repos.routes.load(routeId) : null;
     if (!routeId || !stored) throw notFound("Calendar");
 
@@ -123,7 +123,7 @@ export function calendarRoutes(app: FastifyInstance, ctx: AppContext) {
     reply
       .header("content-type", "text/calendar; charset=utf-8")
       .header("cache-control", "private, max-age=900")
-      .header("content-disposition", 'inline; filename="trippr.ics"');
+      .header("content-disposition", 'inline; filename="gadaboo.ics"');
     return itineraryToIcs(view, buildItinerary(view.stops), {
       webUrl: config.PUBLIC_WEB_URL,
       places,

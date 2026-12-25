@@ -3,18 +3,18 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import duckdb
 import pytest
 
-from trippr_data.checks import CheckContext, check_match, open_staged
-from trippr_data.cities import load_cities, load_countries
-from trippr_data.duck import rows
-from trippr_data.layout import golden_file, links_file, staged_file
-from trippr_data.match import (
+from gadaboo_data.checks import CheckContext, check_match, open_staged
+from gadaboo_data.cities import load_cities, load_countries
+from gadaboo_data.duck import rows
+from gadaboo_data.layout import golden_file, links_file, staged_file
+from gadaboo_data.match import (
     MatchConfig,
-    SpreadGuardedClusters,
     accepted_edges,
     candidate_pairs,
     cluster_edges,
@@ -25,9 +25,9 @@ from trippr_data.match import (
     score_candidates,
     strong_links,
 )
-from trippr_data.registry import load_registry
-from trippr_data.schema import STAGED_COLUMNS
-from trippr_data.taxonomy import load_taxonomy
+from gadaboo_data.registry import load_registry
+from gadaboo_data.schema import STAGED_COLUMNS
+from gadaboo_data.taxonomy import load_taxonomy
 
 DATE = "2026-11-22"
 TOKYO = (35.6586, 139.7454)  # Tokyo Tower, inside the TYO radius
@@ -384,18 +384,6 @@ def test_a_shared_website_needs_some_name_similarity(tmp_path):
     assert frozenset(("foursquare:spa", "overture:restaurant")) not in found
 
 
-def test_the_spread_guard_refuses_a_merge_that_would_make_a_wide_cluster():
-    coords = {
-        "a": (35.0, 139.0),
-        "b": (35.0, 139.0 + 300 * LON_PER_METRE),
-        "c": (35.0, 139.0 + 600 * LON_PER_METRE),
-    }
-    guard = SpreadGuardedClusters(coords, max_spread_m=500)
-    assert guard.union("a", "b") and guard.union("b", "c") is False  # a-c would be 600 m
-    assert guard.find("a") == guard.find("b") != guard.find("c")
-    assert guard.refused == 1
-
-
 def test_clusters_take_strong_links_first_and_report_the_best_score():
     coords = {r: (35.0, 139.0) for r in "abc"}
     edges = [("a", "b", 0.9, "scored", 10.0), ("b", "c", 1.0, "strong_qid", 10.0)]
@@ -403,6 +391,19 @@ def test_clusters_take_strong_links_first_and_report_the_best_score():
     assert len({cid for cid, _, _ in assigned.values()}) == 1
     assert assigned["b"][1:] == (1.0, "strong_qid") and assigned["a"][1:] == (0.9, "scored")
     assert counters == {"edges": 2, "merged": 2, "refused_by_spread": 0}
+
+
+def test_a_refused_edge_gives_its_records_no_link():
+    """The spread guard itself is tested in test_cluster.py; here, what the match stage does with it."""
+    coords = {
+        "a": (35.0, 139.0),
+        "b": (35.0, 139.0 + 300 * LON_PER_METRE),
+        "c": (35.0, 139.0 + 600 * LON_PER_METRE),
+    }
+    edges = [("a", "b", 0.95, "scored", 300.0), ("b", "c", 0.9, "scored", 300.0)]
+    assigned, counters = cluster_edges("TYO", edges, coords, MatchConfig())
+    assert set(assigned) == {"a", "b"} and assigned["a"][0] == assigned["b"][0]  # c stays a singleton
+    assert counters == {"edges": 2, "merged": 1, "refused_by_spread": 1}
 
 
 # End to end: survivorship, links, golden and checks -----------------------------------------------
@@ -520,7 +521,7 @@ def test_match_checks_pass_and_catch_broken_links(tmp_path):
     con = open_staged(
         [staged_file(tmp_path, DATE, s) for s in ("foursquare", "osm", "overture", "wikidata", "wikivoyage")]
     )
-    from trippr_data.duck import connect  # noqa: F401  (hav_km is defined by connect)
+    from gadaboo_data.duck import connect  # noqa: F401  (hav_km is defined by connect)
 
     statuses = {r.name: r.status for r in check_match(con, ctx, tmp_path, DATE)}
     assert statuses == {
@@ -530,7 +531,7 @@ def test_match_checks_pass_and_catch_broken_links(tmp_path):
         "match.duplicate_golden": "pass",
         "match.eval": "info",
     }
-    # a link to a record that does not exist, and a golden record without licences, are failures
+    # a link to a record that does not exist is a failure (the licence and duplicate rules: test_quality.py)
     broken = tmp_path / "broken"
     broken.mkdir()
     duckdb.connect().execute(
@@ -540,9 +541,6 @@ def test_match_checks_pass_and_catch_broken_links(tmp_path):
     out2 = tmp_path / "out2"
     (out2 / "matched" / DATE).mkdir(parents=True)
     (broken / "links.parquet").replace(out2 / "matched" / DATE / "links.parquet")
-    duckdb.connect().execute(
-        f"COPY (SELECT * REPLACE ([]::VARCHAR[] AS licences) FROM read_parquet('{golden_file(tmp_path, DATE).as_posix()}')) "
-        f"TO '{(out2 / 'matched' / DATE / 'golden.parquet').as_posix()}' (FORMAT parquet)"
-    )
+    shutil.copyfile(golden_file(tmp_path, DATE), out2 / "matched" / DATE / "golden.parquet")
     failed = {r.name for r in check_match(con, ctx, out2, DATE) if r.status == "fail"}
-    assert {"match.links", "match.golden_licences"} <= failed
+    assert failed == {"match.links"}

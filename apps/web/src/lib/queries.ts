@@ -4,52 +4,78 @@ import type {
   ActivityFacets,
   ActivityPage,
   ActivityPageQuery,
-  AddStopBody,
   City,
-  DataSourcesResponse,
   Comment,
   CompareResult,
   CreateActivityBody,
+  CreateRouteBody,
+  InboxResult,
   LibraryActivity,
   PatchActivityBody,
-  PatchStopBody,
   PathResult,
   PlaceBody,
   PlaceLookupResult,
-  PlanBody,
   SearchRequest,
   SearchResponse,
   SuggestionsRequest,
   SuggestionsResponse,
   RouteView,
   StopLibrary,
-  StopView,
   TripDetail,
   TripListItem,
+  TodosView,
   ClimateResponse,
-} from "@trippr/contracts";
-import { ruleHome, ruleStops } from "@trippr/contracts";
-import { computeBudget, effectiveStopCosts, estimateRoute, runChecks } from "@trippr/rules";
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { api, isConflict } from "./api";
+} from "@gadaboo/contracts";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type Query, type QueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
+import { api } from "./api";
 import { useToast } from "@/components/toast";
 import { useAuth } from "./auth";
+import { keys, refreshAfter } from "./query-keys";
+import { routeHref } from "./routes";
 
 /** Queries wait for sign-in so they never fire without a token. */
 const useReady = () => useAuth().status === "signedIn";
 
-export const keys = {
-  trips: ["trips"] as const,
-  trip: (id: string) => ["trip", id] as const,
-  route: (id: string) => ["route", id] as const,
-  library: (routeId: string) => ["library", routeId] as const,
-  tripActivities: (tripId: string) => ["trip-activities", tripId] as const,
-  // Under the same prefix, so every change that refreshes the activity lists refreshes these too.
-  activityPage: (tripId: string, filters: ActivityPageQuery) => ["trip-activities", tripId, "page", filters] as const,
-  activityFacets: (tripId: string) => ["trip-activities", tripId, "facets"] as const,
-  comments: (activityId: string) => ["comments", activityId] as const,
-  compare: (a: string, b: string) => ["compare", a, b] as const,
-};
+export { keys };
+
+/**
+ * The trip's routes this device knows of: from the trip's details, and from any cached route that says it belongs to
+ * the trip (its details may never have loaded here).
+ */
+export function tripRouteIds(qc: QueryClient, tripId: string): Set<string> {
+  const ids = new Set(qc.getQueryData<TripDetail>(keys.trip(tripId))?.routes.map((r) => r.id) ?? []);
+  for (const q of qc.getQueryCache().findAll({ queryKey: keys.all.routes })) {
+    const view = q.state.data as RouteView | undefined;
+    if (view?.route?.tripId === tripId) ids.add(view.route.id);
+  }
+  return ids;
+}
+
+/**
+ * Forgets everything this device has cached about a trip that is gone (deleted, or you were taken off it): the trip,
+ * its routes, every answer keyed by either, and the comments on ideas only those answers show (comments are kept by
+ * idea alone; a place another trip also holds keeps its comments), so none of it lingers in the offline copy. Call it
+ * once nothing on screen is showing the trip, or the open page would only ask for it again.
+ */
+export function forgetTrip(qc: QueryClient, tripId: string) {
+  const cache = qc.getQueryCache();
+  // Answers keyed by the trip or one of its routes: an id is always a whole part of a key, never inside free text.
+  const ids = new Set<unknown>([tripId, ...tripRouteIds(qc, tripId)]);
+  const doomed = new Set(cache.findAll({ predicate: (q) => q.queryKey.some((part) => ids.has(part)) }));
+  // Comments on the ideas those answers show; a place the rest of the cache also shows (another trip holds it)
+  // keeps its comments. The rest of the cache is only read when there are such comments at all.
+  const text = (list: Iterable<Query>) => [...list].map((q) => JSON.stringify(q.state.data ?? null)).join("\n");
+  const shown = text(doomed);
+  const candidates = cache.findAll({
+    queryKey: keys.all.comments,
+    predicate: (q) => typeof q.queryKey[1] === "string" && shown.includes(JSON.stringify(q.queryKey[1])),
+  });
+  const elsewhere = candidates.length ? text(cache.findAll({ predicate: (q) => !doomed.has(q) && q.queryKey[0] !== keys.all.comments[0] })) : "";
+  const comments = candidates.filter((q) => !elsewhere.includes(JSON.stringify(q.queryKey[1])));
+  qc.setQueryData<TripListItem[]>(keys.trips, (list) => list?.filter((t) => t.id !== tripId));
+  for (const q of [...doomed, ...comments]) cache.remove(q);
+}
 
 export const useTrips = () => {
   const ready = useReady();
@@ -94,7 +120,7 @@ export const useClimate = (cityCodes: readonly string[]) => {
   const ready = useReady();
   const qc = useQueryClient();
   const codes = [...new Set(cityCodes)].sort();
-  const queryKey = ["climate", codes.join(",")];
+  const queryKey = keys.climate(codes.join(","));
   return useQuery({
     queryKey,
     queryFn: () =>
@@ -127,6 +153,18 @@ export const useTripActivities = (tripId: string) => {
   });
 };
 
+/** The Trip's to-dos, for its own page and the ones still open for me on Home. */
+export const useTodoList = (tripId: string) => {
+  const ready = useReady();
+  return useQuery({ queryKey: keys.todos(tripId), queryFn: () => api<TodosView>(`/trips/${tripId}/todos`), enabled: ready && Boolean(tripId) });
+};
+
+/** Everyone on the trip reads the inbox; a page asks once it knows they're on the trip. */
+export const useInbox = (tripId: string, allowed: boolean) => {
+  const ready = useReady();
+  return useQuery({ queryKey: keys.inbox(tripId), queryFn: () => api<InboxResult>(`/trips/${tripId}/inbox`), enabled: ready && allowed });
+};
+
 const queryString = (params: Record<string, string | number | boolean | undefined>) => {
   const search = new URLSearchParams();
   // false means "leave out", except for the indoor filter, where false asks for outdoor places.
@@ -155,7 +193,7 @@ export const useSearch = (tripId: string, request: SearchRequest | null) => {
   const ready = useReady();
   return useQuery({
     // Under the activities prefix, so a vote or an edit refreshes the open results.
-    queryKey: ["trip-activities", tripId, "search", request] as const,
+    queryKey: keys.search(tripId, request),
     queryFn: ({ signal }) => api<SearchResponse>(`/trips/${tripId}/search${queryString({ ...request! })}`, { signal }),
     enabled: ready && Boolean(tripId) && request !== null,
     staleTime: 60_000,
@@ -170,7 +208,7 @@ export const useSearch = (tripId: string, request: SearchRequest | null) => {
 export const useSuggestions = (tripId: string, stopId: string, request: SuggestionsRequest = {}) => {
   const ready = useReady();
   return useQuery({
-    queryKey: ["trip-activities", tripId, "suggestions", stopId, request] as const,
+    queryKey: keys.suggestions(tripId, stopId, request),
     queryFn: ({ signal }) => api<SuggestionsResponse>(`/stops/${stopId}/suggestions${queryString({ ...request })}`, { signal }),
     enabled: ready && Boolean(tripId) && Boolean(stopId),
     staleTime: 30_000,
@@ -186,10 +224,6 @@ export const useActivityFacets = (tripId: string) => {
     enabled: ready && Boolean(tripId),
   });
 };
-
-/** The Data page: public, so it loads whether or not anyone is signed in. */
-export const useDataSources = () =>
-  useQuery({ queryKey: ["data-sources"], queryFn: () => api<DataSourcesResponse>("/data/sources"), staleTime: 60_000 });
 
 export const useComments = (activityId: string, enabled: boolean) => {
   const ready = useReady();
@@ -212,7 +246,7 @@ export const useCompare = (a: string, b: string) => {
 export const useCitySearch = (q: string) => {
   const ready = useReady();
   return useQuery({
-    queryKey: ["cities", q],
+    queryKey: keys.cities(q),
     queryFn: () => api<City[]>(`/cities?q=${encodeURIComponent(q)}&limit=8`),
     staleTime: 5 * 60_000,
     enabled: ready,
@@ -222,7 +256,7 @@ export const useCitySearch = (q: string) => {
 export const usePath = (params: { from: string; to: string; by: string; railOnly: boolean } | null) => {
   const ready = useReady();
   return useQuery({
-    queryKey: ["path", params],
+    queryKey: keys.path(params),
     queryFn: () =>
       api<PathResult>(
         `/paths?from=${params!.from}&to=${params!.to}&by=${params!.by}&railOnly=${params!.railOnly ? "true" : "false"}`,
@@ -230,235 +264,6 @@ export const usePath = (params: { from: string; to: string; by: string; railOnly
     enabled: ready && Boolean(params),
   });
 };
-
-/**
- * Recompute dates and checks in the browser with the same rules module the
- * API uses, so optimistic edits show the right dates immediately.
- */
-export { ruleHome, ruleStops };
-
-export function recompute(view: RouteView, stops: StopView[]): RouteView {
-  const result = runChecks(view.trip.startDate, ruleStops(stops), ruleHome(view), view.trip.latestReturn);
-  // Chosen hotels and priced legs override the rough estimates, as on the server.
-  const budget = computeBudget(
-    stops.map((s) => ({ id: s.id, nights: s.nights, planned: s.planned, ...effectiveStopCosts(s) })),
-    view.trip.travellers ?? 1,
-  );
-  const checks = result.checks;
-  return {
-    ...view,
-    stops: result.schedule.stops.map(({ stop, arrive, depart }, i) => ({ ...stop.view, order: i, arrive, depart })),
-    budget,
-    estimate: estimateRoute({ trip: view.trip, stops, homeLegs: view.homeLegs }),
-    plannedCostCad: budget.perPerson.activities,
-    checks: {
-      level: result.level,
-      totalNights: result.schedule.totalNights,
-      returnDate: result.schedule.returnDate,
-      checks,
-      visa: result.visa,
-      events: result.events,
-    },
-  };
-}
-
-export type RouteEdit =
-  | { kind: "reorder"; stopIds: string[] }
-  | { kind: "addStop"; body: Omit<AddStopBody, "version"> }
-  | { kind: "patchStop"; stopId: string; body: Omit<PatchStopBody, "version"> }
-  | { kind: "setNights"; nights: { stopId: string; nights: number }[] }
-  | { kind: "deleteStop"; stopId: string }
-  | { kind: "patchRoute"; body: { name?: string; tags?: string[]; isCurrent?: true } };
-
-function optimistic(view: RouteView, edit: RouteEdit): RouteView {
-  switch (edit.kind) {
-    case "reorder": {
-      const byId = new Map(view.stops.map((s) => [s.id, s]));
-      return recompute(view, edit.stopIds.map((id) => byId.get(id)!).filter(Boolean));
-    }
-    case "patchStop":
-      return recompute(
-        view,
-        view.stops.map((s) => (s.id === edit.stopId ? { ...s, ...edit.body } : s)),
-      );
-    case "setNights":
-      return recompute(
-        view,
-        view.stops.map((s) => {
-          const n = edit.nights.find((x) => x.stopId === s.id);
-          return n ? { ...s, nights: n.nights } : s;
-        }),
-      );
-    case "deleteStop":
-      return recompute(
-        view,
-        view.stops.filter((s) => s.id !== edit.stopId),
-      );
-    case "patchRoute":
-      return {
-        ...view,
-        route: {
-          ...view.route,
-          ...(edit.body.name ? { name: edit.body.name } : {}),
-          ...(edit.body.tags ? { tags: edit.body.tags } : {}),
-          ...(edit.body.isCurrent ? { isCurrent: true } : {}),
-        },
-      };
-    case "addStop":
-      return view; // The new stop needs its city and id from the server.
-  }
-}
-
-function send(routeId: string, version: number, edit: RouteEdit): Promise<RouteView> {
-  switch (edit.kind) {
-    case "reorder":
-      return api(`/routes/${routeId}/order`, { method: "PUT", body: { stopIds: edit.stopIds, version } });
-    case "addStop":
-      return api(`/routes/${routeId}/stops`, { method: "POST", body: { ...edit.body, version } });
-    case "patchStop":
-      return api(`/stops/${edit.stopId}`, { method: "PATCH", body: { ...edit.body, version } });
-    case "setNights":
-      return api(`/routes/${routeId}/nights`, { method: "PUT", body: { nights: edit.nights, version } });
-    case "deleteStop":
-      return api(`/stops/${edit.stopId}?version=${version}`, { method: "DELETE" });
-    case "patchRoute":
-      return api(`/routes/${routeId}`, { method: "PATCH", body: { ...edit.body, version } });
-  }
-}
-
-function invalidateTrip(qc: QueryClient, view: RouteView | undefined) {
-  if (view) void qc.invalidateQueries({ queryKey: keys.trip(view.route.tripId) });
-}
-
-/**
- * Every structural edit to a route: applied to the screen at once, sent with
- * the route's version, and rolled back on a 409 or an error. Edits to one
- * route run one after another (mutation scope), each reading the version the
- * previous one returned.
- */
-export function useRouteEdit(routeId: string) {
-  const qc = useQueryClient();
-  const toast = useToast();
-  return useMutation({
-    scope: { id: `route-${routeId}` },
-    mutationFn: async (edit: RouteEdit) => {
-      const current = qc.getQueryData<RouteView>(keys.route(routeId));
-      if (!current) throw new Error("Route not loaded");
-      return send(routeId, current.route.version, edit);
-    },
-    onMutate: async (edit) => {
-      await qc.cancelQueries({ queryKey: keys.route(routeId) });
-      const previous = qc.getQueryData<RouteView>(keys.route(routeId));
-      if (previous) qc.setQueryData(keys.route(routeId), optimistic(previous, edit));
-      return { previous };
-    },
-    onError: (error, _edit, context) => {
-      if (context?.previous) qc.setQueryData(keys.route(routeId), context.previous);
-      void qc.invalidateQueries({ queryKey: keys.route(routeId) });
-      toast(
-        isConflict(error)
-          ? "Someone else just changed this route. Showing the latest version; try again."
-          : error instanceof Error
-            ? error.message
-            : "That didn't save",
-        "error",
-      );
-    },
-    onSuccess: (view, edit) => {
-      qc.setQueryData(keys.route(routeId), view);
-      invalidateTrip(qc, view);
-      if (edit.kind === "addStop" || edit.kind === "deleteStop") {
-        void qc.invalidateQueries({ queryKey: keys.library(routeId) });
-      }
-    },
-  });
-}
-
-/** Plan or unplan an activity at a stop (idempotent, so no version). */
-export function usePlanToggle(routeId: string) {
-  const qc = useQueryClient();
-  const toast = useToast();
-  return useMutation({
-    mutationFn: ({ stopId, activityId, planned }: { stopId: string; activityId: string; planned: boolean; title: string }) =>
-      api<RouteView>(`/stops/${stopId}/plans/${activityId}`, { method: planned ? "PUT" : "DELETE" }),
-    onMutate: async ({ stopId, activityId, planned, title }) => {
-      await qc.cancelQueries({ queryKey: keys.library(routeId) });
-      const previousLib = qc.getQueryData<StopLibrary[]>(keys.library(routeId));
-      const previousRoute = qc.getQueryData<RouteView>(keys.route(routeId));
-      if (previousLib) {
-        qc.setQueryData<StopLibrary[]>(
-          keys.library(routeId),
-          previousLib.map((l) =>
-            l.stopId === stopId
-              ? { ...l, activities: l.activities.map((a) => (a.id === activityId ? { ...a, planned } : a)) }
-              : l,
-          ),
-        );
-      }
-      if (previousRoute) {
-        const activity = previousLib?.flatMap((l) => l.activities).find((a) => a.id === activityId);
-        qc.setQueryData(
-          keys.route(routeId),
-          recompute(
-            previousRoute,
-            previousRoute.stops.map((s) =>
-              s.id !== stopId
-                ? s
-                : {
-                    ...s,
-                    planned: planned
-                      ? [...s.planned, { id: activityId, title, when: activity?.when ?? null, costCad: activity?.costCad ?? null }]
-                      : s.planned.filter((p) => p.id !== activityId),
-                  },
-            ),
-          ),
-        );
-      }
-      return { previousLib, previousRoute };
-    },
-    onError: (error, _v, context) => {
-      if (context?.previousLib) qc.setQueryData(keys.library(routeId), context.previousLib);
-      if (context?.previousRoute) qc.setQueryData(keys.route(routeId), context.previousRoute);
-      toast(error instanceof Error ? error.message : "That didn't save", "error");
-    },
-    onSuccess: (view) => {
-      qc.setQueryData(keys.route(routeId), view);
-      invalidateTrip(qc, view);
-      void qc.invalidateQueries({ queryKey: keys.tripActivities(view.route.tripId) });
-      // A catalogue place only shows in the stop's library once the group has engaged with it, so planning one (from the
-      // suggestions, say) adds a row that the cached library does not have yet; unplanning one can remove it.
-      void qc.invalidateQueries({ queryKey: keys.library(routeId) });
-    },
-  });
-}
-
-/** Put a planned activity on a day of its stop, with an optional start time and length. */
-export function usePlanDay(routeId: string) {
-  const qc = useQueryClient();
-  const toast = useToast();
-  return useMutation({
-    mutationFn: ({ stopId, activityId, body }: { stopId: string; activityId: string; body: PlanBody }) =>
-      api<RouteView>(`/stops/${stopId}/plans/${activityId}`, { method: "PUT", body }),
-    onMutate: async ({ stopId, activityId, body }) => {
-      await qc.cancelQueries({ queryKey: keys.route(routeId) });
-      const previous = qc.getQueryData<RouteView>(keys.route(routeId));
-      if (previous) {
-        qc.setQueryData<RouteView>(keys.route(routeId), {
-          ...previous,
-          stops: previous.stops.map((s) =>
-            s.id !== stopId ? s : { ...s, planned: s.planned.map((p) => (p.id === activityId ? { ...p, ...body } : p)) },
-          ),
-        });
-      }
-      return { previous };
-    },
-    onError: (error, _v, context) => {
-      if (context?.previous) qc.setQueryData(keys.route(routeId), context.previous);
-      toast(error instanceof Error ? error.message : "That didn't save", "error");
-    },
-    onSuccess: (view) => qc.setQueryData(keys.route(routeId), view),
-  });
-}
 
 /** Vote an activity up or down (or clear), updating every list that shows it. */
 export function useVote() {
@@ -470,11 +275,11 @@ export function useVote() {
     onMutate: ({ activityId, value }) => {
       const patch = <T extends { id: string; votes: number; myVote: -1 | 0 | 1 }>(a: T): T =>
         a.id === activityId ? { ...a, votes: a.votes - a.myVote + value, myVote: value } : a;
-      qc.setQueriesData<StopLibrary[]>({ queryKey: ["library"] }, (old) =>
+      qc.setQueriesData<StopLibrary[]>({ queryKey: keys.all.libraries }, (old) =>
         old?.map((l) => ({ ...l, activities: l.activities.map(patch) })),
       );
       // Both the plain list and the paged library (pages of items) hold activities.
-      qc.setQueriesData({ queryKey: ["trip-activities"] }, (old: unknown) => {
+      qc.setQueriesData({ queryKey: keys.all.activities }, (old: unknown) => {
         if (Array.isArray(old)) return (old as LibraryActivity[]).map(patch);
         const paged = old as { pages?: ActivityPage[] } | undefined;
         if (paged?.pages) return { ...paged, pages: paged.pages.map((p) => ({ ...p, items: p.items.map(patch) })) };
@@ -482,13 +287,23 @@ export function useVote() {
       });
     },
     onError: (error) => {
-      void qc.invalidateQueries({ queryKey: ["library"] });
-      void qc.invalidateQueries({ queryKey: ["trip-activities"] });
-      toast(error instanceof Error ? error.message : "Vote failed", "error");
+      refreshAfter(qc, { kind: "ideaTally" });
+      toast(error instanceof Error ? error.message : "I couldn't record your vote. Try again.", "error");
     },
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: ["library"] });
-      void qc.invalidateQueries({ queryKey: ["trip-activities"] });
+    onSettled: () => refreshAfter(qc, { kind: "ideaTally" }),
+  });
+}
+
+/** Makes a route, empty or a copy of another (`fromRouteId`), and opens it. Callers add their own error message. */
+export function useCreateRoute(tripId: string) {
+  const qc = useQueryClient();
+  const router = useRouter();
+  return useMutation({
+    mutationFn: (body: CreateRouteBody) => api<RouteView>(`/trips/${tripId}/routes`, { method: "POST", body }),
+    onSuccess: (view) => {
+      qc.setQueryData(keys.route(view.route.id), view);
+      refreshAfter(qc, { kind: "route", tripId, routeId: view.route.id }, { holds: [keys.route(view.route.id)] });
+      router.push(routeHref(tripId, view.route.id));
     },
   });
 }
@@ -497,20 +312,12 @@ export function useCreateActivity() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: CreateActivityBody) => api<LibraryActivity>("/activities", { method: "POST", body }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["library"] });
-      void qc.invalidateQueries({ queryKey: ["trip-activities"] });
-    },
+    onSuccess: (_idea, body) => refreshAfter(qc, { kind: "idea", tripId: body.tripId }),
   });
 }
 
 /** Changes an activity everywhere it appears, so every view of it refetches. */
-function invalidateActivityViews(qc: QueryClient) {
-  void qc.invalidateQueries({ queryKey: ["library"] });
-  void qc.invalidateQueries({ queryKey: ["trip-activities"] });
-  void qc.invalidateQueries({ queryKey: ["route"] });
-  void qc.invalidateQueries({ queryKey: ["graph"] });
-}
+const invalidateActivityViews = (qc: QueryClient) => refreshAfter(qc, { kind: "idea" });
 
 export function useUpdateActivity() {
   const qc = useQueryClient();
@@ -545,18 +352,40 @@ export function useDeleteActivity() {
   return useMutation({
     mutationFn: (id: string) => api<void>(`/activities/${id}`, { method: "DELETE" }),
     onSuccess: () => invalidateActivityViews(qc),
-    onError: (error) => toast(error instanceof Error ? error.message : "Couldn't delete that activity", "error"),
+    onError: (error) => toast(error instanceof Error ? error.message : "I couldn't delete that activity", "error"),
   });
 }
 
+/**
+ * Post a comment. It shows in the list the moment it is sent (marked pending until the server has it), rather than
+ * after a round trip: under the 400ms people notice as waiting. If it fails, it comes back out and the error says so.
+ */
 export function useAddComment(activityId: string) {
   const qc = useQueryClient();
+  const toast = useToast();
+  const { me } = useAuth();
   return useMutation({
     mutationFn: (text: string) => api<Comment[]>(`/activities/${activityId}/comments`, { method: "POST", body: { text } }),
+    onMutate: async (text) => {
+      await qc.cancelQueries({ queryKey: keys.comments(activityId) });
+      const previous = qc.getQueryData<Comment[]>(keys.comments(activityId));
+      const pending: Comment = {
+        id: `pending-${Date.now()}`,
+        text,
+        at: new Date().toISOString(),
+        author: { id: me?.id ?? "", name: me?.name ?? "You" },
+      };
+      qc.setQueryData<Comment[]>(keys.comments(activityId), [...(previous ?? []), pending]);
+      return { previous };
+    },
+    onError: (error, _text, context) => {
+      qc.setQueryData(keys.comments(activityId), context?.previous);
+      toast(error instanceof Error ? error.message : "I couldn't post that comment", "error");
+    },
     onSuccess: (comments) => {
       qc.setQueryData(keys.comments(activityId), comments);
-      void qc.invalidateQueries({ queryKey: ["library"] });
-      void qc.invalidateQueries({ queryKey: ["trip-activities"] });
+      // Lists show how many comments an Idea has.
+      refreshAfter(qc, { kind: "ideaTally" });
     },
   });
 }

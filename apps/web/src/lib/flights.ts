@@ -1,15 +1,11 @@
 "use client";
 
-import type { FlightPriceHistory, TripFlightPrices } from "@trippr/contracts";
-import { nearbyDayText, shortDate } from "@trippr/rules";
+import type { FlightPriceHistory, TripFlightPrices } from "@gadaboo/contracts";
+import { nearbyDayText, shortDate } from "@gadaboo/rules";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 import { useAuth } from "./auth";
-
-export const flightKeys = {
-  trip: (tripId: string) => ["flight-prices", "trip", tripId] as const,
-  leg: (legId: string) => ["flight-prices", "leg", legId] as const,
-};
+import { keys } from "./query-keys";
 
 /**
  * The current route's flights with latest price, signal and price-drop notices.
@@ -19,7 +15,7 @@ export const flightKeys = {
 export function useTripFlightPrices(tripId: string | undefined) {
   const ready = useAuth().status === "signedIn";
   return useQuery({
-    queryKey: flightKeys.trip(tripId ?? ""),
+    queryKey: keys.flightPrices.trip(tripId ?? ""),
     queryFn: () => api<TripFlightPrices>(`/trips/${tripId}/flight-prices`),
     enabled: ready && Boolean(tripId),
     staleTime: 5 * 60_000,
@@ -30,7 +26,7 @@ export function useTripFlightPrices(tripId: string | undefined) {
 export function useLegFlightPrices(legId: string, enabled: boolean) {
   const ready = useAuth().status === "signedIn";
   return useQuery({
-    queryKey: flightKeys.leg(legId),
+    queryKey: keys.flightPrices.leg(legId),
     queryFn: () => api<FlightPriceHistory>(`/legs/${legId}/flight-prices`),
     enabled: ready && enabled,
     staleTime: 5 * 60_000,

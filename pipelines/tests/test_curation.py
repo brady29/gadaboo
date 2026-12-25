@@ -9,7 +9,7 @@ from pathlib import Path
 import duckdb
 import pytest
 
-from trippr_data.curation import (
+from gadaboo_data.curation import (
     Candidate,
     allocate_budgets,
     city_weight,
@@ -18,11 +18,11 @@ from trippr_data.curation import (
     nights_by_city,
     select_city,
 )
-from trippr_data.duck import connect, run
-from trippr_data.layout import curated_file, golden_file
-from trippr_data.match import match
-from trippr_data.settings import SEED_DIR
-from trippr_data.taxonomy import load_taxonomy
+from gadaboo_data.duck import connect, run
+from gadaboo_data.layout import curated_file, golden_file
+from gadaboo_data.match import match
+from gadaboo_data.settings import SEED_DIR
+from gadaboo_data.taxonomy import load_taxonomy
 
 from .conftest import FIXTURE_DATE
 
@@ -39,7 +39,7 @@ def small_config(total: int = 60, floor: int = 5, cap: int = 40):
 def test_every_taxonomy_category_has_a_weight():
     cfg = load_curation_config()
     assert set(cfg.categories) == set(load_taxonomy())
-    assert cfg.budget.total == 8000 and cfg.budget.floor == 20 and cfg.budget.cap == 300
+    assert cfg.budget.total == 20000 and cfg.budget.floor == 20 and cfg.budget.cap == 300
     # Sights outrank chain cafes.
     assert (
         cfg.categories["viewpoint"].weight
@@ -354,8 +354,8 @@ def test_golden_input_must_match_the_schema(tmp_path):
 
 def test_a_chain_is_found_through_the_records_behind_a_golden_place(tmp_path):
     """The match output has no brand; a member's staged record carries Overture's brand Wikidata id."""
-    from trippr_data.golden import from_matched
-    from trippr_data.layout import staged_file
+    from gadaboo_data.golden import from_matched
+    from gadaboo_data.layout import staged_file
 
     out = tmp_path / "out"
     base = {"city_code": "TYO", "lat": 35.68, "lon": 139.76}
@@ -416,6 +416,37 @@ def test_a_pair_the_match_stage_missed_is_folded_into_the_better_place(tmp_path)
     near = next(p for p in places if p["lat"] < 35.69)
     assert {s["source"] for s in near["sources"]} == {"wikidata", "overture"}
     assert near["n_sources"] == 2
+
+
+def test_curation_and_the_bundle_agree_on_what_a_duplicate_is(tmp_path, registry):
+    """A pair whose names are equal only under case folding (not under lower()) is merged by curation, so the
+    bundle's duplicate check, which uses the same name key and radius, passes on what curation wrote."""
+    from gadaboo_data.bundle import load_places
+    from gadaboo_data.bundle_checks import BundleCheckContext, check_duplicates
+    from gadaboo_data.quality import duplicate_name_key
+
+    a, b = "Café an der Schloßstraße", "CAFÉ AN DER SCHLOSSSTRASSE"
+    assert a.lower() != b.lower() and duplicate_name_key(a) == duplicate_name_key(b)
+    out = tmp_path / "out"
+    base = {"city_code": "TYO", "lat": 35.68, "lon": 139.76, "category": "cafe"}
+    records = [
+        {**base, "golden_id": "g1", "name": a, "sources": ["wikidata"], "sitelinks": 9},
+        {**base, "golden_id": "g2", "name": b, "sources": ["overture"], "lon": 139.7604},  # 36 m east
+        {**base, "golden_id": "g3", "name": b, "sources": ["osm"], "lat": 35.7},  # the same name, 2 km away
+    ]
+    write_golden(out, records)
+    result = curate(out, FIXTURE_DATE, config=small_config(total=10, floor=1, cap=10))
+    assert result.stats["merged_duplicates"] == 1
+    places = load_places(curated_file(out, FIXTURE_DATE))
+    assert len(places) == 2
+    assert {s.source for p in places if p.lat < 35.69 for s in p.sources} == {"wikidata", "overture"}
+    bctx = BundleCheckContext(
+        registry=registry, cities={}, countries={}, taxonomy={}, config=small_config(), curate_stats={}
+    )
+    assert [r.status for r in check_duplicates(places, bctx)] == ["pass"]
+    # and the check does see the pair when it is not merged: the rule itself has not gone soft
+    unmerged = [places[0].model_copy(update={"id": f"cat-{i}", "name": n}) for i, n in enumerate((a, b))]
+    assert [r.status for r in check_duplicates(unmerged, bctx)] == ["fail"]
 
 
 def test_curate_needs_the_match_output(staged_out, tmp_path):

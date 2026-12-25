@@ -1,5 +1,5 @@
-import type { InboxItem, InboxSuggestion } from "@trippr/contracts";
-import { EXPENSE_CATEGORY_LABEL, formatMoney } from "@trippr/rules";
+import { INBOX_UPLOAD, MB, type InboxItem, type InboxSuggestion } from "@gadaboo/contracts";
+import { EXPENSE_CATEGORY_LABEL, formatMoney } from "@gadaboo/rules";
 import { formatLegTime } from "./leg-time";
 
 /** The trip inbox's text, kept apart from the page so it can be tested. */
@@ -43,4 +43,36 @@ export function inboxGroups(items: readonly InboxItem[]) {
     done: items.filter((i) => i.status === "applied" || i.status === "dismissed"),
     added: items.filter((i) => i.status === "applied").length,
   };
+}
+
+/** Why these files can't be uploaded to the inbox, or null when they can. Photos are checked after resizing. */
+export function uploadProblem(files: readonly Pick<File, "name" | "size">[]): string | null {
+  if (!files.length) return "Choose a photo or a PDF to upload.";
+  if (files.length > INBOX_UPLOAD.maxFiles) return `Choose up to ${INBOX_UPLOAD.maxFiles} files at a time.`;
+  const big = files.find((f) => f.size > INBOX_UPLOAD.maxBytes);
+  if (big) return `${big.name} is too big. Files can be up to ${INBOX_UPLOAD.maxBytes / MB} MB.`;
+  return null;
+}
+
+/** Who sent an item, and how. */
+export function sentBy(item: Pick<InboxItem, "source" | "from" | "fromName">): string {
+  const who = item.fromName ?? item.from ?? "someone";
+  if (item.source === "email") return `Emailed by ${who}`;
+  if (item.source === "telegram") return `Sent by ${who} on Telegram`;
+  if (item.source === "instagram") return `Sent by ${who} on Instagram`;
+  if (item.source === "upload") return `Uploaded by ${item.fromName ?? "someone"}`;
+  if (item.source === "seed") return `From the link ${item.fromName ?? "someone"} started the trip with`;
+  return `Pasted by ${item.fromName ?? "someone"}`;
+}
+
+/**
+ * The note under an item, for who is reading it. An editor sees the inbox's own note, which tells them what to do
+ * ("Pick a stop to add it to"). Someone who can't add or discard sees what's happening instead: an item still
+ * waiting waits for an editor. Notes about what already happened (added, undone, couldn't read it) are the same for
+ * everyone.
+ */
+export function itemNote(item: Pick<InboxItem, "status" | "kind" | "note">, canEdit: boolean): string | null {
+  if (canEdit || item.status !== "pending") return item.note;
+  if (item.kind === "unknown") return "Nothing to add to the trip was found in this. An editor can add it by hand or discard it.";
+  return "Waiting for an editor to add it.";
 }

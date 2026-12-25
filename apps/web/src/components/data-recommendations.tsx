@@ -1,9 +1,6 @@
-"use client";
-
-import type { OnlineRecommendationMetrics } from "@trippr/contracts";
-import { useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/api";
-import { Panel } from "./ui";
+import type { OnlineRecommendationMetrics } from "@gadaboo/contracts";
+import { fetchPublic } from "@/lib/public-api";
+import { Panel } from "./static";
 
 const REASON: Record<string, string> = {
   similar: "Like a place the group liked",
@@ -17,9 +14,8 @@ const pct = (r: number | null) => (r == null ? "–" : `${Math.round(r * 100)}%`
  * shown, how many they voted up or planned. The offline evaluation used
  * simulated groups; this is the check against reality. Counts only.
  */
-export function DataRecommendations() {
-  const q = useQuery({ queryKey: ["data-recommendations"], queryFn: () => api<OnlineRecommendationMetrics>("/data/recommendations"), staleTime: 60_000 });
-  const m = q.data;
+export async function DataRecommendations() {
+  const m = await fetchPublic<OnlineRecommendationMetrics>("/data/recommendations");
   if (!m) return null;
   return (
     <Panel title="Recommendations in use">
@@ -35,7 +31,7 @@ export function DataRecommendations() {
             {!m.enough ? <p className="text-xs text-warn">Too few so far to read much into the rates.</p> : null}
             <div className="grid gap-4 sm:grid-cols-2">
               <table className="w-full text-xs">
-                <caption className="mb-1 text-left text-[10px] uppercase tracking-[0.14em] text-ink-faint">By reason given</caption>
+                <caption className="mb-1 text-left text-xs text-ink-faint">By reason given</caption>
                 <tbody>
                   {m.byReason.map((r) => (
                     <tr key={r.because} className="border-t border-line">
@@ -47,7 +43,7 @@ export function DataRecommendations() {
                 </tbody>
               </table>
               <table className="w-full text-xs">
-                <caption className="mb-1 text-left text-[10px] uppercase tracking-[0.14em] text-ink-faint">By position in the list</caption>
+                <caption className="mb-1 text-left text-xs text-ink-faint">By position in the list</caption>
                 <tbody>
                   {m.byPosition.map((p) => (
                     <tr key={p.position} className="border-t border-line">

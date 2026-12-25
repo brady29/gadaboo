@@ -4,35 +4,24 @@ import type {
   Area,
   CreateAreaBody,
   CreateHotelBody,
-  CreateLegBody,
   Hotel,
   Hub,
   HubKind,
   LegPrivate,
   PatchHotelBody,
-  PatchLegBody,
-  RouteView,
-  StayStatus,
-} from "@trippr/contracts";
+} from "@gadaboo/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/components/toast";
-import { api, isConflict } from "./api";
+import { api } from "./api";
 import { useAuth } from "./auth";
-import { keys } from "./queries";
+import { keys, refreshAfter } from "./query-keys";
 
 const useReady = () => useAuth().status === "signedIn";
-
-export const explorerKeys = {
-  hubs: (q: string, city?: string, kind?: HubKind) => ["hubs", q, city ?? "", kind ?? ""] as const,
-  areas: (tripId: string, city: string) => ["areas", tripId, city] as const,
-  hotels: (tripId: string, city: string) => ["hotels", tripId, city] as const,
-  legPrivate: (legId: string) => ["leg-private", legId] as const,
-};
 
 export function useHubSearch(q: string, city?: string, kind?: HubKind, enabled = true) {
   const ready = useReady();
   return useQuery({
-    queryKey: explorerKeys.hubs(q, city, kind),
+    queryKey: keys.hubs(q, city, kind),
     queryFn: () => {
       const params = new URLSearchParams({ q, limit: "10" });
       if (city) params.set("city", city);
@@ -47,7 +36,7 @@ export function useHubSearch(q: string, city?: string, kind?: HubKind, enabled =
 export function useAreas(tripId: string, city: string, enabled = true) {
   const ready = useReady();
   return useQuery({
-    queryKey: explorerKeys.areas(tripId, city),
+    queryKey: keys.areas(tripId, city),
     queryFn: () => api<Area[]>(`/cities/${city}/areas?tripId=${encodeURIComponent(tripId)}`),
     enabled: ready && enabled,
   });
@@ -56,7 +45,7 @@ export function useAreas(tripId: string, city: string, enabled = true) {
 export function useHotels(tripId: string, city: string, enabled = true) {
   const ready = useReady();
   return useQuery({
-    queryKey: explorerKeys.hotels(tripId, city),
+    queryKey: keys.hotels(tripId, city),
     queryFn: () => api<Hotel[]>(`/trips/${tripId}/hotels?city=${city}`),
     enabled: ready && enabled,
   });
@@ -65,78 +54,9 @@ export function useHotels(tripId: string, city: string, enabled = true) {
 export function useLegPrivate(legId: string, enabled: boolean) {
   const ready = useReady();
   return useQuery({
-    queryKey: explorerKeys.legPrivate(legId),
+    queryKey: keys.legPrivate(legId),
     queryFn: () => api<LegPrivate>(`/legs/${legId}/private`),
     enabled: ready && enabled,
-  });
-}
-
-type RouteWrite =
-  | { kind: "addLeg"; stopId: string; body: Omit<CreateLegBody, "version"> }
-  | { kind: "addHomeLeg"; body: Omit<CreateLegBody, "version"> }
-  | { kind: "patchLeg"; legId: string; body: Omit<PatchLegBody, "version"> }
-  | { kind: "deleteLeg"; legId: string }
-  | { kind: "setStay"; stopId: string; hotelId: string; status: StayStatus; rooms?: number | null; arrive?: string; depart?: string; freeCancelUntil?: string | null }
-  | { kind: "removeStay"; stopId: string; hotelId: string };
-
-function sendWrite(routeId: string, version: number, w: RouteWrite): Promise<RouteView> {
-  switch (w.kind) {
-    case "addLeg":
-      return api(`/stops/${w.stopId}/legs`, { method: "POST", body: { ...w.body, version } });
-    case "addHomeLeg":
-      return api(`/routes/${routeId}/home-legs`, { method: "POST", body: { ...w.body, version } });
-    case "patchLeg":
-      return api(`/legs/${w.legId}`, { method: "PATCH", body: { ...w.body, version } });
-    case "deleteLeg":
-      return api(`/legs/${w.legId}?version=${version}`, { method: "DELETE" });
-    case "setStay":
-      return api(`/stops/${w.stopId}/stays/${w.hotelId}`, {
-        method: "PUT",
-        body: {
-          status: w.status,
-          ...(w.rooms != null ? { rooms: w.rooms } : {}),
-          ...(w.arrive && w.depart ? { arrive: w.arrive, depart: w.depart } : {}),
-          ...(w.freeCancelUntil !== undefined ? { freeCancelUntil: w.freeCancelUntil } : {}),
-          version,
-        },
-      });
-    case "removeStay":
-      return api(`/stops/${w.stopId}/stays/${w.hotelId}?version=${version}`, { method: "DELETE" });
-  }
-}
-
-/**
- * Legs and stays change the route's structure, so they share the route's
- * edit queue (mutation scope) and send the version the last write returned.
- */
-export function useRouteWrite(routeId: string) {
-  const qc = useQueryClient();
-  const toast = useToast();
-  return useMutation({
-    scope: { id: `route-${routeId}` },
-    mutationFn: async (w: RouteWrite) => {
-      const current = qc.getQueryData<RouteView>(keys.route(routeId));
-      if (!current) throw new Error("Route not loaded");
-      return sendWrite(routeId, current.route.version, w);
-    },
-    onSuccess: (view, w) => {
-      qc.setQueryData(keys.route(routeId), view);
-      void qc.invalidateQueries({ queryKey: keys.trip(view.route.tripId) });
-      void qc.invalidateQueries({ queryKey: ["graph"] });
-      void qc.invalidateQueries({ queryKey: ["bookings"] });
-      if (w.kind === "setStay" || w.kind === "removeStay") void qc.invalidateQueries({ queryKey: ["hotels"] });
-    },
-    onError: (error) => {
-      void qc.invalidateQueries({ queryKey: keys.route(routeId) });
-      toast(
-        isConflict(error)
-          ? "Someone else just changed this route. Showing the latest version; try again."
-          : error instanceof Error
-            ? error.message
-            : "That didn't save",
-        "error",
-      );
-    },
   });
 }
 
@@ -144,10 +64,7 @@ export function useCreateArea() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: CreateAreaBody) => api<Area>("/areas", { method: "POST", body }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["areas"] });
-      void qc.invalidateQueries({ queryKey: ["graph"] });
-    },
+    onSuccess: () => refreshAfter(qc, { kind: "stayOptions" }),
   });
 }
 
@@ -155,11 +72,7 @@ export function useCreateHotel() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: CreateHotelBody) => api<Hotel>("/hotels", { method: "POST", body }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["hotels"] });
-      void qc.invalidateQueries({ queryKey: ["areas"] });
-      void qc.invalidateQueries({ queryKey: ["graph"] });
-    },
+    onSuccess: () => refreshAfter(qc, { kind: "stayOptions" }),
   });
 }
 
@@ -167,11 +80,7 @@ export function useUpdateHotel() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: PatchHotelBody }) => api<Hotel>(`/hotels/${id}`, { method: "PATCH", body }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["hotels"] });
-      void qc.invalidateQueries({ queryKey: ["route"] });
-      void qc.invalidateQueries({ queryKey: ["graph"] });
-    },
+    onSuccess: () => refreshAfter(qc, { kind: "stayOptions" }),
   });
 }
 
@@ -180,12 +89,8 @@ export function useDeleteHotel() {
   const toast = useToast();
   return useMutation({
     mutationFn: (id: string) => api<void>(`/hotels/${id}`, { method: "DELETE" }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["hotels"] });
-      void qc.invalidateQueries({ queryKey: ["route"] });
-      void qc.invalidateQueries({ queryKey: ["graph"] });
-    },
-    onError: (e) => toast(e instanceof Error ? e.message : "Couldn't delete that hotel", "error"),
+    onSuccess: () => refreshAfter(qc, { kind: "stayOptions" }),
+    onError: (e) => toast(e instanceof Error ? e.message : "I couldn't delete that hotel. Try again.", "error"),
   });
 }
 
@@ -193,7 +98,7 @@ export function useVoteOn(kind: "hotels" | "areas") {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, value }: { id: string; value: -1 | 0 | 1 }) => api(`/${kind}/${id}/vote`, { method: "PUT", body: { value } }),
-    onSettled: () => void qc.invalidateQueries({ queryKey: [kind] }),
+    onSettled: () => refreshAfter(qc, { kind: "stayVote", on: kind }),
   });
 }
 

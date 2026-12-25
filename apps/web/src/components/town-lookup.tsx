@@ -1,11 +1,11 @@
 "use client";
 
-import type { City, TownResult } from "@trippr/contracts";
+import type { City, TownResult } from "@gadaboo/contracts";
 import { useCallback, useState } from "react";
 import { api } from "@/lib/api";
 
 /**
- * "Not in the list? Look it up": towns and villages too small for Trippr's
+ * "Not in the list? Look it up": towns and villages too small for Gadaboo's
  * city list, found by name on OpenStreetMap when someone asks (never as they
  * type), and added as a city when picked.
  */
@@ -56,7 +56,7 @@ export function TownRows({ q, lookup, onPick }: { q: string; lookup: Lookup; onP
       ) : lookup.status === "loading" ? (
         <p className="px-3 py-2 text-sm text-ink-soft">Looking up &ldquo;{q}&rdquo;…</p>
       ) : lookup.status === "error" ? (
-        <p className="px-3 py-2 text-sm text-err">The lookup didn&apos;t work. Try again in a moment.</p>
+        <p className="px-3 py-2 text-sm text-err">I couldn&apos;t look that up. Try again in a moment.</p>
       ) : lookup.towns.length === 0 ? (
         <p className="px-3 py-2 text-sm text-ink-soft">No town called &ldquo;{q}&rdquo; on OpenStreetMap. Check the spelling, or pick the nearest city.</p>
       ) : (
@@ -73,7 +73,7 @@ export function TownRows({ q, lookup, onPick }: { q: string; lookup: Lookup; onP
                   if (city) onPick(city);
                 }}
               >
-                <span className="w-10 font-mono text-[10px] uppercase text-ink-faint">{t.cityCode ?? "new"}</span>
+                <span className="w-10 text-xs text-ink-faint">{t.cityCode ?? "new"}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{t.name}</span>
                   <span className="block truncate text-xs text-ink-faint">{[t.region, t.countryName ?? t.countryIso].filter(Boolean).join(", ")}</span>

@@ -1,6 +1,6 @@
 "use client";
 
-import type { CheckLevel } from "@trippr/rules";
+import type { CheckLevel } from "@gadaboo/rules";
 import Link from "next/link";
 import {
   forwardRef,
@@ -14,6 +14,9 @@ import {
   type SelectHTMLAttributes,
 } from "react";
 import { AlertIcon, CheckIcon, InfoIcon } from "./icons";
+import { Panel, Tag } from "./static";
+
+export { Panel, Tag };
 
 type ButtonLook = {
   /** `board` is for buttons that sit on the dark departure board. */
@@ -22,18 +25,20 @@ type ButtonLook = {
 };
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & ButtonLook;
 
+// Buttons: the primary is the one yellow fill with black lettering; the rest are white card stock
+// with a hairline that darkens on hover. Every one steps on hover and presses on click.
 const BUTTON_VARIANTS = {
-  primary: "bg-accent text-on-accent hover:bg-accent-hover border border-accent hover:border-accent-hover",
-  secondary: "bg-card text-ink border border-line hover:border-ink-faint",
+  primary: "bg-accent text-on-accent hover:bg-accent-hover border border-accent hover:border-accent-hover shadow-[0_1px_0_rgb(31_43_77/0.15)]",
+  secondary: "bg-card text-ink border border-line hover:border-ink-faint hover:text-ink",
   ghost: "text-ink-soft hover:text-ink hover:bg-paper-2 border border-transparent",
   danger: "bg-card text-err border border-line hover:border-err",
-  board: "bg-board-2 text-amber-soft border border-board-3 hover:text-amber hover:border-amber-soft/40",
+  board: "bg-board-2 text-amber-soft border border-board-3 hover:text-amber hover:border-amber-soft/60",
 };
 const BUTTON_SIZES = { sm: "h-8 px-2.5 text-xs gap-1.5", md: "h-10 px-3.5 text-sm gap-2" };
 
 /** The look of a button, for anything that should match one (a link that goes somewhere, say). */
 export const buttonClass = ({ variant = "secondary", size = "md" }: ButtonLook = {}, className = "") =>
-  `inline-flex shrink-0 items-center justify-center rounded-lg font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${BUTTON_VARIANTS[variant]} ${BUTTON_SIZES[size]} ${className}`;
+  `inline-flex shrink-0 items-center justify-center rounded-lg font-semibold transition-[color,background-color,border-color,box-shadow,transform,translate] duration-150 not-disabled:hover:-translate-y-px not-disabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none ${BUTTON_VARIANTS[variant]} ${BUTTON_SIZES[size]} ${className}`;
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
   { variant = "secondary", size = "md", className = "", type = "button", ...props },
@@ -68,7 +73,7 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
   return (
     <input
       ref={ref}
-      className={`h-10 w-full min-w-0 rounded-lg border border-line bg-card px-3 text-sm text-ink placeholder:text-ink-faint focus:border-ink-soft focus:outline-none ${className}`}
+      className={`h-10 w-full min-w-0 rounded-lg border border-line bg-card px-3 text-sm text-ink placeholder:text-ink-faint focus:border-sky focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-sky)_22%,transparent)] focus:outline-none ${className}`}
       {...props}
     />
   );
@@ -77,7 +82,7 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
 export function Select({ className = "", ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <select
-      className={`h-10 min-w-0 rounded-lg border border-line bg-card px-2.5 text-sm text-ink focus:border-ink-soft focus:outline-none ${className}`}
+      className={`h-10 min-w-0 rounded-lg border border-line bg-card px-2.5 text-sm text-ink focus:border-sky focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-sky)_22%,transparent)] focus:outline-none ${className}`}
       {...props}
     />
   );
@@ -85,24 +90,9 @@ export function Select({ className = "", ...props }: SelectHTMLAttributes<HTMLSe
 
 export function Label({ children, htmlFor }: { children: ReactNode; htmlFor?: string }) {
   return (
-    <label htmlFor={htmlFor} className="mb-1 block text-xs font-medium uppercase tracking-wide text-ink-soft">
+    <label htmlFor={htmlFor} className="mb-1 block text-xs font-semibold text-ink-soft">
       {children}
     </label>
-  );
-}
-
-export function Tag({ children, tone = "plain" }: { children: ReactNode; tone?: "plain" | "amber" | "dark" | "board" }) {
-  const tones = {
-    plain: "bg-paper-2 text-ink-soft",
-    amber: "bg-mark/25 text-ink",
-    dark: "bg-board text-amber",
-    /** For use on the dark departure board. */
-    board: "border border-amber/40 text-amber",
-  };
-  return (
-    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${tones[tone]}`}>
-      {children}
-    </span>
   );
 }
 
@@ -128,10 +118,24 @@ export function ChecksBadge({ level }: { level: CheckLevel }) {
   );
 }
 
+/**
+ * The app's one loading icon: a faint ring with a yellow arc, turning once every 0.9 s (`.spinner` in globals.css).
+ * It turns the <svg> itself, an ordinary CSS box, so it pivots on its centre with no transform-box quirks. The gap
+ * in the ring is what shows it moving. With reduced motion asked for it stops turning and breathes instead.
+ */
+export function SpinnerIcon({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden className={`spinner shrink-0 ${className}`}>
+      <circle cx="8" cy="8" r="6.5" stroke="currentColor" strokeWidth="2" opacity="0.25" />
+      <path d="M8 1.5a6.5 6.5 0 0 1 6.5 6.5" stroke="var(--color-accent)" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function Spinner({ label = "Loading" }: { label?: string }) {
   return (
     <div role="status" className="flex items-center gap-2 text-sm text-ink-soft">
-      <span className="h-4 w-4 animate-spin rounded-full border-2 border-line border-t-ink-soft" />
+      <SpinnerIcon />
       {label}
     </div>
   );
@@ -224,7 +228,7 @@ export function ActionMenu({
           aria-haspopup="menu"
           aria-expanded={open}
           onClick={() => setOpen((o) => !o)}
-          className="grid h-8 w-8 place-items-center rounded-lg text-ink-soft hover:bg-paper-2 hover:text-ink"
+          className="tap grid h-9 w-9 place-items-center rounded-lg text-ink-soft hover:bg-paper-2 hover:text-ink"
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
             <circle cx="5" cy="12" r="1.8" />
@@ -234,7 +238,7 @@ export function ActionMenu({
         </button>
       )}
       {open ? (
-        <div role="menu" aria-label={label} className="absolute right-0 top-full z-30 mt-1 w-48 rounded-xl border border-line bg-card p-1 shadow-xl">
+        <div role="menu" aria-label={label} className="grow-in absolute right-0 top-full z-30 mt-1 w-48 rounded-lg border border-line bg-card p-1 shadow-[0_18px_40px_-16px_rgb(31_43_77/0.35)]">
           {actions.map((a) => (
             <button
               key={a.label}
@@ -244,7 +248,7 @@ export function ActionMenu({
                 setOpen(false);
                 a.onSelect();
               }}
-              className={`block w-full rounded-lg px-3 py-2 text-left text-sm disabled:opacity-50 ${a.danger ? "text-err hover:bg-err/10 focus-visible:bg-err/10" : "hover:bg-paper-2 focus-visible:bg-paper-2"}`}
+              className={`block w-full rounded-lg px-3 py-2.5 text-left text-sm disabled:opacity-50 sm:py-2 ${a.danger ? "text-err hover:bg-err/10 focus-visible:bg-err/10" : "hover:bg-paper-2 focus-visible:bg-paper-2"}`}
             >
               {a.label}
             </button>
@@ -255,14 +259,3 @@ export function ActionMenu({
   );
 }
 
-export function Panel({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
-  return (
-    <section className="rounded-2xl border border-line bg-card p-4">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-soft">{title}</h2>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}

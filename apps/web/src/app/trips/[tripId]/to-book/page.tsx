@@ -1,6 +1,6 @@
 "use client";
 
-import { homeFlightLinks, hotelLinks, shortDate, travelLinks, type LinkMode } from "@trippr/rules";
+import { homeFlightLinks, hotelLinks, shortDate, travelLinks, type LinkMode } from "@gadaboo/rules";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
@@ -29,7 +29,6 @@ function ToBook({ tripId }: { tripId: string }) {
   return (
     <>
       <BoardHeader
-        eyebrow={`${b?.trip.name ?? "Trip"} · bookings`}
         title="To book"
         doc={["To book", b?.trip.name]}
         width="max-w-5xl"
@@ -52,7 +51,7 @@ function ToBook({ tripId }: { tripId: string }) {
             <section className="ticket p-4 sm:p-5" aria-label="Booking progress" data-testid="booking-progress">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
-                  <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-ink-faint">{b.route.name}</div>
+                  <div className="text-xs text-ink-faint">{b.route.name}</div>
                   <p className="mt-1 text-lg font-semibold">
                     {stopCount === 0
                       ? "No stops on this route yet"
@@ -65,12 +64,12 @@ function ToBook({ tripId }: { tripId: string }) {
                 </div>
                 <dl className="flex gap-5 font-mono text-sm">
                   <div>
-                    <dt className="text-[10px] uppercase tracking-[0.16em] text-ink-faint">Booked, per person</dt>
+                    <dt className="text-xs text-ink-faint">Booked, per person</dt>
                     <dd className="font-semibold">{money(b.totals.bookedPerPersonCad)}</dd>
                   </div>
                   {b.pending.length ? (
                     <div>
-                      <dt className="text-[10px] uppercase tracking-[0.16em] text-ink-faint">Picked pp</dt>
+                      <dt className="text-xs text-ink-faint">Picked pp</dt>
                       <dd className="font-semibold">{money(b.totals.pendingPerPersonCad)}</dd>
                     </div>
                   ) : null}
@@ -89,7 +88,7 @@ function ToBook({ tripId }: { tripId: string }) {
                 </div>
               ) : null}
               <p className="mt-3 text-xs text-ink-soft">
-                What is already booked or picked is on{" "}
+                Anything you&apos;ve already booked or picked is on{" "}
                 <Link href={`/trips/${tripId}/bookings${routeId ? `?route=${encodeURIComponent(routeId)}` : ""}`} className="font-medium text-sky hover:underline">
                   Booked
                 </Link>
@@ -98,7 +97,7 @@ function ToBook({ tripId }: { tripId: string }) {
             </section>
 
             <section aria-labelledby="to-book-heading">
-              <SectionHeading note={b.toBook.length ? "Search links are filled in with the dates and group size" : undefined}>
+              <SectionHeading note={b.toBook.length ? "I've filled in your dates and group size on each search link" : undefined}>
                 <span id="to-book-heading">
                   Still to book · {left} {left === 1 ? "thing" : "things"}
                   {b.toBook.length ? ` across ${b.toBook.length} stop${b.toBook.length === 1 ? "" : "s"}` : ""}
@@ -116,11 +115,11 @@ function ToBook({ tripId }: { tripId: string }) {
                     </span>
                     <span className="ml-auto rounded-full bg-warn/15 px-2 py-0.5 text-[11px] font-medium text-warn">Flight home</span>
                   </div>
-                  <p className="mt-2 text-xs text-ink-soft">A booked flight home fixes the home date, so the route builder keeps the last stretch of the trip the right length.</p>
+                  <p className="mt-2 text-xs text-ink-soft">Once your flight home is booked, the home date is fixed, and the route builder keeps the last stretch of the trip the right length.</p>
                   {b.homeToBook.toCity ? (
                     <BookingLinks className="mt-1.5" label="Search:" links={homeFlightLinks(b.homeToBook.fromCity, b.homeToBook.toCity, b.homeToBook.date, b.trip.travellers)} />
                   ) : (
-                    <p className="mt-1 text-xs text-ink-faint">Set the trip&apos;s home city to get search links.</p>
+                    <p className="mt-1 text-xs text-ink-faint">Set the trip&apos;s home city and I&apos;ll fill in search links for you.</p>
                   )}
                 </div>
               ) : null}
@@ -148,7 +147,7 @@ function ToBook({ tripId }: { tripId: string }) {
                         <div className="mt-3 grid gap-3 sm:grid-cols-2">
                           {t.needsTransport ? (
                             <div className="rounded-xl bg-paper p-3">
-                              <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-faint">
+                              <div className="text-xs font-semibold text-ink-faint">
                                 Getting there{t.fromCity ? ` from ${t.fromCity.name}` : ""}
                               </div>
                               {fare ? (
@@ -164,13 +163,13 @@ function ToBook({ tripId }: { tripId: string }) {
                                   links={travelLinks(t.arriveMode as LinkMode, t.fromCity, { code: t.cityCode, name: t.cityName, countryIso: t.countryIso }, t.arrive, b.trip.travellers)}
                                 />
                               ) : (
-                                <p className="mt-1 text-xs text-ink-soft">The first stop: book it from home.</p>
+                                <p className="mt-1 text-xs text-ink-soft">This is your first stop, so book the way here from home.</p>
                               )}
                             </div>
                           ) : null}
                           {t.needsStay ? (
                             <div className="rounded-xl bg-paper p-3">
-                              <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-faint">Where to sleep in {t.cityName}</div>
+                              <div className="text-xs font-semibold text-ink-faint">Where to sleep in {t.cityName}</div>
                               <BookingLinks
                                 className="mt-1.5"
                                 label="Hotels:"

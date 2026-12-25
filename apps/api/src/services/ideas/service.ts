@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { CATALOGUE_ID_PREFIX } from "@trippr/rules";
+import { CATALOGUE_ID_PREFIX } from "@gadaboo/rules";
 import type { PlaceRow } from "../../repositories/catalogue";
 import type { IdeaCity } from "../../repositories/ideas";
 import type { Repositories } from "../../repositories";
+import { foldTitle, metresBetween, PICKS_SOURCE, pickRows, samePlace, type Pick } from "./picks";
 import { pickSights, sightsNear, type Sight, type WikidataDeps } from "./wikidata";
 
 /**
@@ -12,6 +13,10 @@ import { pickSights, sightsNear, type Sight, type WikidataDeps } from "./wikidat
  * library as ideas (with their Wikidata ids, so the swipe cards get photos).
  * Looked up once per trip and city, one city at a time, in the background:
  * the route saves at once and the ideas arrive a few seconds later.
+ *
+ * Before that, a city with picks (seed/picks/, docs/picks.md) gets them, once per trip: a curated list with
+ * food, views and neighbourhoods that Wikidata's best-known sights miss. Picks don't count towards "enough", so a
+ * Wikidata lookup still runs (for its photos), and skips the sights the picks already have.
  */
 
 /** A city with fewer ideas than this gets a lookup. */
@@ -22,9 +27,12 @@ type Log = { warn(obj: unknown, msg?: string): void; info?(obj: unknown, msg?: s
 
 export interface IdeasDeps {
   repos: Repositories;
-  enabled: boolean;
-  wikidata: WikidataDeps;
+  /** Asks Wikidata with this; null (off) looks nothing up. */
+  fetch: typeof fetch | null;
+  userAgent: string;
   log?: Log;
+  /** The picks for a city (seed/picks/); none when left out. */
+  picks?: (cityCode: string) => Pick[];
   /** Tells the trip's open pages that its ideas changed. */
   notify?: (tripId: string) => void;
   now?: () => string;
@@ -82,6 +90,7 @@ export function sightRows(tripId: string, city: IdeaCity, sights: Sight[], now: 
       enrichModel: null,
       enrichPromptVersion: null,
       enrichedAt: s.description ? now : null,
+      cover: null,
     };
   });
 }
@@ -92,12 +101,57 @@ export function createIdeas(deps: IdeasDeps) {
   const checked = new Set<string>();
   // One lookup at a time: the query service asks clients not to run requests in parallel.
   let queue: Promise<unknown> = Promise.resolve();
+  const wikidata: WikidataDeps | null = deps.fetch ? { fetchImpl: deps.fetch, userAgent: deps.userAgent } : null;
+
+  const picksFor = deps.picks ?? (() => []);
+
+  /** Add a city's picks to the trip, once. Picks the trip already has under another id (same name or pin) are left out. */
+  async function addPicks(tripId: string, city: IdeaCity): Promise<number> {
+    const picks = picksFor(city.code);
+    const key = `picks:${tripId}:${city.code}`;
+    if (!picks.length || (await deps.repos.ideas.tried(key))) return 0;
+    const known = (await deps.repos.ideas.known(tripId, [city.code])).get(city.code) ?? [];
+    const fresh = picks.filter((p) => !known.some((k) => samePlace(p, k)));
+    const stamp = now();
+    const all = pickRows(tripId, city.code, fresh, stamp);
+    const taken = await deps.repos.ideas.existing(all.map((r) => r.id));
+    const rows = all.filter((r) => !taken.has(r.id));
+    if (rows.length) {
+      await deps.repos.catalogue.create(tripId, rows);
+      await deps.repos.ideas.markLive(rows.map((r) => r.id), PICKS_SOURCE);
+      const byId = new Map(fresh.map((p, i) => [all[i]!.id, p]));
+      await deps.repos.ideas.pickDetails(
+        rows.map((r) => {
+          const p = byId.get(r.id)!;
+          return { id: r.id, pickId: p.id, costCad: p.costCad ?? null, mapsQuery: p.mapsQuery, overtureId: p.verified?.id ?? null };
+        }),
+        stamp,
+        "picks-v1",
+      );
+    }
+    await deps.repos.ideas.markTried(key, stamp);
+    deps.log?.info?.({ tripId, city: city.code, added: rows.length }, "ideas: added picks");
+    return rows.length;
+  }
 
   /** Look up and add ideas for one city now, unless it has enough or was looked up before. Returns how many were added. */
   async function fill(tripId: string, city: IdeaCity): Promise<number> {
+    const picked = await addPicks(tripId, city);
+    const added = picked + (await lookUp(tripId, city));
+    if (picked) deps.notify?.(tripId);
+    return added;
+  }
+
+  async function lookUp(tripId: string, city: IdeaCity): Promise<number> {
     const key = `ideas:${tripId}:${city.code}`;
-    if (city.ideas >= ENOUGH || (await deps.repos.ideas.tried(key))) return 0;
-    const sights = pickSights(await sightsNear(deps.wikidata, city));
+    if (!wikidata || city.ideas - (city.picks ?? 0) >= ENOUGH || (await deps.repos.ideas.tried(key))) return 0;
+    const picks = picksFor(city.code);
+    const covered = (s: Sight) =>
+      picks.some((p) => {
+        const names = [foldTitle(p.title), foldTitle(p.nameLocal)];
+        return names.includes(foldTitle(s.title)) || metresBetween(p, s) < 30;
+      });
+    const sights = pickSights(await sightsNear(wikidata, city)).filter((s) => !covered(s));
     const all = sightRows(tripId, city, sights, now());
     const taken = await deps.repos.ideas.existing(all.map((r) => r.id));
     const rows = all.filter((r) => !taken.has(r.id));
@@ -118,7 +172,7 @@ export function createIdeas(deps: IdeasDeps) {
    * done (for tests and jobs); callers on a request don't wait for it.
    */
   function ensure(tripId: string, cityCodes: string[]): Promise<void> {
-    if (!deps.enabled) return Promise.resolve();
+    if (!wikidata && !deps.picks) return Promise.resolve();
     const fresh = [...new Set(cityCodes)].filter((c) => !checked.has(`${tripId}:${c}`));
     if (!fresh.length) return Promise.resolve();
     for (const c of fresh) checked.add(`${tripId}:${c}`);

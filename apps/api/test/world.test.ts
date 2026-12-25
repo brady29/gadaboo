@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { ActivityPage, City, Hub, LibraryActivity, RouteView, TownResult } from "@trippr/contracts";
+import type { ActivityPage, City, Hub, LibraryActivity, RouteView, TownResult } from "@gadaboo/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadWorld } from "../src/db/world";
 import { CATEGORY_TAG, WIKIDATA_CLASSES } from "../src/services/ideas/classes";
@@ -59,13 +59,24 @@ describe("the world data files", () => {
     expect(cities.every((c) => isos.has(c.country) && Math.abs(c.lat) <= 90 && Math.abs(c.lon) <= 180)).toBe(true);
   });
 
-  it("finds the big cities under the codes people know", () => {
-    const byName = new Map(read("cities.json").cities.map((c: { name: string; country: string; code: string }) => [`${c.country}:${c.name}`, c.code]));
+  it("finds the big cities under the codes people know, in the world list or promoted to full cities", () => {
+    const all: { name: string; country: string; code: string }[] = [...read("cities.json").cities, ...(seedCities as { name: string; country: string; code: string }[])];
+    const byName = new Map(all.map((c) => [`${c.country}:${c.name}`, c.code]));
     expect(byName.get("GB:London")).toBe("LON");
     expect(byName.get("FR:Paris")).toBe("PAR");
     expect(byName.get("US:New York City")).toBe("NYC");
     expect(byName.get("CA:Toronto")).toBe("YTO");
     expect(byName.get("PE:Cusco")).toBe("CUZ");
+  });
+
+  it("keeps each promoted city out of the world list and its population for search", () => {
+    const world = read("cities.json");
+    const worldCountries = new Set(read("countries.json").countries.map((c: { iso: string }) => c.iso));
+    for (const code of ["PAR", "LON", "ROM", "BCN", "NYC", "YTO", "MEX", "CUN"]) {
+      expect(seedCities.some((s) => s.code === code), code).toBe(true);
+      expect(world.seedPopulation[code], code).toBeGreaterThan(10_000);
+    }
+    expect(seedCountries.some((k) => worldCountries.has(k.iso))).toBe(false);
   });
 
   it("serves every airport to a city that exists", () => {
@@ -123,7 +134,7 @@ describe("reading sights from Wikidata", () => {
   });
 });
 
-/** A geocoder that knows two towns: Hallstatt (new to Trippr) and a second Lima (already a city). */
+/** A geocoder that knows two towns: Hallstatt (new to Gadaboo) and a second Lima (already a city). */
 const fakeTowns: Geocoder = {
   name: "fake",
   search: async () => null,
@@ -141,7 +152,7 @@ describe("a trip going anywhere", () => {
   const wiki = fakeWikidata();
 
   beforeAll(async () => {
-    h = await startHarness({ env: { IDEAS: "on" }, ideasFetch: wiki.fetchImpl, world: true, geocoder: fakeTowns });
+    h = await startHarness({ fetches: { ideas: wiki.fetchImpl }, world: true, geocoder: fakeTowns });
     const owner = await signIn(h.app, "World Owner");
     api = owner.api;
     await api.post(`/invites/${h.ownerInvite}/accept`);

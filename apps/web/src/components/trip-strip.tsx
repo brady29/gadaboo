@@ -1,6 +1,7 @@
 "use client";
 
-import type { RouteView } from "@trippr/contracts";
+import type { RouteView } from "@gadaboo/contracts";
+import { countryTone } from "@/lib/country-tone";
 import {
   addDays,
   bookingNames,
@@ -18,7 +19,7 @@ import {
   type RouteAnchors,
   type RuleLeg,
   type RuleStop,
-} from "@trippr/rules";
+} from "@gadaboo/rules";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { inkOn } from "@/lib/contrast";
 
@@ -177,7 +178,7 @@ export function TripStrip({
               return (
                 <div
                   key={b.name + b.from}
-                  className="absolute top-0 flex h-4 items-center overflow-hidden rounded-sm bg-mark/25 px-1 text-[9px] font-semibold uppercase tracking-[0.1em] text-amber"
+                  className="absolute top-0 flex h-4 items-center overflow-hidden rounded-sm bg-mark/25 px-1 text-xs font-semibold text-amber"
                   style={{ left: x(from), width: x(to) - x(from) }}
                   title={`${b.name}, ${shortDate(b.from)} to ${shortDate(b.to)}: ${b.note} (typical dates)`}
                   data-testid="busy-period"
@@ -202,7 +203,7 @@ export function TripStrip({
                   <li
                     key={s.id}
                     className={`relative flex flex-col items-center justify-center overflow-hidden transition-[width] duration-75 ${changed ? "ring-2 ring-inset ring-amber" : ""}`}
-                    style={{ width: Math.max(x(n), 3), background: s.country.color ?? "#5b616b", color: inkOn(s.country.color ?? "#5b616b"), borderRight: "1px solid var(--color-board-2)" }}
+                    style={{ width: Math.max(x(n), 3), background: countryTone(s.country.color), color: inkOn(countryTone(s.country.color)), borderRight: "1px solid var(--color-board-2)" }}
                     title={`${s.city.name}: ${n} night${n === 1 ? "" : "s"}, ${shortDate(addDays(start, starts[k]!))} to ${shortDate(addDays(start, starts[k]! + n))}`}
                   >
                     {x(n) > 26 ? <span className="font-mono text-[10px] font-semibold leading-none">{s.city.code}</span> : null}

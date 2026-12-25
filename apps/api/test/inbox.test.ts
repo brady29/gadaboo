@@ -1,5 +1,7 @@
-import type { BookingsResult, InboxItem, InboxResult, LedgerView, LegPrivate, LibraryActivity, RouteView } from "@trippr/contracts";
+import type { BookingsResult, InboxItem, InboxMessage, InboxResult, LedgerView, LegPrivate, LibraryActivity, RouteView } from "@gadaboo/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { inboxRepository } from "../src/repositories/inbox";
+import { cypher } from "../src/repositories/queries";
 import type { Extracted, InboxReader } from "../src/services/inbox/reader";
 import { client, signIn, startHarness, type Harness } from "./harness";
 
@@ -31,27 +33,27 @@ const receipt = (total: number, currency: string, title = "Dinner at Ichiran") =
 let h: Harness;
 let owner: Awaited<ReturnType<typeof signIn>>;
 let viewer: Awaited<ReturnType<typeof signIn>>;
-let sia: RouteView["stops"][number];
+let wuh: RouteView["stops"][number];
 
 const leg = (over: Partial<NonNullable<Extracted["items"][number]["leg"]>> = {}) => ({
   kind: "leg" as const,
-  summary: "Train G89 Beijing West → Xi'an North",
+  summary: "Train G89 Changsha South → Wuhan",
   expense: null,
   stay: null,
   activity: null,
   leg: {
     mode: "hsr" as const,
     status: "booked" as const,
-    fromCityCode: "BJS",
-    toCityCode: "SIA",
-    fromName: "Beijing West",
-    toName: "Xi'an North",
+    fromCityCode: "CSX",
+    toCityCode: "WUH",
+    fromName: "Changsha South",
+    toName: "Wuhan",
     fromAirport: null,
     toAirport: null,
     operator: "China Railway",
     number: "G89",
-    departAt: `${sia.arrive}T09:00+08:00`,
-    arriveAt: `${sia.arrive}T13:30+08:00`,
+    departAt: `${wuh.arrive}T09:00+08:00`,
+    arriveAt: `${wuh.arrive}T10:30+08:00`,
     pricePerPersonCad: 120,
     bookingRef: "E99887766",
     seat: "05C",
@@ -69,7 +71,7 @@ beforeAll(async () => {
   await owner.api.post(`/invites/${h.ownerInvite}/accept`);
   const invite = await owner.api.post(`/trips/${TRIP}/invites`, { role: "viewer" });
   await viewer.api.post(`/invites/${invite.body.token}/accept`);
-  sia = (await owner.api.get<RouteView>(`/routes/${MAIN}`)).body.stops.find((s) => s.city.code === "SIA")!;
+  wuh = (await owner.api.get<RouteView>(`/routes/${MAIN}`)).body.stops.find((s) => s.city.code === "WUH")!;
 });
 
 afterAll(async () => {
@@ -83,17 +85,17 @@ describe("trip inbox", () => {
         leg(),
         {
           kind: "stay",
-          summary: "Inbox Hotel, Xi'an",
+          summary: "Inbox Hotel, Wuhan",
           expense: null,
           leg: null,
           activity: null,
           stay: {
             status: "booked",
-            hotelName: "Inbox Hotel Xi'an",
-            cityCode: "SIA",
-            areaName: "Muslim Quarter",
-            checkIn: sia.arrive,
-            checkOut: sia.depart,
+            hotelName: "Inbox Hotel Wuhan",
+            cityCode: "WUH",
+            areaName: "Jianghan Road",
+            checkIn: wuh.arrive,
+            checkOut: wuh.depart,
             rooms: 3,
             perNightCad: 90,
             url: "https://example.com/inbox-hotel",
@@ -102,13 +104,13 @@ describe("trip inbox", () => {
         },
         {
           kind: "activity",
-          summary: "Terracotta Warriors at night, Xi'an (from TikTok)",
+          summary: "Yellow Crane Tower at night, Wuhan (from TikTok)",
           expense: null,
           leg: null,
           stay: null,
           activity: {
-            title: "Terracotta Warriors night tour",
-            cityCode: "sia",
+            title: "Yellow Crane Tower night tour",
+            cityCode: "wuh",
             url: "https://www.tiktok.com/@someone/video/123",
             tags: ["History", "not a tag!"],
             costCad: 40,
@@ -124,17 +126,17 @@ describe("trip inbox", () => {
       ["stay", "applied"],
       ["activity", "applied"],
     ]);
-    expect(res.body[0]!.stopLabel).toBe(`Xi'an (stop ${sia.order + 1})`);
+    expect(res.body[0]!.stopLabel).toBe(`Wuhan (stop ${wuh.order + 1})`);
 
     const view = (await owner.api.get<RouteView>(`/routes/${MAIN}`)).body;
-    const stop = view.stops.find((s) => s.id === sia.id)!;
+    const stop = view.stops.find((s) => s.id === wuh.id)!;
     const added = stop.legs.find((l) => l.number === "G89")!;
-    expect(added).toMatchObject({ mode: "hsr", status: "booked", priceCad: 120, departAt: `${sia.arrive}T09:00+08:00` });
+    expect(added).toMatchObject({ mode: "hsr", status: "booked", priceCad: 120, departAt: `${wuh.arrive}T09:00+08:00` });
     expect((await owner.api.get<LegPrivate>(`/legs/${added.id}/private`)).body).toMatchObject({ bookingRef: "E99887766", seat: "05C" });
-    expect(stop.stays.find((s) => s.hotel.name === "Inbox Hotel Xi'an")).toMatchObject({ status: "booked", rooms: 3 });
+    expect(stop.stays.find((s) => s.hotel.name === "Inbox Hotel Wuhan")).toMatchObject({ status: "booked", rooms: 3 });
 
-    const ideas = (await owner.api.get<LibraryActivity[]>(`/cities/SIA/activities?tripId=${TRIP}`)).body;
-    const idea = ideas.find((a) => a.title === "Terracotta Warriors night tour")!;
+    const ideas = (await owner.api.get<LibraryActivity[]>(`/cities/WUH/activities?tripId=${TRIP}`)).body;
+    const idea = ideas.find((a) => a.title === "Yellow Crane Tower night tour")!;
     expect(idea).toMatchObject({ url: "https://www.tiktok.com/@someone/video/123", costCad: 40 });
     expect(idea.tags).toEqual(["history"]);
     const comments = await owner.api.get<{ text: string }[]>(`/activities/${idea.id}/comments`);
@@ -149,20 +151,20 @@ describe("trip inbox", () => {
     const [item] = (await owner.api.post<InboxItem[]>(`/trips/${TRIP}/inbox`, { text: "Forwarded again" })).body;
     expect(item).toMatchObject({ status: "applied" });
     expect(item!.note).toContain("already on");
-    const stop = (await owner.api.get<RouteView>(`/routes/${MAIN}`)).body.stops.find((s) => s.id === sia.id)!;
+    const stop = (await owner.api.get<RouteView>(`/routes/${MAIN}`)).body.stops.find((s) => s.id === wuh.id)!;
     expect(stop.legs.filter((l) => l.number === "G89")).toHaveLength(1);
   });
 
   it("waits for a stop when the place isn't on the route, then adds it where you say", async () => {
-    next = { items: [leg({ number: "TG1", toCityCode: "BKK", toName: "Bangkok Hua Lamphong", departAt: null, arriveAt: null })] };
-    const [item] = (await owner.api.post<InboxItem[]>(`/trips/${TRIP}/inbox`, { text: "Train to Bangkok" })).body;
+    next = { items: [leg({ number: "G651", toCityCode: "SIA", toName: "Xi'an North", departAt: null, arriveAt: null })] };
+    const [item] = (await owner.api.post<InboxItem[]>(`/trips/${TRIP}/inbox`, { text: "Train to Xi'an" })).body;
     expect(item).toMatchObject({ status: "pending", stopId: null });
-    expect(item!.note).toContain("Bangkok isn't on the current route");
+    expect(item!.note).toContain("Xi'an isn't on the current route");
 
-    const accepted = await owner.api.post<InboxItem>(`/inbox/${item!.id}/accept`, { stopId: sia.id });
-    expect(accepted.body).toMatchObject({ status: "applied", stopId: sia.id });
-    const stop = (await owner.api.get<RouteView>(`/routes/${MAIN}`)).body.stops.find((s) => s.id === sia.id)!;
-    expect(stop.legs.some((l) => l.number === "TG1")).toBe(true);
+    const accepted = await owner.api.post<InboxItem>(`/inbox/${item!.id}/accept`, { stopId: wuh.id });
+    expect(accepted.body).toMatchObject({ status: "applied", stopId: wuh.id });
+    const stop = (await owner.api.get<RouteView>(`/routes/${MAIN}`)).body.stops.find((s) => s.id === wuh.id)!;
+    expect(stop.legs.some((l) => l.number === "G651")).toBe(true);
   });
 
   it("records a reader failure and lets you dismiss it", async () => {
@@ -173,13 +175,38 @@ describe("trip inbox", () => {
     expect((await owner.api.post<InboxItem>(`/inbox/${item!.id}/dismiss`)).body.status).toBe("dismissed");
   });
 
-  it("is for editors only", async () => {
-    expect((await viewer.api.get(`/trips/${TRIP}/inbox`)).status).toBe(403);
-    expect((await viewer.api.post(`/trips/${TRIP}/inbox`, { text: "hi" })).status).toBe(403);
+  it("lets everyone on the trip read it and send to it, and only editors add from it", async () => {
+    // A viewer sends something: it's kept, and waits for an editor.
+    next = { items: [leg({ number: "G97" })] };
+    const sent = await viewer.api.post<InboxItem[]>(`/trips/${TRIP}/inbox`, { text: "Train confirmation G97", subject: "Our train" });
+    expect(sent.status).toBe(201);
+    expect(sent.body[0]).toMatchObject({ status: "pending", note: "Waiting for an editor to accept it." });
+
+    const seen = (await viewer.api.get<InboxResult>(`/trips/${TRIP}/inbox`)).body;
+    expect(seen).toMatchObject({ canEdit: false, canReadMessages: true, canSeePrivate: false });
+    expect(seen.items[0]!.id).toBe(sent.body[0]!.id);
+    const mine = (await owner.api.get<InboxResult>(`/trips/${TRIP}/inbox`)).body;
+    expect(mine).toMatchObject({ canEdit: true, canSeePrivate: true });
+
+    // Booking references and seats show to editors only, as on Bookings.
+    const refs = (r: InboxResult) => r.items.flatMap((i) => (i.suggestion?.kind === "leg" ? [i.suggestion.bookingRef, i.suggestion.seat] : [])).filter(Boolean);
+    expect(refs(mine)).toContain("E99887766");
+    expect(refs(seen)).toEqual([]);
+
+    // The message itself, for anyone on the trip to read.
+    const meta = seen.messages.find((m) => m.id === sent.body[0]!.messageId)!;
+    expect(meta).toMatchObject({ subject: "Our train", source: "paste", attachments: [] });
+    const message = await owner.api.get<InboxMessage>(`/trips/${TRIP}/inbox/messages/${meta.id}`);
+    expect(message.body.text).toBe("Train confirmation G97");
+    expect((await viewer.api.get<InboxMessage>(`/trips/${TRIP}/inbox/messages/${meta.id}`)).body.text).toBe("Train confirmation G97");
+
     const stranger = await signIn(h.app, "Inbox Stranger");
     expect((await stranger.api.get(`/trips/${TRIP}/inbox`)).status).toBe(404);
-    const list = (await owner.api.get<InboxResult>(`/trips/${TRIP}/inbox`)).body;
-    expect((await viewer.api.post(`/inbox/${list.items[0]!.id}/accept`, {})).status).toBe(403);
+    expect((await stranger.api.post(`/trips/${TRIP}/inbox`, { text: "hi" })).status).toBe(404);
+    expect((await stranger.api.get(`/trips/${TRIP}/inbox/messages/${meta.id}`)).status).toBe(404);
+    expect((await viewer.api.post(`/inbox/${sent.body[0]!.id}/accept`, {})).status).toBe(403);
+    expect((await viewer.api.post(`/inbox/${sent.body[0]!.id}/dismiss`)).status).toBe(403);
+    expect((await owner.api.post<InboxItem>(`/inbox/${sent.body[0]!.id}/dismiss`)).body.status).toBe("dismissed");
   });
 
   it("gives the trip an email address and reads mail sent to it", async () => {
@@ -194,18 +221,20 @@ describe("trip inbox", () => {
       MailboxHash: token,
       Subject: "Fwd: Your train",
       TextBody: "Booking confirmed",
-      Headers: [{ Name: "Received-SPF", Value: "Pass (sender SPF authorized)" }],
+      Headers: [{ Name: "Received-SPF", Value: 'Pass (sender SPF authorized) identity=mailfrom; envelope-from="owner@example.com"' }],
       ...over,
     });
     const anon = client(h.app);
     expect((await anon.post(`/inbound/postmark?secret=wrong-secret-value-123`, mail())).status).toBe(403);
 
-    next = { items: [leg({ number: "G91", departAt: `${sia.arrive}T15:00+08:00`, arriveAt: null })] };
+    next = { items: [leg({ number: "G91", departAt: `${wuh.arrive}T15:00+08:00`, arriveAt: null })] };
     const before = (await owner.api.get<InboxResult>(`/trips/${TRIP}/inbox`)).body.items.length;
     expect((await anon.post(`/inbound/postmark?secret=${SECRET}`, mail())).status).toBe(200);
     let items = (await owner.api.get<InboxResult>(`/trips/${TRIP}/inbox`)).body.items;
     expect(items.length).toBe(before + 1);
     expect(items[0]).toMatchObject({ source: "email", status: "applied", from: "Owner@Example.com" });
+    const email = (await viewer.api.get<InboxMessage>(`/trips/${TRIP}/inbox/messages/${items[0]!.messageId}`)).body;
+    expect(email).toMatchObject({ source: "email", subject: "Fwd: Your train", text: "Booking confirmed" });
 
     // Someone who isn't on the trip: kept for an editor to look at, never added on its own.
     next = { items: [leg({ number: "G93" })] };
@@ -232,6 +261,19 @@ describe("trip inbox", () => {
   });
 });
 
+describe("kept messages", () => {
+  it("keeps only a trip's newest messages; their items stay", async () => {
+    const repo = inboxRepository(h.db);
+    const trip = (await owner.api.post<{ id: string }>("/trips", { name: "Prune test", startDate: "2029-01-01" })).body.id;
+    for (const n of [1, 2, 3, 4]) {
+      await repo.createMessage({ id: `msg_prune_${n}`, tripId: trip, source: "paste", from: null, fromName: null, subject: `#${n}`, text: "x", attachments: [] });
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    await h.db.query(cypher("inbox/message-prune", h.db.dialect), { tripId: trip, keep: 2 });
+    expect((await repo.messages(trip)).map((m) => m.subject)).toEqual(["#4", "#3"]);
+  });
+});
+
 describe("receipts in the inbox", () => {
   it("turns a receipt into a shared expense paid by the sender and split between everyone", async () => {
     next = { items: [receipt(6400, "JPY")] };
@@ -245,7 +287,7 @@ describe("receipts in the inbox", () => {
     expect(item!.suggestion).toMatchObject({ kind: "expense", expenseId: expense.id });
   });
 
-  it("waits for a person when the currency is one Trippr doesn't know", async () => {
+  it("waits for a person when the currency is one Gadaboo doesn't know", async () => {
     next = { items: [receipt(12, "XAU", "Gold leaf ice cream")] };
     const [item] = (await owner.api.post<InboxItem[]>(`/trips/${TRIP}/inbox`, { text: "Fancy" })).body;
     expect(item).toMatchObject({ kind: "expense", status: "pending" });
@@ -261,7 +303,7 @@ describe("receipts in the inbox", () => {
       MailboxHash: token,
       Subject: "receipt",
       TextBody: "",
-      Headers: [{ Name: "Received-SPF", Value: "Pass (sender SPF authorized)" }],
+      Headers: [{ Name: "Received-SPF", Value: 'Pass (sender SPF authorized) identity=mailfrom; envelope-from="owner@example.com"' }],
       Attachments: [
         { Name: "receipt.jpg", ContentType: "image/jpeg", Content: Buffer.from("fake jpeg").toString("base64"), ContentLength: 9 },
         { Name: "notes.txt", ContentType: "text/plain", Content: "aGk=", ContentLength: 2 },
@@ -270,7 +312,11 @@ describe("receipts in the inbox", () => {
     expect(res.status).toBe(200);
     expect(lastRead?.images).toEqual([{ name: "receipt.jpg", mediaType: "image/jpeg", base64: Buffer.from("fake jpeg").toString("base64") }]);
     const items = (await owner.api.get<InboxResult>(`/trips/${TRIP}/inbox`)).body.items;
-    expect(items.find((i) => i.summary.startsWith("Dim sum"))).toMatchObject({ kind: "expense", status: "applied" });
+    const dimSum = items.find((i) => i.summary.startsWith("Dim sum"))!;
+    expect(dimSum).toMatchObject({ kind: "expense", status: "applied" });
+    // The photo's name is kept with the message (the photo itself isn't).
+    const messages = (await owner.api.get<InboxResult>(`/trips/${TRIP}/inbox`)).body.messages;
+    expect(messages.find((m) => m.id === dimSum.messageId)).toMatchObject({ subject: "receipt", attachments: ["receipt.jpg"] });
   });
 });
 

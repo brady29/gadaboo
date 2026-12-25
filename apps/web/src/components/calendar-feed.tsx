@@ -1,6 +1,6 @@
 "use client";
 
-import type { CalendarFeedLink } from "@trippr/contracts";
+import type { CalendarFeedLink } from "@gadaboo/contracts";
 import { useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { useCalendarFeed, useCreateCalendarFeed, useDeleteCalendarFeed } from "@/lib/calendar";
@@ -40,7 +40,7 @@ export function CalendarFeedPanel({ tripId, onClose }: { tripId: string; onClose
           setIncludePrivate(null);
           if (again) toast("New link made. The old one no longer works.", "ok");
         },
-        onError: (e) => toast(e instanceof Error ? e.message : "Couldn't make the link", "error"),
+        onError: (e) => toast(e instanceof Error ? e.message : "I couldn't make the link", "error"),
       },
     );
   };
@@ -51,20 +51,20 @@ export function CalendarFeedPanel({ tripId, onClose }: { tripId: string; onClose
         setLink(null);
         toast("Calendar link turned off", "ok");
       },
-      onError: (e) => toast(e instanceof Error ? e.message : "Couldn't turn it off", "error"),
+      onError: (e) => toast(e instanceof Error ? e.message : "I couldn't turn it off", "error"),
     });
   };
   const copy = (text: string) =>
     void navigator.clipboard?.writeText(text).then(
       () => toast("Link copied", "ok"),
-      () => toast("Couldn't copy; select the link and copy it", "error"),
+      () => toast("I couldn't copy it. Select the link and copy it yourself.", "error"),
     );
 
   return (
     <section className="rounded-2xl border border-line bg-card p-4 text-sm" data-testid="calendar-panel" aria-label="Add to calendar">
       <div className="mb-2 flex items-center gap-2">
         <CalendarIcon className="h-4 w-4 text-ink-soft" />
-        <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-soft">Add to calendar</h2>
+        <h2 className="text-xs font-semibold text-ink-soft">Add to calendar</h2>
         {onClose ? (
           <button className="ml-auto text-xs text-ink-soft hover:underline" onClick={onClose}>
             Close

@@ -8,6 +8,7 @@ import {
   STYLE_LABELS,
   cityStayFactor,
   dailyEstimateCad,
+  effectiveStopCosts,
   estimateFlows,
   estimateNightly,
   estimateRoute,
@@ -16,7 +17,6 @@ import {
   normalizeStyle,
   overBudgetFixes,
   priceLevel,
-  travelEstimateCad,
   tripStyle,
   type EstimateStop,
 } from "../src";
@@ -92,23 +92,6 @@ describe("the daily estimate", () => {
     expect(normalizeStyle({ stay: 9, food: -2, activities: Number.NaN, flight: 7 })).toEqual({ stay: 5, food: 1, activities: 3, flight: 4 });
     expect(tripStyle({ styleStay: 2, styleFood: null, styleFlight: 3 })).toEqual({ stay: 2, food: 3, activities: 3, flight: 3 });
     for (const [key, labels] of Object.entries(STYLE_LABELS)) expect(labels).toHaveLength(key === "flight" ? 4 : 5);
-  });
-});
-
-describe("tickets", () => {
-  it("prices a long flight in the range of a real economy fare, and a short one far lower", () => {
-    const toTokyo = travelEstimateCad("flight", 10_300, "JP");
-    expect(toTokyo).toBeGreaterThan(700);
-    expect(toTokyo).toBeLessThan(1300);
-    expect(travelEstimateCad("flight", 900, "VN")).toBeLessThan(200);
-  });
-
-  it("prices ground travel by the country it is in", () => {
-    expect(travelEstimateCad("hsr", 900, "CN")).toBeGreaterThan(80);
-    expect(travelEstimateCad("hsr", 900, "CN")).toBeLessThan(160);
-    expect(travelEstimateCad("hsr", 400, "JP")).toBeGreaterThan(travelEstimateCad("hsr", 400, "CN"));
-    expect(travelEstimateCad("train", 400, "VN")).toBeLessThan(travelEstimateCad("hsr", 400, "VN"));
-    expect(travelEstimateCad("road", 0, "CN")).toBeGreaterThan(0);
   });
 });
 
@@ -235,6 +218,26 @@ describe("estimateRoute", () => {
   });
 });
 
+describe("Live fares in the estimate", () => {
+  const legs = [{ mode: "flight", status: "idea", priceCad: 900, priceSource: "travelpayouts" }];
+
+  it("uses a Live fare on a Leg as a better guess, scaled by the cabin, and never as known money", () => {
+    const economy = estimateTrip([{ ...tokyo, legs }], { home: TORONTO });
+    expect(economy.stops[0]).toMatchObject({ travel: 900, travelKnown: false });
+    expect(economy.known.travel).toBe(0);
+    const business = estimateTrip([{ ...tokyo, legs }], { home: TORONTO, style: { flight: 3 } });
+    expect(business.stops[0]!.travel).toBe(3420);
+    // A booked ticket is known, and exact.
+    const booked = estimateTrip([{ ...tokyo, legs: [{ ...legs[0]!, status: "booked" }] }], { home: TORONTO, style: { flight: 3 } });
+    expect(booked.stops[0]).toMatchObject({ travel: 900, travelKnown: true });
+  });
+
+  it("keeps a Live fare out of the Budget's known travel", () => {
+    expect(effectiveStopCosts({ arriveCostCad: null, legs })).toMatchObject({ arriveCostCad: null, travelSource: null });
+    expect(effectiveStopCosts({ arriveCostCad: 120, legs })).toMatchObject({ arriveCostCad: 120, travelSource: "estimate" });
+  });
+});
+
 describe("the estimate as a flow, and ways back under a budget", () => {
   const named = [
     { id: "tyo", cityName: "Tokyo", stayBooked: true },
@@ -322,5 +325,65 @@ describe("stays adjusted for the city", () => {
       stops: [{ id: "s1", nights: 2, arriveMode: "flight" as const, city: { code: "DPS", countryIso: "ID", lat: -8.65, lon: 115.22 } }],
     };
     expect(estimateRoute(view).stayAdjustedCities).toEqual(["DPS"]);
+  });
+});
+
+describe("Europe and North America", () => {
+  // Every country Gadaboo has a full city in (seed/countries.json): a World Bank level, or a stated assumption.
+  const seedCountries = ["FR", "GB", "IT", "ES", "PT", "NL", "BE", "DE", "AT", "CH", "CZ", "HU", "PL", "GR", "HR", "IE", "DK", "SE", "NO", "FI", "IS", "EE", "TR", "MT", "US", "CA", "MX", "PR", "DO", "CU", "JM", "BS", "AW", "BB", "CW"];
+
+  it("has a price level for each new country, Cuba's assumed", () => {
+    for (const iso of seedCountries) expect(priceLevel(iso).level, iso).not.toBe(0.45);
+    expect(priceLevel("CU")).toEqual({ level: 0.6, assumed: true });
+    expect(priceLevel("FR").assumed).toBe(false);
+  });
+
+  it("prices a night in Paris above Lyon, and Naples below Rome", () => {
+    expect(dailyEstimateCad("FR", all(3), "PAR").stay).toBeGreaterThan(dailyEstimateCad("FR", all(3), "LYO").stay);
+    expect(cityStayFactor("NPS")).toBeLessThan(cityStayFactor("ROM"));
+    expect(cityStayFactor("LYO")).toBe(1);
+    for (const f of Object.values(CITY_STAY_FACTORS)) expect(Math.round(f.factor * 20) / 20).toBeCloseTo(f.factor, 10);
+  });
+});
+
+describe("the estimate for a stay or a day trip", () => {
+  // Toronto to Niagara Falls, about 110 km.
+  const niagara: EstimateStop = { id: "nia", nights: 0, countryIso: "CA", cityCode: "XLV", lat: 43.09, lon: -79.08, arriveMode: "road" };
+
+  it("counts a day trip with no nights as one day of food, getting around and things to do", () => {
+    const e = estimateTrip([niagara], { home: TORONTO, shape: "day" });
+    const daily = dailyEstimateCad("CA", DEFAULT_BUDGET_STYLE, "XLV");
+    expect(e.perPerson.stay).toBe(0);
+    expect(e.perPerson.food).toBeCloseTo(daily.food, 0);
+    expect(e.perPerson.local).toBeCloseTo(daily.local, 0);
+    expect(e.perPerson.activities).toBeCloseTo(daily.activities, 0);
+  });
+
+  it("goes home the way the group came, in its own car: fuel, not a rental or a flight", () => {
+    const day = estimateTrip([niagara], { home: TORONTO, shape: "day", travellers: 4 });
+    // About 110 km each way by road at 0.14 a km for one car, shared by four: a few dollars each.
+    expect(day.homeTravel).toBeLessThan(15);
+    expect(day.stops[0]!.travel).toBeLessThan(15);
+    const tour = estimateTrip([niagara], { home: TORONTO, travellers: 4 });
+    // A tour still assumes a flight home and a rented car there.
+    expect(tour.homeTravel).toBeGreaterThan(day.homeTravel);
+    expect(tour.stops[0]!.travel).toBeGreaterThan(day.stops[0]!.travel);
+  });
+
+  it("flies home from a stay that grew more stops, as a tour does", () => {
+    const far: EstimateStop = { id: "van", nights: 3, countryIso: "CA", cityCode: "YVR", lat: 49.28, lon: -123.12, arriveMode: "flight" };
+    const stay = estimateTrip([{ ...niagara, nights: 3 }, far], { home: TORONTO, shape: "stay", travellers: 4 });
+    const tour = estimateTrip([{ ...niagara, nights: 3 }, far], { home: TORONTO, travellers: 4 });
+    expect(stay.homeTravel).toBe(tour.homeTravel);
+  });
+
+  it("goes home by tickets when there are some", () => {
+    const e = estimateTrip([{ ...niagara, nights: 3 }], { home: TORONTO, shape: "stay", homeLegs: [{ mode: "train", priceCad: 40, status: "booked" }] });
+    expect(e.homeTravel).toBe(40);
+    expect(e.homeTravelKnown).toBe(true);
+  });
+
+  it("is unchanged for a tour", () => {
+    expect(estimateTrip(stops, { home: TORONTO })).toEqual(estimateTrip(stops, { home: TORONTO, shape: "tour" }));
   });
 });

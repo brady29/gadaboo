@@ -1,5 +1,5 @@
-import type { FlightPriceHistory, RouteView, TripFlightPrices } from "@trippr/contracts";
-import { addDays, daysBetween } from "@trippr/rules";
+import type { FlightPriceHistory, RouteView, TripFlightPrices } from "@gadaboo/contracts";
+import { addDays, daysBetween } from "@gadaboo/rules";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createRepositories } from "../src/repositories";
 import { createDemoProvider } from "../src/services/flights/demo";
@@ -140,7 +140,7 @@ describe("flight prices: snapshots, history, signal and notices", () => {
       expect(hop.destination).toMatch(/^[A-Z]{3}$/);
       expect(hop.departDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     }
-    expect(hops[0]).toMatchObject({ origin: "YYZ", destination: "HND", travellers: 6 });
+    expect(hops[0]).toMatchObject({ origin: "YYZ", destination: "ICN", travellers: 4 });
   });
 
   it("plans a run without calling the provider or writing (dry run)", async () => {
@@ -195,9 +195,9 @@ describe("flight prices: snapshots, history, signal and notices", () => {
       provider: "fixture",
       sample: false,
       origin: "YYZ",
-      destination: "HND",
+      destination: "ICN",
       departDate: hops[0]!.departDate,
-      travellers: 6,
+      travellers: 4,
     });
     expect(res.points).toEqual([{ snapshotDate: day0, priceCad: 1000, airline: "XX", stops: 0, priceDate: null }]);
     expect(res.latest).toMatchObject({ priceCad: 1000, priceDate: null });
@@ -407,9 +407,11 @@ describe("flight prices: snapshots, history, signal and notices", () => {
     expect((await client(h.app).get(`/trips/${TRIP}/flight-prices`)).status).toBe(401);
     expect((await owner.api.get(`/legs/nope/flight-prices`)).status).toBe(404);
 
+    // The public demo reads its own made-up trip's prices, never the group's.
     const demo = client(h.app, (await client(h.app).post("/auth/demo")).body.token);
-    expect((await demo.get(`/legs/${leg}/flight-prices`)).status).toBe(200);
-    expect((await demo.get(`/trips/${TRIP}/flight-prices`)).status).toBe(200);
+    expect((await demo.get(`/legs/${leg}/flight-prices`)).status).toBe(404);
+    expect((await demo.get(`/trips/${TRIP}/flight-prices`)).status).toBe(404);
+    expect((await demo.get(`/trips/demo-trip/flight-prices`)).status).toBe(200);
   });
 
   it("says 'not a flight' for a train leg", async () => {

@@ -1,12 +1,8 @@
 /**
- * Recommended ways to travel between two places, with door-to-door time and
- * an estimated cost. Stored travel links (real timetable research) win;
- * otherwise each mode is estimated from distance, what each place has
- * (airport, high-speed or regular rail station), whether a road connects them
- * and whether their rail networks join up. Figures are rough planning
- * estimates in CAD, not quotes.
+ * Travel geography: how far apart two places are and which modes can connect them, from what each place has
+ * (airport, high-speed or regular rail station), whether a road connects them and whether their rail networks
+ * join up. How long and how much each mode takes is the Leg estimate (leg.ts).
  */
-import type { ArriveMode } from "./types";
 
 export type TravelMode = "flight" | "hsr" | "train" | "bus" | "car" | "boat";
 export type TravelPriority = "balanced" | "fastest" | "cheapest";
@@ -30,24 +26,6 @@ export interface KnownLink {
   costCad?: number | null;
   source?: string | null;
   note?: string | null;
-}
-
-export interface TravelOption {
-  mode: TravelMode;
-  label: string;
-  /** Door to door, including getting to the airport or station and waiting. */
-  minutes: number;
-  costPerPersonCad: number;
-  /** What the whole group pays (differs from per person × travellers only for cars). */
-  groupCostCad: number;
-  distanceKm: number;
-  source: "stored" | "estimate";
-  sourceNote?: string | null;
-  note: string;
-  /** How the stop's arrival mode should be set if this option is used. */
-  arriveMode: ArriveMode;
-  score: number;
-  recommended: boolean;
 }
 
 export const TRAVEL_LABEL: Record<TravelMode, string> = {
@@ -91,14 +69,125 @@ const ISLAND_BY_CITY: Record<string, string> = {
   // Thai islands.
   USM: "samui", HKT: "phuket",
   PQC: "phuquoc",
+  // North America: islands with no road to the mainland.
+  HNL: "oahu", OGG: "maui", KOA: "hawaii", LIH: "kauai", YYJ: "vancouverisland", YCD: "vancouverisland", YYT: "newfoundland",
+  // Europe: islands with no road to the mainland.
+  PMI: "mallorca", IBZ: "ibiza", MAH: "menorca", LPA: "grancanaria", TFS: "tenerife", TFN: "tenerife", ACE: "lanzarote", FUE: "fuerteventura",
+  PMO: "sicily", CTA: "sicily", CAG: "sardinia", OLB: "sardinia", AJA: "corsica", BIA: "corsica", MLA: "malta",
+  JTR: "santorini", JMK: "mykonos", HER: "crete", CHQ: "crete", RHO: "rhodes", CFU: "corfu", FNC: "madeira", PDL: "azores",
 };
 const LANDMASS_BY_COUNTRY: Record<string, string> = {
   JP: "japan", KR: "korea", TW: "taiwan", LK: "srilanka", MV: "maldives", PH: "luzon", ID: "java",
   CN: "asia", HK: "asia", MO: "asia", MN: "asia", VN: "asia", LA: "asia", KH: "asia", TH: "asia", MY: "asia", SG: "asia", NP: "asia",
   BN: "borneo",
+  // North America by road (Hawaii and the islands below are their own).
+  CA: "northamerica", US: "northamerica", MX: "northamerica",
+  // Mainland Europe by road (Britain, Ireland and Iceland are their own, and so are the islands below).
+  ...Object.fromEntries(
+    ["FR", "ES", "PT", "IT", "DE", "NL", "BE", "LU", "CH", "AT", "LI", "MC", "AD", "SM", "CZ", "SK", "PL", "HU", "SI", "HR", "BA", "RS", "ME", "AL", "MK", "GR", "BG", "RO", "DK", "SE", "NO", "EE", "LV", "LT"].map((iso) => [iso, "europe"]),
+  ),
+  // Finland's only road to Sweden is round the top of the Gulf of Bothnia, far longer than the straight line, and
+  // Helsinki to Tallinn is a ferry: Finland is its own.
+  FI: "finland",
+  // Islands and island nations with no road off them.
+  GB: "britain", IE: "ireland", IS: "iceland", CY: "cyprus", MT: "malta", PR: "puertorico", JM: "jamaica", CU: "cuba", BS: "bahamas", BB: "barbados",
 };
-export function landmassOf(p: Pick<PlaceFacts, "code" | "countryIso">): string {
-  return ISLAND_BY_CITY[p.code] ?? LANDMASS_BY_COUNTRY[p.countryIso] ?? `${p.countryIso}-${p.code}`;
+
+/**
+ * Islands found by where a place is, for the catalogue's thousands of towns that ISLAND_BY_CITY can't list. Each box
+ * is [countries, island, south, north, west, east]; an island of "" puts each place in the box on its own, for island
+ * groups where the boxes would be too fiddly (so no road is offered between them). The boxes are drawn to keep out
+ * the mainland nearby, and some small islands fall through: those keep their country's road links.
+ */
+const ISLAND_BOXES: readonly [string, string, number, number, number, number][] = [
+  // Greece.
+  ["GR", "crete", 34.7, 35.75, 23.4, 26.4],
+  ["GR", "", 35.8, 40.4, 25.9, 30], // the East Aegean and the Dodecanese, from Lesbos to Rhodes
+  ["GR", "", 36.3, 37.75, 24.25, 25.9], // the Cyclades
+  ["GR", "corfu", 39.35, 39.85, 19.6, 20.15],
+  ["GR", "", 37.6, 38.55, 20.3, 21.0], // Kefalonia, Ithaca and Zakynthos
+  ["GR", "", 40.4, 40.82, 24.5, 25.8], // Thasos and Samothrace
+  ["GR", "", 39.05, 39.3, 23.4, 24.0], // Skiathos, Skopelos and Alonissos
+  ["GR", "", 38.75, 39.0, 24.35, 24.7], // Skyros
+  // Italy and France.
+  ["IT", "sicily", 36.5, 38.4, 12.0, 15.62],
+  ["IT", "sardinia", 38.8, 41.3, 8.1, 9.9],
+  ["FR", "corsica", 41.3, 43.05, 8.5, 9.6],
+  // Spain and Portugal: the Balearics, the Canaries island by island, Ceuta and Melilla, Madeira and the Azores.
+  ["ES", "mallorca", 39.25, 40.0, 2.3, 3.5],
+  ["ES", "menorca", 39.78, 40.1, 3.75, 4.35],
+  ["ES", "ibiza", 38.6, 39.15, 1.1, 1.65],
+  ["ES", "lanzarote", 28.8, 29.3, -13.9, -13.35],
+  ["ES", "fuerteventura", 28.0, 28.78, -14.55, -13.8],
+  ["ES", "grancanaria", 27.7, 28.2, -15.85, -15.35],
+  ["ES", "tenerife", 27.95, 28.6, -16.95, -16.1],
+  ["ES", "", 27.6, 29.5, -18.2, -12], // the other Canaries
+  ["ES", "", 35.1, 35.95, -5.5, -2.8], // Ceuta and Melilla, in Africa
+  ["PT", "madeira", 32.6, 32.9, -17.3, -16.6],
+  ["PT", "", 30, 40, -32, -15], // the Azores and Porto Santo
+  // Northern Europe: Bornholm, Gotland, the Åland Islands and Estonia's islands.
+  ["DK", "bornholm", 54.95, 55.35, 14.6, 15.25],
+  ["SE", "gotland", 56.85, 58.0, 18.0, 19.4],
+  ["FI", "aland", 59.85, 60.6, 19.2, 21.1],
+  ["EE", "", 57.9, 59.1, 21.7, 23.4], // Saaremaa and Hiiumaa
+  // Croatia's Dalmatian islands and Cres–Lošinj.
+  ["HR", "brac", 43.24, 43.42, 16.38, 16.95],
+  ["HR", "hvar", 43.08, 43.23, 16.4, 17.0],
+  ["HR", "hvar", 43.08, 43.15, 17.0, 17.2], // its long east end, south of the Makarska coast
+  ["HR", "korcula", 42.9, 42.99, 16.6, 17.15],
+  ["HR", "vis", 42.95, 43.1, 15.9, 16.35],
+  ["HR", "lastovo", 42.7, 42.8, 16.75, 16.98],
+  ["HR", "mljet", 42.7, 42.8, 17.3, 17.75],
+  ["HR", "creslosinj", 44.5, 45.0, 14.25, 14.55],
+  // The British Isles: Northern Ireland is on Ireland, and the Hebrides, Orkney, Shetland and the Isle of Wight are off Britain.
+  ["GB", "ireland", 54.0, 55.35, -8.2, -5.4],
+  ["GB", "", 57.75, 58.7, -7.8, -6.1], // Lewis and Harris
+  ["GB", "", 56.8, 57.75, -7.8, -7.0], // the Uists and Barra
+  ["GB", "", 58.65, 61, -3.6, 0], // Orkney and Shetland
+  ["GB", "isleofwight", 50.55, 50.72, -1.59, -1.4],
+  ["GB", "isleofwight", 50.55, 50.77, -1.4, -1.06],
+  // North America: Hawaii island by island, Alaska's panhandle, islands off New England, California, Washington and
+  // the Yucatán, Vancouver Island and Newfoundland.
+  ["US", "oahu", 21.2, 21.75, -158.3, -157.6],
+  ["US", "maui", 20.55, 21.05, -156.7, -155.95],
+  ["US", "hawaii", 18.9, 20.3, -156.1, -154.8],
+  ["US", "kauai", 21.85, 22.25, -159.8, -159.25],
+  ["US", "", 18.5, 22.5, -161, -154.5], // Hawaii's other islands
+  ["US", "", 54.5, 59.5, -137.5, -130], // Juneau, Sitka and Ketchikan have no road out
+  ["US", "", 41.2, 41.48, -70.85, -69.9], // Martha's Vineyard and Nantucket
+  ["US", "catalina", 33.28, 33.5, -118.62, -118.28],
+  ["US", "", 48.4, 48.8, -123.25, -122.75], // the San Juan Islands
+  ["MX", "cozumel", 20.25, 20.6, -87.05, -86.7],
+  ["MX", "islamujeres", 21.19, 21.27, -86.76, -86.69],
+  ["CA", "vancouverisland", 48.3, 50.8, -128.5, -123.3],
+  ["CA", "newfoundland", 46.6, 51.7, -59.5, -52.6],
+];
+
+/** Where each road landmass actually is: a place of that country outside it (an overseas territory) is its own. */
+const LANDMASS_BOUNDS: Record<string, [number, number, number, number]> = {
+  europe: [34, 72, -11, 45],
+  finland: [59.5, 70.5, 19, 32],
+  northamerica: [14, 72, -170, -52],
+};
+
+/**
+ * The land a place is on: two places on the same land can be reached by road. Countries not listed are islands of
+ * their own (each city by itself), which never offers a road that isn't there.
+ */
+export function landmassOf(p: Pick<PlaceFacts, "code" | "countryIso"> & { lat?: number; lon?: number }): string {
+  const own = `${p.countryIso}-${p.code}`;
+  const byCity = ISLAND_BY_CITY[p.code];
+  if (byCity) return byCity;
+  const land = LANDMASS_BY_COUNTRY[p.countryIso];
+  if (!land) return own;
+  if (p.lat == null || p.lon == null) return land;
+  const { lat, lon } = p;
+  for (const [countries, island, south, north, west, east] of ISLAND_BOXES) {
+    if (countries === p.countryIso && lat >= south && lat <= north && lon >= west && lon <= east) return island || own;
+  }
+  const bounds = LANDMASS_BOUNDS[land];
+  if (bounds && !(lat >= bounds[0] && lat <= bounds[1] && lon >= bounds[2] && lon <= bounds[3])) return own;
+  return land;
 }
 
 /** Rail networks that actually connect across borders (China–Laos railway, Thailand–Malaysia–Singapore). */
@@ -114,67 +203,6 @@ export function railConnected(a: PlaceFacts, b: PlaceFacts): boolean {
   return landmassOf(a) === landmassOf(b) || (landmassOf(a) === "asia" && landmassOf(b) === "asia");
 }
 
-const round5 = (n: number) => Math.max(5, Math.round(n / 5) * 5);
-const roundMin = (n: number) => Math.round(n / 5) * 5;
-
-function estimate(mode: TravelMode, km: number, a: PlaceFacts, b: PlaceFacts, travellers: number) {
-  const roadKm = km * 1.3;
-  switch (mode) {
-    case "flight": {
-      // About 2.5 h of airport time (getting there, security, boarding, bags) plus the flight.
-      const minutes = 150 + 25 + (km / 750) * 60;
-      const cost = 50 + km * 0.11;
-      return { minutes, cost, group: cost * travellers, note: `About ${Math.max(1, Math.round((km / 750) * 10) / 10)} h in the air; door to door includes about 2.5 h at airports.` };
-    }
-    case "hsr": {
-      const minutes = 50 + ((km * 1.15) / 220) * 60;
-      const cost = 5 + km * 0.14;
-      return { minutes, cost, group: cost * travellers, note: "City-centre stations; allow about 50 min to get to the station and board." };
-    }
-    case "train": {
-      const minutes = 45 + ((km * 1.2) / 75) * 60;
-      const cost = 3 + km * 0.06;
-      const overnight = minutes > 8 * 60 ? " Overnight sleeper trains can save a hotel night." : "";
-      return { minutes, cost, group: cost * travellers, note: `Regular or sleeper train.${overnight}` };
-    }
-    case "bus": {
-      const minutes = 30 + (roadKm / 55) * 60;
-      const cost = Math.max(8, roadKm * 0.05);
-      return { minutes, cost, group: cost * travellers, note: `About ${Math.round(roadKm)} km by road.` };
-    }
-    case "car": {
-      const hours = roadKm / 70;
-      const minutes = 30 + hours * 60;
-      const cars = Math.max(1, Math.ceil(travellers / 5));
-      const days = Math.max(1, Math.ceil(hours / 8));
-      // Daily rental, fuel and tolls, and a one-way drop-off fee on longer trips.
-      const perCar = days * 70 + roadKm * 0.14 + (roadKm > 150 ? 60 : 0);
-      const group = cars * perCar;
-      return {
-        minutes,
-        cost: group / Math.max(travellers, 1),
-        group,
-        note: `${cars} car${cars === 1 ? "" : "s"} for ${travellers}, ${days} day${days === 1 ? "" : "s"}, fuel and a one-way fee included. Check the international driving permit rules for ${a.countryIso === b.countryIso ? a.countryIso : `${a.countryIso} and ${b.countryIso}`}.`,
-      };
-    }
-    case "boat": {
-      const minutes = 45 + (km / 30) * 60;
-      const cost = 15 + km * 0.15;
-      return { minutes, cost, group: cost * travellers, note: "Ferry or boat transfer." };
-    }
-  }
-}
-
-const MODE_FOR_LINK: Record<string, TravelMode> = {
-  flight: "flight",
-  hsr: "hsr",
-  train: "train",
-  maglev: "train",
-  road: "bus",
-  boat: "boat",
-};
-const ARRIVE_FOR: Record<TravelMode, ArriveMode> = { flight: "flight", hsr: "hsr", train: "train", bus: "road", car: "road", boat: "boat" };
-
 /** Which modes are physically possible between two places. */
 export function possibleModes(a: PlaceFacts, b: PlaceFacts, km: number): TravelMode[] {
   const modes: TravelMode[] = [];
@@ -185,76 +213,6 @@ export function possibleModes(a: PlaceFacts, b: PlaceFacts, km: number): TravelM
   if (sameLand && km * 1.3 <= 1300) modes.push("bus");
   if (sameLand && km * 1.3 <= 900) modes.push("car");
   return modes;
-}
-
-/**
- * Every sensible way from `a` to `b`, best first, with one marked as
- * recommended for the chosen priority.
- */
-export function travelOptions(
-  a: PlaceFacts,
-  b: PlaceFacts,
-  known: KnownLink[],
-  options: { travellers?: number; priority?: TravelPriority } = {},
-): TravelOption[] {
-  const travellers = Math.max(1, options.travellers ?? 1);
-  const priority = options.priority ?? "balanced";
-  const km = distanceKm(a, b);
-  const byMode = new Map<TravelMode, TravelOption>();
-
-  for (const mode of possibleModes(a, b, km)) {
-    const e = estimate(mode, km, a, b, travellers);
-    byMode.set(mode, {
-      mode,
-      label: TRAVEL_LABEL[mode],
-      minutes: roundMin(e.minutes),
-      costPerPersonCad: round5(e.cost),
-      groupCostCad: round5(e.group),
-      distanceKm: Math.round(km),
-      source: "estimate",
-      note: e.note,
-      arriveMode: ARRIVE_FOR[mode],
-      score: 0,
-      recommended: false,
-    });
-  }
-
-  // Stored links are real research: they replace the estimate for their mode.
-  for (const link of known) {
-    const mode = MODE_FOR_LINK[link.mode];
-    if (!mode) continue;
-    const e = estimate(mode, km, a, b, travellers);
-    const overhead = mode === "flight" ? 175 : mode === "hsr" ? 50 : mode === "train" ? 45 : mode === "boat" ? 45 : 30;
-    const minutes = link.minutes != null ? link.minutes + overhead : e.minutes;
-    const cost = link.costCad != null ? link.costCad : e.cost;
-    byMode.set(mode, {
-      mode,
-      label: TRAVEL_LABEL[mode],
-      minutes: roundMin(minutes),
-      costPerPersonCad: round5(cost),
-      groupCostCad: round5(cost * travellers),
-      distanceKm: Math.round(km),
-      source: "stored",
-      sourceNote: link.source ?? null,
-      note: link.note ? `${link.note}${mode === "flight" ? " (plus airport time)" : ""}` : e.note,
-      arriveMode: ARRIVE_FOR[mode],
-      score: 0,
-      recommended: false,
-    });
-  }
-
-  const list = [...byMode.values()];
-  for (const o of list) {
-    o.score =
-      priority === "fastest"
-        ? o.minutes
-        : priority === "cheapest"
-          ? o.costPerPersonCad
-          : o.costPerPersonCad + (o.minutes / 60) * HOUR_VALUE_CAD;
-  }
-  list.sort((x, y) => x.score - y.score || x.minutes - y.minutes);
-  if (list[0]) list[0].recommended = true;
-  return list;
 }
 
 export function formatDuration(minutes: number): string {

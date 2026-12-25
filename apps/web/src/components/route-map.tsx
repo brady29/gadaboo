@@ -1,6 +1,7 @@
 "use client";
 
-import type { StopView } from "@trippr/contracts";
+import { revealStop } from "@/lib/reveal-stop";
+import type { StopView } from "@gadaboo/contracts";
 import type maplibregl from "maplibre-gl";
 import type { GeoJSONSource } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
@@ -20,9 +21,13 @@ export default function RouteMap({ stops, className = "h-64 sm:h-80" }: { stops:
   // A dark basemap at night. The basemap is the map's style, so switching theme starts the map again.
   const night = useNight();
 
+  // Where the map first opens: the stops as they were when it was made (the effect below follows changes).
+  const firstPoints = useRef<[number, number][]>([]);
+  firstPoints.current = stops.map((s) => [s.city.lon, s.city.lat]);
+
   useEffect(() => {
     if (!container.current) return;
-    const m = createMap(container.current, { night });
+    const m = createMap(container.current, { night, points: firstPoints.current });
     m.on("load", () => {
       addRouteLayers(m, "route", night);
       setLoaded(true);
@@ -43,9 +48,10 @@ export default function RouteMap({ stops, className = "h-64 sm:h-80" }: { stops:
     (m.getSource("route") as GeoJSONSource | undefined)?.setData(routeSegments(stops));
     markers.current.forEach((mk) => mk.remove());
     markers.current = stops.map((s, i) =>
-      stopMarker(m, { n: i + 1, name: s.city.name, code: s.city.code, lat: s.city.lat, lon: s.city.lon }, () =>
-        document.getElementById(`stop-${s.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }),
-      ),
+      stopMarker(m, { n: i + 1, name: s.city.name, code: s.city.code, lat: s.city.lat, lon: s.city.lon }, () => {
+        revealStop(s.id);
+        document.getElementById(`stop-${s.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }),
     );
     fitTo(
       m,

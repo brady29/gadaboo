@@ -1,17 +1,20 @@
 "use client";
 
 import type React from "react";
+import { countryTone } from "@/lib/country-tone";
 
-import type { StopView } from "@trippr/contracts";
-import { ARRIVE_MODES, dayDate, isFixedDate, stayClimateChip, stayClimateText, whenLabel, type AnchorState, type ArriveMode, type Pace, type StayClimate, type StopLock } from "@trippr/rules";
+import type { StopView } from "@gadaboo/contracts";
+import { ARRIVE_MODES, dayDate, isFixedDate, stayClimateChip, stayClimateText, whenLabel, type AnchorState, type ArriveMode, type Pace, type StayClimate, type StopLock } from "@gadaboo/rules";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useEffect, useState } from "react";
 import { PinRow } from "./anchors";
 import { MapsLink } from "./maps-link";
+import { Photo } from "./photo";
 import { Flaps } from "./shell";
 import { DownIcon, GripIcon, LockIcon, MinusIcon, ModeIcon, PlusIcon, StarIcon, ThumbUpIcon, UpIcon, XIcon } from "./icons";
 import type { LikedIdea } from "@/lib/liked";
+import { CityGuideBadge } from "./city-guide";
 
 export const MODE_LABEL: Record<ArriveMode, string> = {
   flight: "Flight",
@@ -162,7 +165,7 @@ function PaceChip({ pace }: { pace: Pace }) {
 }
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
-  return <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-faint">{children}</div>;
+  return <div className="text-xs font-semibold text-ink-faint">{children}</div>;
 }
 
 /**
@@ -188,13 +191,16 @@ export function StopCard({
   issueCount = 0,
   pace,
   compact = false,
+  guides,
+  as: Tag = "li",
+  sortable = true,
 }: {
   stop: StopView;
   index: number;
   count: number;
   canEdit: boolean;
   libraryCount?: number;
-  /** Ideas in this city the group said yes to in Trippr Taste and hasn't planned here: suggested, one tap to plan. */
+  /** Ideas in this city the group said yes to in Gadaboo Taste and hasn't planned here: suggested, one tap to plan. */
   liked?: { top: LikedIdea[]; more: number };
   /** What the stop's dates are usually like there, from the city's monthly averages. */
   climate?: StayClimate | null;
@@ -218,13 +224,19 @@ export function StopCard({
   pace?: Pace;
   /** One line per stop until opened. */
   compact?: boolean;
+  /** The "2 guides" chip, when people wrote guides to this city. */
+  guides?: React.ReactNode;
+  /** An item of the stop list, or a card on its own (the carousel). */
+  as?: "li" | "article";
+  /** Dragged to reorder in the list; the carousel moves stops with the earlier/later buttons only. */
+  sortable?: boolean;
 }) {
   const broken = pins.some((p) => p.strength === "booked" && !p.holds);
   const [expanded, setExpanded] = useState(false);
   const folded = compact && !expanded && !trade;
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: stop.id,
-    disabled: !canEdit,
+    disabled: !canEdit || !sortable,
   });
   const hasCosts = stop.stayCadPerNight != null || stop.arriveCostCad != null;
   const [costsOpen, setCostsOpen] = useState(false);
@@ -300,7 +312,7 @@ export function StopCard({
     </div>
   );
 
-  const grip = canEdit ? (
+  const grip = canEdit && sortable ? (
     <button
       ref={setActivatorNodeRef}
       {...attributes}
@@ -325,7 +337,7 @@ export function StopCard({
   if (folded) {
     const bookedCount = stop.legs.filter((l) => l.status === "booked").length + stop.stays.filter((s) => s.status === "booked").length;
     return (
-      <li {...shared} data-compact="true" className={`ticket flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 ${isDragging ? "z-10 opacity-90 shadow-2xl" : ""} ${broken ? "outline outline-1 outline-err" : ""}`}>
+      <Tag {...shared} data-compact="true" className={`ticket flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 ${isDragging ? "z-10 opacity-90 shadow-2xl" : ""} ${broken ? "outline outline-1 outline-err" : ""}`}>
         <div className="flex items-center gap-1">
           {grip}
           <span className="font-mono text-[11px] text-ink-faint">{String(index + 1).padStart(2, "0")}</span>
@@ -334,6 +346,11 @@ export function StopCard({
         <span className="text-[13px] max-sm:hidden" aria-hidden>
           <Flaps text={stop.city.code} />
         </span>
+        {stop.city.cover ? (
+          <span className="block h-10 w-10 shrink-0 overflow-hidden rounded-md" data-testid="stop-thumb">
+            <Photo cover={stop.city.cover} aspect="1/1" sizes="40px" credit={false} />
+          </span>
+        ) : null}
         <button onClick={() => setExpanded(true)} className="min-w-0 flex-1 text-left" aria-label={`Open ${stop.city.name}`}>
           <span className="block truncate text-sm font-semibold">{stop.city.name}</span>
           <span className="block font-mono text-xs text-ink-soft" data-testid="stop-dates">
@@ -347,15 +364,25 @@ export function StopCard({
           {pace && pace.level !== "empty" ? <PaceChip pace={pace} /> : null}
         </span>
         {stepper}
-      </li>
+      </Tag>
     );
   }
 
   return (
-    <li
+    <Tag
       {...shared}
       className={`ticket grid scroll-mt-4 grid-cols-1 sm:grid-cols-[104px_minmax(0,1fr)] ${isDragging ? "z-10 opacity-90 shadow-2xl" : ""} ${broken ? "outline outline-1 outline-err" : ""}`}
     >
+      {/* The city's cover across the top of the ticket, its name in split-flap tiles on a dark gradient. */}
+      {stop.city.cover ? (
+        <div className="overflow-hidden rounded-t-[13px] sm:col-span-2" data-testid="stop-cover">
+          <Photo cover={stop.city.cover} aspect="16/9" className="max-h-52" sizes="(min-width: 1024px) 720px, 100vw" eager={index === 0}>
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/30 to-transparent px-3 pb-2.5 pt-10 text-[15px] sm:text-lg" aria-hidden>
+              <Flaps text={stop.city.name} size="sm" />
+            </div>
+          </Photo>
+        </div>
+      ) : null}
       {/* Stub: number, city code in split-flap tiles, city and country. */}
       <div className="flex items-center gap-3 border-b-2 border-dashed border-line px-3 py-2.5 sm:flex-col sm:items-start sm:gap-2 sm:border-b-0 sm:border-r-2 sm:px-3 sm:py-3.5">
         <div className="flex items-center gap-1">
@@ -380,8 +407,9 @@ export function StopCard({
             <MapsLink name={stop.city.name} near={stop.country.name} lat={stop.city.lat} lon={stop.city.lon} label="" />
           </div>
           <div className="flex items-center gap-1.5 text-xs text-ink-soft">
-            <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ background: stop.country.color ?? "#5b616b" }} />
+            <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ background: countryTone(stop.country.color) }} />
             <span className="truncate">{stop.country.name}</span>
+            <CityGuideBadge guide={stop.city.guide} />
           </div>
         </div>
         {canEdit ? (
@@ -482,6 +510,7 @@ export function StopCard({
               {stop.planned.length ? "Activities" : "Pick activities"}
               {libraryCount !== undefined ? <span className="font-mono text-ink-soft">· {libraryCount}</span> : null}
             </button>
+            {guides}
           </div>
           {liked?.top.length ? (
             <div className="flex flex-wrap items-center gap-1.5" data-testid="liked-ideas">
@@ -575,6 +604,6 @@ export function StopCard({
           />
         ) : null}
       </div>
-    </li>
+    </Tag>
   );
 }

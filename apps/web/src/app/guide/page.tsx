@@ -8,22 +8,44 @@ type Section = { id: string; title: string; minutes?: string; body: ReactNode };
 
 const K = ({ children }: { children: ReactNode }) => <span className="rounded bg-paper-2 px-1.5 py-0.5 text-[13px] font-medium text-ink">{children}</span>;
 
-/** The first ten minutes with Trippr, in the order a new group does them. */
+/** The first ten minutes with Gadaboo, in the order a new group does them. */
 const SECTIONS: Section[] = [
+  {
+    id: "get-in",
+    title: "Get in",
+    body: (
+      <>
+        <ul className="list-disc space-y-1 pl-5">
+          <li>
+            <b>New here</b>: on the welcome page, press <K>Draft our route</K>. Four questions, then a free account. Been here before? <K>Sign in</K> is in the menu at the top.
+          </li>
+          <li>
+            <b>Just looking</b>: <K>Sample trip</K>, in the same menu, opens a made-up sample trip, read-only, with no account. When you&apos;re ready, press{" "}
+            <K>Make my own account</K> on <K>My trips</K>.
+          </li>
+          <li>
+            <b>Joining a friend&apos;s trip</b>: open the invite link they sent you, make an account or sign in on the same page, then press{" "}
+            <K>Join as…</K>. You land on their trip. A link to one of the trip&apos;s pages isn&apos;t enough on its own: ask for the invite link.
+          </li>
+        </ul>
+        <p>Every trip you&apos;re on, yours or a friend&apos;s, is then on <K>My trips</K>.</p>
+      </>
+    ),
+  },
   {
     id: "start",
     title: "Start a trip",
     body: (
       <>
         <p>
-          On <K>My trips</K>, press <K>Plan a new trip</K>. A five-step quiz asks:
+          On <K>My trips</K>, press <K>Plan a new trip</K> and I&apos;ll ask about the trip in five steps:
         </p>
         <ol className="list-decimal space-y-1 pl-5">
           <li>
             <b>The trip</b>: a name, the start date, the latest you can be home, and where you fly from (for flight estimates).
           </li>
           <li>
-            <b>Where</b>: cities you have in mind, or just a country and let Trippr choose. Add what you&apos;re into, the pace, and any
+            <b>Where</b>: cities you have in mind, or just a country and I&apos;ll choose the cities. Add what you&apos;re into, the pace, and any
             must-dos on fixed dates (a festival, a match, a wedding).
           </li>
           <li>
@@ -44,20 +66,20 @@ const SECTIONS: Section[] = [
   },
   {
     id: "setup",
-    title: "Let Trippr set it up",
+    title: "Let Gadaboo set it up",
     body: (
       <>
-        <p>With <K>Let Trippr set it up</K> ticked, the planner reads your answers and, in about a minute, makes:</p>
+        <p>With <K>Let Gadaboo set it up</K> ticked, I read your answers and, in about a minute, put together:</p>
         <ul className="list-disc space-y-1 pl-5">
           <li>a route with nights in each city, fitted to your dates, with every must-do on its day;</li>
           <li>neighbourhoods to stay in, chosen for what you&apos;re into;</li>
-          <li>ideas in each city for the group to swipe on;</li>
+          <li>ideas in each city for the group to vote on;</li>
           <li>flight estimates there, between cities and home, in your cabin;</li>
           <li>a budget check, and tips when something doesn&apos;t fit.</li>
         </ul>
         <p>
-          Everything is a first draft you can change. <K>Plan again</K> on the setup page makes a fresh plan on a new route, so nothing is lost. The
-          plan is always on the trip&apos;s home page under <K>Set up by</K>.
+          It&apos;s all a first draft for you to change. <K>Plan again</K> on the setup page drafts a fresh plan on a new route and keeps the old one.
+          You&apos;ll always find the plan on the trip&apos;s home page, under the route.
         </p>
       </>
     ),
@@ -89,7 +111,7 @@ const SECTIONS: Section[] = [
           bookings.
         </p>
         <p>
-          Want to try another version? <K>New route</K> on the trip home, or duplicate one, then <K>Compare routes</K> side by side.
+          Want to try another version? <K>New route</K>, in <K>All routes</K> on the trip home, or duplicate one, then <K>Compare routes</K> side by side.
         </p>
       </>
     ),
@@ -100,13 +122,13 @@ const SECTIONS: Section[] = [
     body: (
       <>
         <p>
-          <K>Trippr Taste</K> is a deck of ideas: swipe right for yes, left for no, or press <K>Must do</K>. Votes and short comments work everywhere an idea
+          <K>Gadaboo Taste</K> is a feed of ideas from the whole trip (pick a city at the top to see only its ideas): scroll through them and vote each one up or down with the arrows on the right, which takes you to the next one, or press the star for <K>Must do</K>. Swipe sideways for more photos and clips; clips play with sound, and the speaker turns it off. Votes and short comments work everywhere an idea
           appears. <K>Explore</K> → <K>Activities</K> lists every idea with filters (<K>On the route</K> keeps it to the cities you&apos;re going to); tick
           one to plan it on a stop.
         </p>
         <p>
-          Seen something on TikTok or Instagram? Share it to the trip&apos;s <K>Inbox</K> (forward an email, upload a photo, or add the Telegram bot to the
-          group chat) and it becomes an idea in the right city.
+          Seen something on TikTok or Instagram? Share it to the trip&apos;s <K>Inbox</K> (send a Reel to Gadaboo&apos;s Instagram account, forward an email,
+          upload a photo, or add the Telegram bot to the group chat) and it becomes an idea in the right city.
         </p>
       </>
     ),
@@ -118,8 +140,8 @@ const SECTIONS: Section[] = [
       <>
         <p>
           The <K>What the trip will cost</K> panel on the route estimates the whole trip per person and for the group. Move the sliders (flights, stays,
-          food, activities) to see the difference; the owner&apos;s choice is saved for everyone. Set a budget per person and Trippr says when you&apos;re over
-          and what would bring it back.
+          food, activities) to see the difference; the owner&apos;s choice is saved for everyone. Set a budget per person and I&apos;ll tell you when you&apos;re
+          over and what would bring it back down.
         </p>
         <p>
           Once you&apos;re spending, <K>Bookings</K> → <K>Expenses</K> tracks who paid what in any currency and the fewest payments to settle up.
@@ -133,9 +155,9 @@ const SECTIONS: Section[] = [
     body: (
       <>
         <p>
-          <K>Bookings</K> → <K>To book</K> lists what&apos;s left, riskiest first, with search links filled in with your cities, dates and group size. After
-          booking, forward the confirmation to the Inbox, or press <K>Did you book it?</K>. Booked tickets and hotels hold their dates: changing nights
-          around them suggests a trade that keeps every booking.
+          <K>Bookings</K> → <K>To book</K> lists what&apos;s still to book, riskiest first, with search links already filled in with your cities, dates and group
+          size. Once you&apos;ve booked, forward the confirmation to the Inbox, or press <K>Did you book it?</K>. Booked tickets and hotels hold their
+          dates: if you change nights around them, I&apos;ll suggest a trade that keeps every booking.
         </p>
       </>
     ),
@@ -146,14 +168,20 @@ const SECTIONS: Section[] = [
     body: (
       <>
         <p>
-          <K>Day by day</K> in the menu has the <K>Itinerary</K> (with a calendar feed and a printable copy), <K>Today</K> (tonight&apos;s hotel,
-          today&apos;s tickets and plans) and <K>To-dos</K> (passports, passes, who still has to do what); the trip home lists them too, and{" "}
-          <K>Day by day</K> on the route opens the itinerary. <K>Save for offline</K>, on the trip home, keeps the itinerary, bookings and expenses on your
-          phone. <K>Ask about this trip</K> answers questions from the trip and can suggest changes for you to apply. On a phone the main pages and{" "}
-          <K>Ask</K> are on the bar along the bottom, and <K>Menu</K> there has the rest.
+          The trip&apos;s <K>Home</K> changes as the trip gets closer. <K>Next up</K> lists up to three things for you to do now. In the last week your
+          first ticket is at the top; on the road it&apos;s today&apos;s tickets, today&apos;s plans and tonight&apos;s hotel; afterwards it&apos;s who pays
+          whom.
         </p>
         <p>
-          When it&apos;s over, an owner can <K>Archive this trip</K> on the trip home. It moves to <K>Archived</K> on My trips with everything kept, and
+          Below that are the <K>Itinerary</K> (day by day, with a calendar feed and a printable copy), <K>Today</K> (one whole day on a page),{" "}
+          <K>To-dos</K> (passports, passes, who still has to do what), your bookings, <K>Expenses</K> and <K>Guides</K>. <K>Save for offline</K> keeps
+          the itinerary, bookings and expenses on your phone: owners find it in <K>Trip settings</K> until the last week, when it moves out in front. In <K>Gadaboo agent</K> you can ask me anything about it, and I
+          search the web and Google Flights and can suggest changes for you to approve. <K>Day by day</K> on the route opens the same itinerary, and
+          the menu has <K>Today</K> and <K>To-dos</K> too. On a phone the main pages and the agent are on the bar along the bottom, and{" "}
+          <K>Menu</K> there has the rest.
+        </p>
+        <p>
+          When it&apos;s over, an owner can <K>Archive this trip</K> in <K>Trip settings</K> on the trip home. It moves to <K>Archived</K> on My trips with everything kept, and
           can be brought back.
         </p>
       </>
@@ -167,18 +195,18 @@ const WORDS: [string, string][] = [
   ["Must-do", "Something on a fixed date that the route is built around."],
   ["Home by", "The latest the group can be home. Routes that end later get a check."],
   ["Idea", "A place or activity anyone can vote on. Planned ideas show on the itinerary."],
-  ["Check", "A problem Trippr found (visa days, a missed event, a booking off its dates) with ways to fix it."],
+  ["Check", "A problem I've spotted (visa days, a missed event, a booking off its dates), with ways to fix it."],
 ];
 
 export default function GuidePage() {
   return (
     <>
-      <BoardHeader eyebrow="Help" title="Quick guide" width="max-w-3xl" />
+      <BoardHeader title="Quick guide" width="max-w-3xl" />
       <main className="mx-auto max-w-3xl space-y-6 px-4 py-6 sm:px-6">
         <section className="rounded-2xl border border-line bg-card p-4 sm:p-5">
           <p className="text-[15px] leading-relaxed">
-            Trippr is a shared planner for group trips. You answer a few questions, Trippr drafts a route, and the group shapes it together: votes on
-            ideas, moves nights around, books, and tracks the money. This page takes about three minutes.
+            I&apos;m Gadaboo, a planner for group trips. You answer a few questions, I draft a route, and your group shapes it together: voting on
+            ideas, moving nights around, booking, and keeping track of the money. This page takes about three minutes to read.
           </p>
           <nav aria-label="On this page" className="mt-3 flex flex-wrap gap-1.5">
             {SECTIONS.map((s, i) => (

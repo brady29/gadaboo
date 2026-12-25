@@ -1,54 +1,73 @@
 @import "tailwindcss";
 
 /*
- * Swiss Rail: a graphite departure board with white split-flap lettering,
- * signal red for actions, cool grey paper. Night mode redefines the same
- * tokens below, so components never name a colour directly.
+ * Tram yellow with black lettering, like a Lisbon funicular or an airport sign: the welcome page's ground, and the one
+ * thing to press everywhere else, on black ink and white paper. Sky blue for links and highlights. The board (the menu, page headers, the route map) is black in both
+ * themes; Night lowers the paper to near-black and keeps the same hues. Night mode redefines the same tokens below,
+ * so components never name a colour directly.
  *
- * board / board-2 / board-3   the dark departure board and its raised tiles
- * amber                       lettering on the board (white flaps); kept as the name the components use
+ * board / board-2 / board-3   the black board and its raised grey tiles (black in both themes)
+ * amber                       lettering on the board: white (the name the components already use)
  * amber-soft                  quieter text on the board
- * accent                      signal red: primary actions, the current item
- * accent-text                 the same red as lettering, tuned to read on paper and on the night card
- * mark                        signal yellow highlight for notices and chips on paper
- * on-ok / on-warn / on-err / on-sky   lettering on a solid fill of that colour (white by day; dark at night,
- *                             when the fills are light)
+ * accent                      tram yellow: primary actions, the current item. A fill, with black lettering on it
+ * accent-text                 the same yellow as lettering, deepened by day so it reads on white
+ * mark                        sky highlight for notices, chips and the second route
+ * mark-glow                   the same highlight at full strength, for surfaces that are always dark
+ * on-mark                     lettering on a solid mark fill
+ * sky                         links, flights and focus
+ * on-ok / on-warn / on-err / on-sky   lettering on a solid fill of that colour
  *
  * Every text colour here reaches WCAG AA (4.5:1) on card, paper and paper-2 in both themes; the three greys
- * (ink, ink-soft, ink-faint) are spaced so the faintest still passes. Check a new value before changing one.
+ * (ink, ink-soft, ink-faint) are spaced so the faintest still passes. Yellow is never text by day: use accent-text.
+ * Check a new value before changing one.
  */
 @theme {
-  --color-paper: #f1f2f4;
-  --color-paper-2: #e6e8eb;
+  --color-paper: #f5f5f5;
+  --color-paper-2: #ebebeb;
   --color-card: #ffffff;
-  --color-ink: #15171a;
-  --color-ink-soft: #4d535c;
-  --color-ink-faint: #62676f;
-  --color-line: #dadde2;
-  --color-board: #1b1c1f;
-  --color-board-2: #26282c;
-  --color-board-3: #34373c;
+  --color-ink: #0a0a0a;
+  --color-ink-soft: #474747;
+  --color-ink-faint: #5c5c5c;
+  --color-line: #e2e2e2;
+  --color-board: #000000;
+  --color-board-2: #161616;
+  --color-board-3: #2a2a2a;
   --color-amber: #ffffff;
-  --color-amber-soft: #c9ccd2;
-  --color-accent: #d52b1e;
-  --color-accent-hover: #b8231a;
-  --color-on-accent: #ffffff;
-  --color-accent-text: #c6281c;
-  --color-mark: #f2b705;
-  --color-stamp: #c6281c;
-  --color-rail: #1f7a4d;
-  --color-sky: #2a5aab;
-  --color-ok: #1a6b43;
-  --color-info: #2a5aab;
-  --color-warn: #8a5400;
-  --color-err: #a3133a;
+  --color-amber-soft: #a8a8a8;
+  --color-accent: #ffc71f;
+  --color-accent-hover: #f0b400;
+  --color-on-accent: #0a0a0a;
+  --color-accent-text: #755200;
+  --color-mark: #525252;
+  --color-mark-glow: #d4d4d4;
+  --color-on-mark: #ffffff;
+  --color-stamp: #755200;
+  --color-rail: #1a7052;
+  --color-sky: #1f5fbf;
+  --color-ok: #1a7052;
+  --color-info: #1f5fbf;
+  --color-warn: #8f5200;
+  --color-err: #b3261e;
   --color-on-ok: #ffffff;
   --color-on-warn: #ffffff;
   --color-on-err: #ffffff;
   --color-on-sky: #ffffff;
+  /* Kept for any edge or rule that still names them: sky and yellow, never a glow. */
+  --color-glow: #1f5fbf;
+  --color-glow-2: #ffc71f;
 
-  --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-plex-mono), ui-monospace, "SFMono-Regular", monospace;
+  /* Public Sans for text, Overpass (highway signs) for titles, Chivo Mono for codes and times. */
+  --font-sans: var(--font-public-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-chivo-mono), ui-monospace, "SFMono-Regular", monospace;
+  --font-display: var(--font-overpass), ui-sans-serif, system-ui, sans-serif;
+
+  /* Card stock: soft corners on cards and buttons, round pills. */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+  --radius-2xl: 14px;
+  --radius-3xl: 20px;
 
   /* Trip Graph Explorer: activity tags (Okabe–Ito), same on paper and globe. */
   --color-tag-sport: #d55e00;
@@ -83,71 +102,82 @@
   --tag-culture: #cc79a7;
   --tag-food: #e69f00;
   --tag-other: #8c939c;
+  /* A soft lift for cards and tickets. */
+  --lift: 0 1px 2px rgb(0 0 0 / 0.06), 0 12px 28px -18px rgb(0 0 0 / 0.3);
 }
 
-/* Night mode: the system setting, unless the person chose Day or Night in the menu. */
+/* Night: the same pass under cabin lights. The system setting, unless the person chose Day or Night in the menu. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --color-paper: #0f1012;
-    --color-paper-2: #1c1d21;
-    --color-card: #18191c;
-    --color-ink: #ebedf0;
-    --color-ink-soft: #a9afb8;
-    --color-ink-faint: #8a8f97;
-    --color-line: #2a2c31;
-    --color-board: #050506;
-    --color-board-2: #141518;
-    --color-board-3: #222428;
-    --color-amber: #f5f5f5;
-    --color-amber-soft: #a9adb4;
-    --color-accent: #d42f24;
-    --color-accent-hover: #bd281e;
-    --color-on-accent: #ffffff;
-    --color-accent-text: #ed6b63;
-    --color-mark: #f2c94c;
-    --color-stamp: #ff5a4d;
-    --color-rail: #4cc38a;
-    --color-sky: #7aa2f7;
-    --color-ok: #4cc38a;
-    --color-info: #7aa2f7;
+    --color-paper: #050505;
+    --color-paper-2: #121212;
+    --color-card: #0e0e0e;
+    --color-ink: #f2f2f2;
+    --color-ink-soft: #b0b0b0;
+    --color-ink-faint: #949494;
+    --color-line: #262626;
+    --color-board: #000000;
+    --color-board-2: #121212;
+    --color-board-3: #232323;
+    --color-amber: #ffffff;
+    --color-amber-soft: #a3a3a3;
+    --color-accent: #ffc71f;
+    --color-accent-hover: #ffd75e;
+    --color-on-accent: #0a0a0a;
+    --color-accent-text: #ffcf47;
+    --color-mark: #e5e5e5;
+    --color-on-mark: #000000;
+    --color-stamp: #ffcf47;
+    --color-rail: #5cc28e;
+    --color-sky: #8cb8ff;
+    --color-ok: #5cc28e;
+    --color-info: #8cb8ff;
     --color-warn: #f0b34a;
-    --color-err: #ff6b8a;
-    --color-on-ok: #04120b;
+    --color-err: #ff7a7a;
+    --color-on-ok: #04140c;
     --color-on-warn: #1a1202;
-    --color-on-err: #1d0409;
-    --color-on-sky: #060b18;
+    --color-on-err: #1d0404;
+    --color-on-sky: #000000;
+    --color-glow: #8cb8ff;
+    --color-glow-2: #ffc71f;
+    --lift: 0 1px 2px rgb(0 0 0 / 0.3), 0 14px 30px -18px rgb(0 0 0 / 0.8);
     color-scheme: dark;
   }
 }
-:root[data-theme="dark"] {
-  --color-paper: #0f1012;
-  --color-paper-2: #1c1d21;
-  --color-card: #18191c;
-  --color-ink: #ebedf0;
-  --color-ink-soft: #a9afb8;
-  --color-ink-faint: #8a8f97;
-  --color-line: #2a2c31;
-  --color-board: #050506;
-  --color-board-2: #141518;
-  --color-board-3: #222428;
-  --color-amber: #f5f5f5;
-  --color-amber-soft: #a9adb4;
-  --color-accent: #d42f24;
-  --color-accent-hover: #bd281e;
-  --color-on-accent: #ffffff;
-  --color-accent-text: #ed6b63;
-  --color-mark: #f2c94c;
-  --color-stamp: #ff5a4d;
-  --color-rail: #4cc38a;
-  --color-sky: #7aa2f7;
-  --color-ok: #4cc38a;
-  --color-info: #7aa2f7;
+:root[data-theme="dark"],
+.night {
+  --color-paper: #050505;
+  --color-paper-2: #121212;
+  --color-card: #0e0e0e;
+  --color-ink: #f2f2f2;
+  --color-ink-soft: #b0b0b0;
+  --color-ink-faint: #949494;
+  --color-line: #262626;
+  --color-board: #000000;
+  --color-board-2: #121212;
+  --color-board-3: #232323;
+  --color-amber: #ffffff;
+  --color-amber-soft: #a3a3a3;
+  --color-accent: #ffc71f;
+  --color-accent-hover: #ffd75e;
+  --color-on-accent: #0a0a0a;
+  --color-accent-text: #ffcf47;
+  --color-mark: #e5e5e5;
+  --color-on-mark: #000000;
+  --color-stamp: #ffcf47;
+  --color-rail: #5cc28e;
+  --color-sky: #8cb8ff;
+  --color-ok: #5cc28e;
+  --color-info: #8cb8ff;
   --color-warn: #f0b34a;
-  --color-err: #ff6b8a;
-  --color-on-ok: #04120b;
+  --color-err: #ff7a7a;
+  --color-on-ok: #04140c;
   --color-on-warn: #1a1202;
-  --color-on-err: #1d0409;
-  --color-on-sky: #060b18;
+  --color-on-err: #1d0404;
+  --color-on-sky: #000000;
+  --color-glow: #8cb8ff;
+  --color-glow-2: #ffc71f;
+  --lift: 0 1px 2px rgb(0 0 0 / 0.3), 0 14px 30px -18px rgb(0 0 0 / 0.8);
   color-scheme: dark;
 }
 
@@ -155,13 +185,97 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 
-body {
-  background: var(--color-paper);
+/* A block that is always the night theme, whatever the page's (the sign-up questions, over the globe). */
+.night {
+  background-color: var(--color-paper);
   color: var(--color-ink);
-  font-family: var(--font-sans);
 }
 
-/* Split-flap tile used in the departure-board header. */
+body {
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  background-color: var(--color-paper);
+}
+
+/*
+ * Before the account is checked, pages for someone signed out (the welcome, the public bar) are drawn on the server
+ * so they show at once. Where the boot script found a sign-in on this device (html[data-auth="maybe"]) they stay
+ * hidden and the spinner shows instead, until the app knows which to draw.
+ */
+html[data-auth="maybe"] .auth-guess {
+  display: none !important;
+}
+html:not([data-auth="maybe"]) .auth-maybe-only {
+  display: none !important;
+}
+
+/* Titles and the logo in Overpass, a sans drawn from highway signs, over Public Sans text. */
+:root {
+  --ff-display-weight: 700;
+  --ff-display-tracking: -0.025em;
+}
+/* The name as the logo: the title face, set like a title. */
+.wordmark {
+  font-family: var(--font-display);
+  font-weight: var(--ff-display-weight);
+  letter-spacing: var(--ff-display-tracking);
+  font-synthesis: none;
+  line-height: 1;
+}
+/*
+ * The title face on page titles (every h1) and on big section titles, which carry .title. In the base layer, so a
+ * heading's own utilities still win; small headings used as labels stay in the text face at their own weight.
+ */
+@layer base {
+  h1,
+  .title {
+    font-family: var(--font-display);
+    font-weight: var(--ff-display-weight);
+    letter-spacing: var(--ff-display-tracking);
+    font-synthesis: none;
+  }
+}
+
+/* Sky highlight with dark lettering, so selected text stays AA. */
+::selection {
+  background: color-mix(in srgb, var(--color-mark-glow) 55%, transparent);
+  color: var(--color-ink);
+}
+
+html {
+  scrollbar-color: var(--color-line) transparent;
+}
+
+/* A page header on the board ends in the pass's yellow tab: a short bar at its foot, left. In the components
+   layer, so a position utility on the same element (sticky, absolute) still wins. */
+@layer components {
+  .hud-board {
+    position: relative;
+  }
+  .hud-board::after {
+    content: none;
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: min(9rem, 30%);
+    height: 3px;
+    background: var(--color-accent);
+    pointer-events: none;
+  }
+}
+/* An eyebrow label: a short yellow bar before the words, like the tab on a pass. */
+.hud-eyebrow::before {
+  content: none;
+  display: inline-block;
+  width: 0.9em;
+  height: 2px;
+  margin-right: 0.55em;
+  vertical-align: 0.3em;
+  border-radius: 2px;
+  background: var(--color-accent);
+}
+
+/* Split-flap tile used in the departure-board header: white lettering on dark grey tiles, a hairline at the fold. */
 .flap {
   display: inline-flex;
   align-items: center;
@@ -169,13 +283,13 @@ body {
   min-width: 1.15em;
   padding: 0.08em 0.12em;
   margin-right: 0.08em;
-  border-radius: 3px;
+  border-radius: 4px;
   background: linear-gradient(to bottom, var(--color-board-3) 0 49%, var(--color-board) 49% 51%, var(--color-board-2) 51% 100%);
   color: var(--color-amber);
   font-family: var(--font-mono);
   font-weight: 600;
   line-height: 1.1;
-  box-shadow: inset 0 -1px 0 rgb(0 0 0 / 0.5);
+  box-shadow: inset 0 -1px 0 rgb(0 0 0 / 0.35);
   position: relative;
   overflow: hidden;
   perspective: 12em;
@@ -186,7 +300,7 @@ body {
   min-width: 0.95em;
   padding: 0.02em 0.08em;
   margin-right: 0.05em;
-  border-radius: 2px;
+  border-radius: 3px;
   font-weight: 500;
 }
 
@@ -298,8 +412,8 @@ body {
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.14em;
-  fill: rgb(255 255 255 / 0.9);
-  stroke: #0b0c0e;
+  fill: rgb(255 255 255 / 0.92);
+  stroke: var(--color-board);
   stroke-width: 3px;
   stroke-linejoin: round;
   paint-order: stroke;
@@ -337,13 +451,45 @@ body {
   animation-play-state: paused !important;
 }
 
-/* A slow drift for the sign-in scene's stars. */
-.twinkle {
-  animation: twinkle 3.2s ease-in-out infinite;
+/* The welcome globe comes into view: it fades up and settles from a touch larger. */
+.globe-in {
+  animation: globe-in 1400ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
-@keyframes twinkle {
-  50% {
-    opacity: 0.25;
+@keyframes globe-in {
+  from {
+    opacity: 0;
+    transform: scale(1.05);
+    filter: blur(4px);
+  }
+}
+
+
+/* Passport stamps on the welcome cards: tilted, and inked into the card. With a script on the page each waits
+   above the paper, then lands with a small bounce as its card comes up the screen, a beat after the one before. */
+.stamp {
+  transform: rotate(var(--tilt, 0deg));
+}
+.stamp-ink {
+  mix-blend-mode: multiply;
+  opacity: 0.92;
+  transition:
+    opacity 140ms ease,
+    transform 380ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+[data-stamped] .stamp-ink {
+  transition-delay: var(--press, 0ms);
+}
+[data-armed] [data-stamp-card]:not([data-stamped]) .stamp-ink {
+  opacity: 0;
+  transform: scale(1.45);
+}
+/* With less motion asked for, the stamps fade in where they lie instead of dropping onto the page. */
+@media (prefers-reduced-motion: reduce) {
+  .stamp-ink {
+    transition: opacity 200ms ease;
+  }
+  [data-armed] [data-stamp-card]:not([data-stamped]) .stamp-ink {
+    transform: none;
   }
 }
 
@@ -370,13 +516,13 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .nm-pulse,
-  .twinkle,
   .blink {
     animation: none;
   }
   .flap-leaf {
     display: none;
   }
+  .globe-in,
   .taste-bubble,
   .taste-shape,
   .flow-band,
@@ -385,10 +531,207 @@ body {
   }
 }
 
-/* Flaps on a card (not on the board) get an outline so they still read on the dark night-mode card. */
+/*
+ * Small motions that say what just happened. Each one is short (under 400ms), comes from the thing that was touched,
+ * and is switched off with the rest under prefers-reduced-motion (the rule further down).
+ */
+
+/* Pulse to confirm: a control that just took effect gives one beat and a ring in its own colour. Two identical
+   keyframes, so a second press in a row restarts it (the class swaps between them). */
+.pulse-a {
+  animation: pulse-a 380ms cubic-bezier(0.2, 0.9, 0.3, 1.3);
+}
+.pulse-b {
+  animation: pulse-b 380ms cubic-bezier(0.2, 0.9, 0.3, 1.3);
+}
+@keyframes pulse-a {
+  40% {
+    transform: scale(1.16);
+    box-shadow: 0 0 0 5px color-mix(in srgb, currentColor 18%, transparent);
+  }
+}
+@keyframes pulse-b {
+  40% {
+    transform: scale(1.16);
+    box-shadow: 0 0 0 5px color-mix(in srgb, currentColor 18%, transparent);
+  }
+}
+
+/* Crossfade icons with blur: two icons share one spot; the one going out blurs, shrinks and fades as the other
+   comes in, so a change of state reads as one icon turning into the other, not a hard swap. */
+.swap {
+  display: inline-grid;
+  place-items: center;
+}
+.swap > * {
+  grid-area: 1 / 1;
+  transition:
+    opacity 180ms ease,
+    filter 220ms ease,
+    transform 260ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+.swap > [data-off] {
+  opacity: 0;
+  filter: blur(4px);
+  transform: scale(0.55);
+}
+
+/* Expand the same element: a section opens out of the row that holds it (its height grows from nothing) rather than
+   a new block appearing under it. The child keeps min-height 0 so it can be squeezed to nothing when closed. */
+.expand {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 280ms cubic-bezier(0.2, 0.8, 0.3, 1),
+    opacity 200ms ease;
+}
+.expand[data-open] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.expand > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* A menu grows out of the button that opened it, from that corner, instead of appearing whole. */
+.grow-in {
+  transform-origin: var(--grow-from, top right);
+  animation: grow-in 160ms cubic-bezier(0.2, 0.9, 0.3, 1.1) backwards;
+}
+@keyframes grow-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(-4px);
+  }
+}
+
+/* Reveal with masks: a board title wipes in from the left behind a soft-edged mask, the way a departure board
+   writes a new line, instead of fading in as a block. */
+.mask-reveal {
+  -webkit-mask-image: linear-gradient(90deg, #000 40%, transparent 60%);
+  mask-image: linear-gradient(90deg, #000 40%, transparent 60%);
+  -webkit-mask-size: 250% 100%;
+  mask-size: 250% 100%;
+  -webkit-mask-position: 0 0;
+  mask-position: 0 0;
+  animation: mask-reveal 520ms cubic-bezier(0.3, 0.7, 0.2, 1) backwards;
+}
+@keyframes mask-reveal {
+  from {
+    -webkit-mask-position: 100% 0;
+    mask-position: 100% 0;
+  }
+}
+
+/* Stage the focus: when a drawer or a question opens, the page behind dims and softens first, then the panel
+   arrives, then its contents; the eye is led to the one thing to look at. */
+.stage-backdrop {
+  animation: stage-backdrop 220ms ease-out backwards;
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+}
+@keyframes stage-backdrop {
+  from {
+    opacity: 0;
+  }
+}
+.stage-drawer {
+  animation: stage-drawer 300ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+@keyframes stage-drawer {
+  from {
+    transform: translateX(32px);
+    opacity: 0;
+  }
+}
+.stage-dialog {
+  animation: stage-dialog 240ms cubic-bezier(0.2, 0.9, 0.3, 1.1) 40ms backwards;
+}
+@keyframes stage-dialog {
+  from {
+    transform: scale(0.95) translateY(6px);
+    opacity: 0;
+  }
+}
+/* The panel's body follows a beat after its header. */
+.stage-after {
+  animation: stage-after 260ms ease-out 120ms backwards;
+}
+@keyframes stage-after {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+/* Rows of a list come in one after another (set --i on each row), the first ones first. */
+.stagger {
+  animation: stage-after 320ms cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+  animation-delay: calc(80ms + min(var(--i, 0), 8) * 45ms);
+}
+
+/* A comment sent but not yet saved: shown at once, a little quieter until the server has it. */
+.pending-soft {
+  opacity: 0.6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mask-reveal {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .stage-backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Flaps on a card (not on the board) get an outline so they still read on the night card. */
 .ticket .flap,
 .flaps-outlined .flap {
-  box-shadow: inset 0 -1px 0 rgb(0 0 0 / 0.5), 0 0 0 1px var(--color-line);
+  box-shadow: inset 0 -1px 0 rgb(0 0 0 / 0.35), 0 0 0 1px var(--color-line);
+}
+
+/* My trips' carousel: every card the same height, so the row reads as one shelf. The map card is wider. */
+/* Widths follow the carousel's own width (it is the size container), not the window, so a sidebar never squeezes them. */
+.home-shelf {
+  container-type: inline-size;
+}
+.home-card {
+  position: relative;
+  width: min(18rem, 80cqi);
+  height: clamp(21rem, 56vh, 27rem);
+  background: var(--color-card);
+  border: 1px solid var(--color-line);
+  border-radius: 20px;
+  box-shadow: var(--lift);
+  transition:
+    transform 200ms cubic-bezier(0.2, 0.8, 0.3, 1),
+    border-color 200ms,
+    box-shadow 200ms;
+}
+.home-card-wide {
+  width: min(40rem, 90cqi);
+}
+.home-card-lift:hover,
+.home-card-lift:focus-within {
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--color-ink) 28%, var(--color-line));
+}
+/* The board's dot grid, faint, behind a trip card's stub. */
+.home-dots {
+  background-image: radial-gradient(color-mix(in srgb, var(--color-amber-soft) 28%, transparent) 1px, transparent 1.2px);
+  background-size: 9px 9px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-card {
+    transition: none;
+  }
+  .home-card-lift:hover,
+  .home-card-lift:focus-within {
+    transform: none;
+  }
 }
 
 /* Ticket cards: a stub separated by a perforated edge with punched notches. */
@@ -398,7 +741,19 @@ body {
   background: var(--color-card);
   border: 1px solid var(--color-line);
   border-radius: 14px;
-  box-shadow: 0 1px 0 rgb(21 23 26 / 0.04), 0 6px 18px -12px rgb(21 23 26 / 0.3);
+  box-shadow: var(--lift);
+  transition:
+    border-color 160ms ease,
+    box-shadow 200ms ease,
+    transform 160ms ease;
+}
+/* A ticket that is a link lifts 2px and its edge darkens a step. */
+a.ticket:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--color-ink) 28%, var(--color-line));
+  box-shadow:
+    0 1px 2px rgb(31 43 77 / 0.08),
+    0 18px 36px -20px rgb(31 43 77 / 0.45);
 }
 
 .ticket-perf {
@@ -423,6 +778,31 @@ body {
 .ticket-perf::after {
   bottom: calc(var(--notch) * -1 - 1px);
   clip-path: inset(0 0 50% 0);
+}
+
+/* A tear line across a pass: a dashed rule with a notch punched out of each side. */
+.perf-x {
+  position: relative;
+  border-top: 2px dashed var(--color-line);
+}
+.perf-x::before,
+.perf-x::after {
+  content: "";
+  position: absolute;
+  top: -11px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--color-paper);
+  border: 1px solid var(--color-line);
+}
+.perf-x::before {
+  left: -11px;
+  clip-path: inset(0 0 0 50%);
+}
+.perf-x::after {
+  right: -11px;
+  clip-path: inset(0 50% 0 0);
 }
 
 @media (max-width: 639px) {
@@ -456,17 +836,50 @@ main[tabindex="-1"]:focus {
   scrollbar-color: var(--color-board-3) transparent;
 }
 
-/* On the dark board (the menu, a page's header) the blue ring all but disappears; signal yellow shows. */
+/* On the black board (the menu, a page's header) the blue ring all but disappears; the light sky shows. */
 .bg-board :focus-visible,
 .bg-board-2 :focus-visible,
 .bg-black :focus-visible {
-  outline-color: var(--color-mark);
+  outline-color: var(--color-mark-glow);
+}
+/* A field drawn as a single rule (the welcome page's questions) shows focus by its rule turning white, not a box.
+   The question itself takes focus on a phone, to keep the keyboard down: no ring round it either. */
+.line-field:focus-visible,
+[data-step-panel]:focus {
+  outline: none;
 }
 
+/* With reduced motion asked for, everything finishes at once. A looping animation runs once and stops rather than
+   repeating every 0.01 ms, which made spinners race or look frozen. Loading signals stay, calmly: skeletons keep
+   their slow fade and the spinner breathes in place (both below). */
 @media (prefers-reduced-motion: reduce) {
   * {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+  .animate-pulse {
+    animation-duration: 2s !important;
+    animation-iteration-count: infinite !important;
+  }
+  .spinner {
+    animation: spinner-breathe 1.6s ease-in-out infinite !important;
+  }
+}
+
+/* The loading spinner (SpinnerIcon in components/ui.tsx): one steady turn every 0.9 s, the same everywhere. */
+.spinner {
+  transform-origin: 50% 50%;
+  animation: spinner-turn 0.9s linear infinite;
+}
+@keyframes spinner-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes spinner-breathe {
+  50% {
+    opacity: 0.35;
   }
 }
 
@@ -504,6 +917,34 @@ main[tabindex="-1"]:focus {
   --phone-bar: calc(3.5rem + env(safe-area-inset-bottom, 0px));
 }
 
+/* Cover photos (components/photo.tsx): a blurred dark grey until the photo arrives, then a 200 ms fade. At night the
+   photo is dimmed a little so it doesn't glare off the dark page. */
+.photo-placeholder {
+  background: radial-gradient(120% 90% at 30% 20%, var(--color-board-3), var(--color-board) 70%);
+  filter: blur(12px);
+  transform: scale(1.15);
+}
+.photo {
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+.photo[data-shown] {
+  opacity: 1;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .photo {
+    filter: brightness(0.85);
+  }
+}
+:root[data-theme="dark"] .photo {
+  filter: brightness(0.85);
+}
+@media (prefers-reduced-motion: reduce) {
+  .photo {
+    transition: none;
+  }
+}
+
 /* Printing (the trip pack): plain paper colours, no shadows, and each day kept together where it fits. */
 @media print {
   :root {
@@ -511,9 +952,57 @@ main[tabindex="-1"]:focus {
   }
   body {
     background: white !important;
+    background-image: none !important;
     color: black !important;
+  }
+  body::before {
+    display: none;
   }
   .print-avoid-break {
     break-inside: avoid;
+  }
+  .photo {
+    opacity: 1;
+  }
+}
+
+/* The route's stops on a ring (components/stop-carousel.tsx): on the black board under the page header, each card
+   edged in sky, the one in front lit. The one place a card glows; it marks where you are on the ring. */
+.stop-ring-band {
+  background:
+    radial-gradient(60% 70% at 50% 45%, color-mix(in srgb, var(--color-sky) 22%, transparent), transparent 70%),
+    var(--color-board);
+  overflow-x: clip;
+}
+.stop-ring-slot {
+  transition:
+    transform 550ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    opacity 450ms ease,
+    height 450ms ease;
+  box-shadow:
+    0 0 0 1.5px color-mix(in srgb, #8cb8ff 55%, transparent),
+    0 0 26px -8px #8cb8ff;
+  will-change: transform;
+}
+.stop-ring-slot.is-front {
+  box-shadow:
+    0 0 0 2px #8cb8ff,
+    0 0 42px -6px color-mix(in srgb, #8cb8ff 80%, transparent),
+    0 30px 60px -30px rgb(0 0 0 / 0.9);
+}
+@media (prefers-reduced-motion: reduce) {
+  .stop-ring-slot {
+    transition: none;
+  }
+}
+
+/* iOS Safari zooms the page in when a field with text under 16px takes focus, and leaves it zoomed after the
+   field is done (signup's "Based out of" was 15px). On a touch screen every text field is at least 16px.
+   Unlayered, so it wins over the size utilities on each field; desktop keeps the smaller type. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]),
+  textarea,
+  select {
+    font-size: max(16px, 1em);
   }
 }

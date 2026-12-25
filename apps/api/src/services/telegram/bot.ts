@@ -1,8 +1,8 @@
-import { activityPageQuery, hasRole, type InboxItem } from "@trippr/contracts";
+import { activityPageQuery, hasRole, type InboxItem } from "@gadaboo/contracts";
 import type { AppContext } from "../../app";
 import { MAX_PHOTO_BYTES, type TelegramApi } from "./api";
 
-/** The parts of a Telegram update Trippr reads; everything else is ignored. */
+/** The parts of a Telegram update Gadaboo reads; everything else is ignored. */
 export interface TelegramUpdate {
   update_id: number;
   message?: {
@@ -19,15 +19,15 @@ export interface TelegramUpdate {
 }
 
 const HELP = [
-  "Share reels, TikToks, Google Maps links or notes here and they go straight into your Trippr trip's Inbox.",
+  "Share reels, TikToks, Google Maps links or notes here and they go straight into your Gadaboo trip's Inbox.",
   "Send a photo of a receipt and it becomes a shared expense (in a group, mention me in the caption).",
   "In a group I only read messages with a link, a command, or ones that mention me.",
   "/trip which trip this chat feeds · /top the group's favourite ideas · /unlink stop sending here",
 ].join("\n");
 
-const NOT_LINKED = "This chat isn't linked to a trip yet. In Trippr, open your trip's Inbox → Telegram and use \"Add to a group\" or send me the code it shows: /start <code>";
+const NOT_LINKED = "This chat isn't linked to a trip yet. In Gadaboo, open your trip's Inbox → Telegram and use \"Add to a group\" or send me the code it shows: /start <code>";
 
-/** "/start abc", "/start@trippr_bot abc" → { name: "start", arg: "abc" }; only commands meant for this bot. */
+/** "/start abc", "/start@gadaboo_bot abc" → { name: "start", arg: "abc" }; only commands meant for this bot. */
 export function parseCommand(text: string, botUsername: string | null): { name: string; arg: string } | null {
   const m = /^\/([a-z]+)(?:@([A-Za-z0-9_]+))?(?:\s+(.*))?$/s.exec(text.trim());
   if (!m) return null;
@@ -38,7 +38,7 @@ export function parseCommand(text: string, botUsername: string | null): { name: 
 const hasLink = (text: string) => /\bhttps?:\/\/\S+/i.test(text) || /\b(?:www\.|maps\.app\.goo\.gl|vm\.tiktok\.com|instagram\.com|youtu\.be)\S*/i.test(text);
 
 /** Up to 30 messages a minute per chat, so a busy group can't run up the reader's bill. */
-function rateLimiter(perMinute = 30) {
+export function rateLimiter(perMinute = 30) {
   const hits = new Map<string, number[]>();
   return (chatId: string, now = Date.now()) => {
     const recent = (hits.get(chatId) ?? []).filter((t) => now - t < 60_000);
@@ -62,7 +62,7 @@ export function replyFor(items: InboxItem[], inboxUrl: string): string {
   return `${lines.join("\n")}\n${inboxUrl}`;
 }
 
-export function createTelegramBot(ctx: AppContext, api: TelegramApi) {
+export function createTelegramBot(ctx: Pick<AppContext, "repos" | "config" | "inbox" | "inboxReader" | "log" | "notify" | "chat">, api: TelegramApi) {
   const { repos, config } = ctx;
   const allow = rateLimiter();
   const web = config.PUBLIC_WEB_URL.replace(/\/$/, "");
@@ -95,7 +95,7 @@ export function createTelegramBot(ctx: AppContext, api: TelegramApi) {
     if (cmd?.name === "start" && cmd.arg) {
       const owner = await repos.telegram.byCode(cmd.arg);
       if (!owner?.userId || !owner.role || !hasRole(owner.role, "editor")) {
-        return say(chatId, "That code didn't work. Make a new one in Trippr: your trip's Inbox → Telegram.", msg.message_id);
+        return say(chatId, "That code didn't work. Make a new one in Gadaboo: your trip's Inbox → Telegram.", msg.message_id);
       }
       const title = msg.chat.title ?? [msg.chat.first_name, msg.chat.last_name].filter(Boolean).join(" ") ?? null;
       await repos.telegram.link(chatId, owner.tripId, owner.userId, title || null, group ? "group" : "private");
@@ -125,6 +125,15 @@ export function createTelegramBot(ctx: AppContext, api: TelegramApi) {
     const mentioned = config.TELEGRAM_BOT_USERNAME ? text.toLowerCase().includes(`@${config.TELEGRAM_BOT_USERNAME.toLowerCase()}`) : false;
     if (group && !hasLink(text) && !mentioned) return;
     if (!allow(chatId)) return say(chatId, "That's a lot at once. I'll take more in a minute.", msg.message_id);
+
+    // "Mirror chat" (feature 7): a group message that mentions the bot goes into trip chat. Links and photos in it
+    // still go to the inbox below; plain talk stops here.
+    if (group && mentioned && link.mirror && ctx.chat.enabled) {
+      const sender = [msg.from?.first_name, msg.from?.last_name].filter(Boolean).join(" ") || (msg.from?.username ? `@${msg.from.username}` : "Someone");
+      const said = config.TELEGRAM_BOT_USERNAME ? text.replace(new RegExp(`@${config.TELEGRAM_BOT_USERNAME}\\b`, "gi"), "").replace(/\s+/g, " ").trim() : text;
+      await ctx.chat.fromTelegram(link.tripId, sender, said || text);
+      if (!hasLink(text) && !photo) return;
+    }
 
     // A photo (a receipt, a booking screenshot) is read by Gemini; the basic reader only knows links.
     let images: { name: string; mediaType: "image/jpeg"; base64: string }[] = [];

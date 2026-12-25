@@ -20,7 +20,7 @@ import {
   type LegPrivate,
   type Role,
   type RouteView,
-} from "@trippr/contracts";
+} from "@gadaboo/contracts";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../app";
@@ -48,6 +48,7 @@ export function explorerRoutes(app: FastifyInstance, ctx: AppContext) {
     ctx.notify(who.tripId, { kind: "route", routeId }, who.by);
     const built = buildRouteView(await loadOrThrow(routeId), role);
     void ctx.ideas.ensure(who.tripId, built.stops.map((s) => s.city.code));
+    void ctx.media.ensureCityCovers(who.tripId, built.stops.map((s) => s.city));
     return built;
   }
 

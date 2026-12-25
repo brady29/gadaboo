@@ -1,19 +1,22 @@
 "use client";
 
-import { AREA_VIBES, type Area, type AreaVibe, type Hotel, type PriceBasis, type RouteView, type StayStatus, type StopView } from "@trippr/contracts";
-import { dayDate, hotelLinks } from "@trippr/rules";
+import { AREA_VIBES, type Area, type AreaVibe, type Hotel, type PriceBasis, type RouteView, type StayStatus, type StopView } from "@gadaboo/contracts";
+import { dayDate, hotelLinks } from "@gadaboo/rules";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { useAreas, useCreateArea, useCreateHotel, useDeleteHotel, useHotels, useRouteWrite, useVoteOn } from "@/lib/explorer";
+import { useAreas, useCreateArea, useCreateHotel, useDeleteHotel, useHotels, useVoteOn } from "@/lib/explorer";
+import { useRouteEdit } from "@/lib/route-save";
 import { useConfirm } from "@/components/confirm";
 import { useDialogFocus } from "@/lib/focus";
 import { keys } from "@/lib/queries";
 import { BookingLinks } from "./booking-links";
+import { BookControl } from "./book-sheet";
 import { ThumbDownIcon, ThumbUpIcon, XIcon } from "./icons";
 import { MapsLink } from "./maps-link";
 import { StayCard } from "./stay-card";
 import { STATUS_LABEL, STATUS_STYLE } from "./stay-summary";
 import { Button, ErrorNote, Input, Label, Select, Spinner, Tag } from "./ui";
+import { useSwipeToClose } from "./motion";
 
 /**
  * The dates a hotel was booked for. They become fixed dates the route builder
@@ -49,7 +52,7 @@ function BookingDates({
         if (valid) onSave(from, to, cancel || null);
       }}
     >
-      <p className="text-ink-soft">Which dates is {hotelName} booked for? The route keeps them fixed when you change the plan.</p>
+      <p className="text-ink-soft">Which dates did you book {hotelName} for? I&apos;ll keep them fixed when you change the plan.</p>
       <div className="flex flex-wrap items-end gap-2">
         <label className="grid gap-0.5">
           <span className="text-ink-faint">Check in</span>
@@ -106,7 +109,7 @@ function AddAreaForm({ tripId, cityCode, cityName }: { tripId: string; cityCode:
         create.mutate({ tripId, cityCode, name: name.trim(), vibes }, { onSuccess: () => { setName(""); setVibes([]); } });
       }}
     >
-      <div className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-soft">Suggest an area in {cityName}</div>
+      <div className="text-xs font-semibold text-ink-soft">Suggest an area in {cityName}</div>
       <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Neighbourhood, e.g. Sheung Wan" aria-label="Area name" required />
       <div className="flex flex-wrap gap-1">
         {AREA_VIBES.map((v) => (
@@ -173,7 +176,7 @@ function AddHotelForm({ tripId, areas, cityCode, cityName }: { tripId: string; a
         );
       }}
     >
-      <div className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-soft">Add a hotel in {cityName}</div>
+      <div className="text-xs font-semibold text-ink-soft">Add a hotel in {cityName}</div>
       <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Hotel name" aria-label="Hotel name" required />
       {areas.length ? (
         <Select value={naming ? NEW_AREA : areaId} onChange={(e) => setAreaId(e.target.value)} aria-label="Area" className="w-full">
@@ -239,7 +242,7 @@ export function HotelDrawer({
 }) {
   const areas = useAreas(tripId, stop.city.code);
   const hotels = useHotels(tripId, stop.city.code);
-  const write = useRouteWrite(routeId);
+  const write = useRouteEdit(routeId);
   const remove = useDeleteHotel();
   const confirm = useConfirm();
   const panel = useRef<HTMLDivElement>(null);
@@ -247,19 +250,20 @@ export function HotelDrawer({
   const travellers = useQueryClient().getQueryData<RouteView>(keys.route(routeId))?.trip.travellers ?? 1;
 
   useDialogFocus(panel, onClose);
+  useSwipeToClose(panel, onClose);
 
-  const setStay = (h: Hotel, status: StayStatus) => write.mutate({ kind: "setStay", stopId: stop.id, hotelId: h.id, status });
+  const setStay = (h: Hotel, status: StayStatus) => write.mutate({ kind: "setStay", stopId: stop.id, hotel: h, status });
   const [booking, setBooking] = useState<string | null>(null);
   const bookedDates = (hotelId: string) => stop.stays.find((s) => s.hotel.id === hotelId && s.status === "booked");
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label={`Where to stay in ${stop.city.name}`}>
-      <button className="absolute inset-0 bg-board/40" aria-label="Close where to stay" onClick={onClose} />
-      <div ref={panel} tabIndex={-1} className="relative flex h-full w-full max-w-md flex-col bg-paper shadow-2xl focus:outline-none">
+      <button className="stage-backdrop absolute inset-0 bg-board/40" aria-label="Close where to stay" onClick={onClose} />
+      <div ref={panel} tabIndex={-1} className="stage-drawer relative flex h-full w-full max-w-md flex-col bg-paper shadow-2xl focus:outline-none">
         <div className="bg-board px-4 py-4 text-amber-soft">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <div className="font-mono text-[11px] uppercase tracking-[0.25em] text-amber-soft/70">Where to stay</div>
+              <div className="text-xs text-amber-soft/70">Where to stay</div>
               <div className="mt-1 text-xl font-semibold text-amber">
                 {stop.city.name} <span className="font-mono text-sm text-amber-soft/70">{stop.city.code}</span>
               </div>
@@ -267,12 +271,13 @@ export function HotelDrawer({
                 {dayDate(stop.arrive)} → {dayDate(stop.depart)} · {stop.nights} night{stop.nights === 1 ? "" : "s"}
               </div>
             </div>
-            <button onClick={onClose} className="rounded p-1.5 hover:bg-board-3" aria-label="Close">
+            <button onClick={onClose} className="-m-1.5 grid h-11 w-11 shrink-0 place-items-center rounded-lg hover:bg-board-3" aria-label="Close">
               <XIcon />
             </button>
           </div>
           <p className="mt-2 text-xs text-amber-soft/70">
-            Areas and hotels belong to the city, so every route through {stop.city.name} shares this list. Choosing one sets this stop&apos;s stay cost.
+            Every route through {stop.city.name} shares these areas and hotels.
+            {canEdit ? " Choose a hotel to set this stop's stay cost, and mark it booked once you've reserved it." : null}
           </p>
         </div>
         <div className="flex-1 space-y-5 overflow-y-auto p-4">
@@ -285,8 +290,8 @@ export function HotelDrawer({
           {hotels.error ? <ErrorNote error={hotels.error} /> : null}
 
           <section className="space-y-2">
-            <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-soft">Areas</h3>
-            {areas.data?.length === 0 ? <p className="text-sm text-ink-soft">No areas suggested yet.</p> : null}
+            <h3 className="text-xs font-semibold text-ink-soft">Areas</h3>
+            {areas.data?.length === 0 ? <p className="text-sm text-ink-soft">No areas suggested yet.{canEdit ? " Suggest a neighbourhood below." : ""}</p> : null}
             <ul className="space-y-2">
               {areas.data?.map((a, areaIndex) => (
                 <li key={a.id} className="flex items-start gap-3 rounded-xl border border-line bg-card p-3">
@@ -321,8 +326,8 @@ export function HotelDrawer({
           </section>
 
           <section className="space-y-2">
-            <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-soft">Hotels</h3>
-            {hotels.data?.length === 0 ? <p className="text-sm text-ink-soft">No hotels yet.{canEdit ? " Add one below." : ""}</p> : null}
+            <h3 className="text-xs font-semibold text-ink-soft">Hotels</h3>
+            {hotels.data?.length === 0 ? <p className="text-sm text-ink-soft">No hotels yet. Search the sites above for these dates{canEdit ? ", then add the ones you like below." : "."}</p> : null}
             <ul className="space-y-2">
               {hotels.data?.map((h) => {
                 const stay = stayFor(h);
@@ -350,7 +355,7 @@ export function HotelDrawer({
                             </span>
                           ) : null}
                           {stay ? (
-                            <span className={`rounded-full px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide ${STATUS_STYLE[stay.status]}`}>{STATUS_LABEL[stay.status]}</span>
+                            <span className={`rounded-full px-1.5 py-px text-xs font-semibold ${STATUS_STYLE[stay.status]}`}>{STATUS_LABEL[stay.status]}</span>
                           ) : null}
                         </div>
                       </div>
@@ -377,7 +382,7 @@ export function HotelDrawer({
                           onClick={async () => {
                             const yes = await confirm({
                               title: `Delete ${h.name}?`,
-                              body: `It leaves ${stop.city.name}'s hotel list on every route${stay ? ", and this stop loses it as its stay" : ""}. This can't be undone.`,
+                              body: `It comes off ${stop.city.name}'s hotel list on every route${stay ? ", and off this stop as its stay" : ""}. This can't be undone.`,
                               confirmLabel: "Delete hotel",
                               danger: true,
                             });
@@ -387,6 +392,15 @@ export function HotelDrawer({
                         >
                           Delete
                         </button>
+                      </div>
+                    ) : null}
+                    {stay ? (
+                      <div className="mt-2 empty:hidden">
+                        <BookControl
+                          target={{ kind: "stay", tripId, stopId: stop.id, hotelId: h.id, title: h.name }}
+                          people={travellers}
+                          canBook={canEdit && stay.status !== "booked"}
+                        />
                       </div>
                     ) : null}
                     {bookedDates(h.id)?.arrive && booking !== h.id ? (
@@ -409,7 +423,7 @@ export function HotelDrawer({
                         pending={write.isPending}
                         onCancel={() => setBooking(null)}
                         onSave={(arrive, depart, freeCancelUntil) =>
-                          write.mutate({ kind: "setStay", stopId: stop.id, hotelId: h.id, status: "booked", arrive, depart, freeCancelUntil }, { onSuccess: () => setBooking(null) })
+                          write.mutate({ kind: "setStay", stopId: stop.id, hotel: h, status: "booked", dates: { arrive, depart }, freeCancelUntil }, { onSuccess: () => setBooking(null) })
                         }
                       />
                     ) : null}

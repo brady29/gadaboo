@@ -6,7 +6,8 @@ import { E2E_API_URL, E2E_BUNDLES, E2E_OWNER_INVITE } from "../playwright.config
 /**
  * Stay analytics on the pipeline's golden bundle, which the webServer loads with the real load job: Inside Airbnb
  * aggregates for Tokyo and Singapore (fixture data), open-data hotels in Tokyo's seeded areas, and place-based scores for
- * a few more. Beijing has no Inside Airbnb data, so its areas show the honest empty state.
+ * a few more. Beijing has no Inside Airbnb data, so its areas show the honest empty state. Main doesn't go to Tokyo, so
+ * the Tokyo checks use the trip's Japan rail route.
  */
 const lines = (name: string) =>
   gunzipSync(readFileSync(`${E2E_BUNDLES}/2026-11-18/${name}`))
@@ -31,10 +32,15 @@ test.beforeAll(async ({ request }) => {
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript((t) => window.localStorage.setItem("trippr.token", t), token);
+  // These tests read every stop at once: the list view, not the carousel (carousel.spec.ts covers that).
+  await page.addInitScript(() => window.localStorage.setItem("trippr.stopView", "list"));
 });
 
+/** The route each city's stop is on: Tokyo on the Japan rail route, the rest on Main. */
+const routeFor = (city: string) => (city === "TYO" ? "route-japan-rail" : "route-main");
+
 async function openStay(page: Page, city: string) {
-  await page.goto("/routes/route-main");
+  await page.goto(`/routes/${routeFor(city)}`);
   const stop = page.locator(`[data-testid="stop-card"][data-city="${city}"]`);
   await stop.getByRole("button", { name: "Where to stay" }).click();
   const drawer = page.getByRole("dialog");
@@ -62,7 +68,7 @@ test.describe("Area cards", () => {
     const drawer = await openStay(page, "TYO");
     const card = drawer.locator('[data-testid="stay-block"][data-area="area-tyo-shibuya"]').getByTestId("stay-card");
     await expect(card.getByTestId("stay-snapshot")).toHaveText("Snapshot 2026-09-25");
-    await expect(card.getByTestId("stay-coverage")).toHaveText("Inside Airbnb covers 2 of 108 cities.");
+    await expect(card.getByTestId("stay-coverage")).toHaveText("Inside Airbnb covers 2 of 208 cities.");
     await expect(card.getByTestId("stay-attribution")).toContainText("Data from Inside Airbnb (insideairbnb.com), CC BY 4.0");
   });
 
@@ -89,7 +95,7 @@ test.describe("Area cards", () => {
     const card = block.getByTestId("stay-card");
     await expect(card).toHaveAttribute("data-state", "none");
     await expect(card.getByTestId("stay-empty-title")).toHaveText("No stay data for this city");
-    await expect(card).toContainText("Inside Airbnb covers 2 of 108 cities");
+    await expect(card).toContainText("Inside Airbnb covers 2 of 208 cities");
     await expect(block.getByTestId("stay-score")).toHaveCount(0);
     await expect(block.getByTestId("stay-price")).toHaveCount(0);
     // The search links are still useful there.
@@ -119,7 +125,8 @@ test.describe("Area cards", () => {
 
 test.describe("the Stay prices map layer", () => {
   test("is off until switched on, then shows a colour scale per city with the snapshot and the credit", async ({ page }) => {
-    await page.goto("/trips/asia-2027/map?route=route-main");
+    // The Japan rail route, so the map is over Tokyo, which has the market data.
+    await page.goto("/trips/asia-2027/map?route=route-japan-rail");
     await expect(page.getByTestId("map-region")).toBeVisible();
     await expect(page.getByTestId("stay-legend")).toHaveCount(0);
     const cells = page.waitForResponse((r) => r.url().includes("/stay/cells") && r.ok());
@@ -160,7 +167,7 @@ test.describe("the Data page", () => {
     await page.goto("/data");
     const stay = page.getByTestId("data-stay");
     await expect(stay).toBeVisible();
-    await expect(page.getByTestId("stay-coverage-note")).toContainText("Inside Airbnb covers 2 of 108 cities");
+    await expect(page.getByTestId("stay-coverage-note")).toContainText("Inside Airbnb covers 2 of 208 cities");
     await expect(stay.locator('[data-testid="stay-city"][data-city="TYO"]')).toContainText("2026-09-25");
     await expect(stay.locator('[data-testid="stay-city"][data-city="SIN"]')).toContainText("2026-09-23");
     await expect(page.getByTestId("stay-attribution")).toContainText("Data from Inside Airbnb (insideairbnb.com), CC BY 4.0");

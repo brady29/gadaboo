@@ -1,6 +1,6 @@
 "use client";
 
-import { hasRole, type ActivityPageQuery, type BestTime, type LibraryActivity, type PriceLevel } from "@trippr/contracts";
+import { hasRole, type ActivityPageQuery, type BestTime, type LibraryActivity, type PriceLevel } from "@gadaboo/contracts";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -9,6 +9,8 @@ import { CatalogueFooter, humanize } from "@/components/catalogue-footer";
 import { DownIcon } from "@/components/icons";
 import { SemanticSearch } from "@/components/semantic-search";
 import { GroupTaste } from "@/components/group-taste";
+import { IdeaCard, useLibraryView, ViewToggle } from "@/components/idea-grid";
+import { CityGuides } from "@/components/guides";
 import { BoardHeader, BoardStat, RequireAuth } from "@/components/shell";
 import { Button, ButtonLink, ErrorNote, Input, Select, Spinner, Tag } from "@/components/ui";
 import { BEST_TIME_LABEL, PRICE_LABEL, durationMaxLabel } from "@/lib/enrichment";
@@ -59,7 +61,7 @@ function FindPlaces({ activities }: { activities: LibraryActivity[] }) {
         </>
       ) : progress ? (
         <span>
-          Found {progress.found} of {progress.total}. {todo.length ? `${todo.length} still not on the map.` : "Everything has been looked up."}
+          Found {progress.found} of {progress.total}. {todo.length ? `${todo.length} still not on the map.` : "I've looked everything up."}
         </span>
       ) : (
         <>
@@ -97,7 +99,7 @@ const TOP_PICKS = [
 function FilterGroup({ label, children }: { label: string; children: ReactNode }) {
   return (
     <fieldset className="space-y-1.5">
-      <legend className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-faint">{label}</legend>
+      <legend className="mb-1.5 text-xs font-semibold text-ink-faint">{label}</legend>
       {children}
     </fieldset>
   );
@@ -123,7 +125,7 @@ function AddIdea({ canEdit, tripId, city, cityName }: { canEdit: boolean; tripId
   if (city) return <NewActivityForm tripId={tripId} cityCode={city} cityName={cityName} />;
   return (
     <p className="rounded-xl border border-dashed border-line p-3 text-sm text-ink-soft">
-      Pick a city to add your own idea there, or add one from a stop in the route editor.
+      Pick a city above to add your own idea there, or add one from a stop in the route editor.
     </p>
   );
 }
@@ -182,6 +184,7 @@ function Library({ tripId }: { tripId: string }) {
   const hasCatalogue = (f?.totals.catalogue ?? 0) > 0;
   const hasEnrichment = (f?.enrichment.enriched ?? 0) > 0;
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [view, setView] = useLibraryView();
   // Everything beyond search and city, so phones can show how many are on behind the Filters button.
   const extraFilters = [tag, category, source, maxRank, bestTime, indoor, durationMax, priceLevel, fixedOnly ? "1" : ""].filter(Boolean).length;
   const anyFilter = extraFilters > 0 || Boolean(city) || Boolean(text) || scope !== "all";
@@ -205,7 +208,6 @@ function Library({ tripId }: { tripId: string }) {
   return (
     <>
       <BoardHeader
-        eyebrow={`${trip.data?.trip.name ?? "Trip"} · activity library`}
         title="Activities"
         doc={["Activities", trip.data?.trip.name]}
         meta={
@@ -223,7 +225,7 @@ function Library({ tripId }: { tripId: string }) {
               {showTaste ? "Hide group taste" : "Group taste"}
             </Button>
             <ButtonLink href={`/trips/${tripId}/swipe`} size="sm" variant="board">
-              Trippr Taste
+              Gadaboo Taste
             </ButtonLink>
           </>
         }
@@ -363,6 +365,7 @@ function Library({ tripId }: { tripId: string }) {
             ) : null}
           </div>
           <AddIdea canEdit={canEdit} tripId={tripId} city={oneCity} cityName={cityName} />
+          {oneCity ? <CityGuides tripId={tripId} cityCode={oneCity} cityName={cityName} compact /> : null}
         </aside>
 
         <section className="min-w-0 space-y-3">
@@ -388,8 +391,11 @@ function Library({ tripId }: { tripId: string }) {
             <h2 className="text-sm font-semibold">
               {onRoute && currentRoute ? `In the cities on the ${currentRoute.name} route` : oneCity ? `In ${cityName}` : "Everywhere on the trip"}
             </h2>
-            <span className="text-xs text-ink-faint" data-testid="result-count">
-              {pages.isPending ? "" : `${shown.length} of ${total} shown`}
+            <span className="flex items-center gap-2">
+              <span className="text-xs text-ink-faint" data-testid="result-count">
+                {pages.isPending ? "" : `${shown.length} of ${total} shown`}
+              </span>
+              <ViewToggle view={view} onChange={setView} />
             </span>
           </div>
           <SemanticSearch
@@ -403,7 +409,7 @@ function Library({ tripId }: { tripId: string }) {
           {!pages.isPending && !shown.length ? (
             <div className="rounded-2xl border border-dashed border-line bg-card px-4 py-8 text-center">
               <p className="font-medium">{anyFilter ? "Nothing matches those filters" : "No ideas for this trip yet"}</p>
-              {!anyFilter ? <p className="mt-1 text-sm text-ink-soft">Share a TikTok or a link to the Inbox, or add stops: Trippr looks up the best-known sights for new cities.</p> : null}
+              {!anyFilter ? <p className="mt-1 text-sm text-ink-soft">Share a TikTok or any link to the Inbox, or add stops. I look up the best-known sights for each new city.</p> : null}
               {anyFilter ? (
                 <button onClick={clearAll} className="mt-1 text-sm font-medium text-sky hover:underline">
                   Clear all filters
@@ -411,34 +417,42 @@ function Library({ tripId }: { tripId: string }) {
               ) : null}
             </div>
           ) : null}
-          <ul className="space-y-2" data-testid="activity-list">
-            {shown.map((a) => (
-              <ActivityItem
-                key={a.id}
-                activity={a}
-                canVote={true}
-                canEdit={canEdit}
-                leading={
-                  <span className="mt-0.5 w-11 shrink-0 rounded bg-board px-1 py-0.5 text-center font-mono text-[11px] font-semibold text-amber">
-                    {a.cityCode}
-                  </span>
-                }
-                footer={
-                  <>
-                    <CatalogueFooter activity={a} facets={f} />
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1 text-xs text-ink-soft">
-                      {a.plannedIn.length ? "Planned in" : "Not planned in any route"}
-                      {a.plannedIn.map((p) => (
-                        <Link key={`${p.routeId}-${p.stopId}`} href={routeHref(tripId, p.routeId)}>
-                          <Tag tone="dark">{p.routeName}</Tag>
-                        </Link>
-                      ))}
-                    </div>
-                  </>
-                }
-              />
-            ))}
-          </ul>
+          {view === "grid" ? (
+            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4" data-testid="idea-grid">
+              {shown.map((a) => (
+                <IdeaCard key={a.id} tripId={tripId} activity={a} />
+              ))}
+            </ul>
+          ) : (
+            <ul className="space-y-2" data-testid="activity-list">
+              {shown.map((a) => (
+                <ActivityItem
+                  key={a.id}
+                  activity={a}
+                  canVote={true}
+                  canEdit={canEdit}
+                  leading={
+                    <span className="mt-0.5 w-11 shrink-0 rounded bg-board px-1 py-0.5 text-center font-mono text-[11px] font-semibold text-amber">
+                      {a.cityCode}
+                    </span>
+                  }
+                  footer={
+                    <>
+                      <CatalogueFooter activity={a} facets={f} />
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1 text-xs text-ink-soft">
+                        {a.plannedIn.length ? "Planned in" : "Not planned in any route"}
+                        {a.plannedIn.map((p) => (
+                          <Link key={`${p.routeId}-${p.stopId}`} href={routeHref(tripId, p.routeId)}>
+                            <Tag tone="dark">{p.routeName}</Tag>
+                          </Link>
+                        ))}
+                      </div>
+                    </>
+                  }
+                />
+              ))}
+            </ul>
+          )}
           {pages.hasNextPage ? (
             <div className="flex justify-center">
               <Button data-testid="show-more" onClick={() => void pages.fetchNextPage()} disabled={pages.isFetchingNextPage}>

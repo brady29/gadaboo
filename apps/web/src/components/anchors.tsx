@@ -4,7 +4,7 @@
  * The route builder's view of anchors: dates that bookings fix. The rules
  * module decides (packages/rules/src/anchors.ts); these pieces show it.
  */
-import type { StopView } from "@trippr/contracts";
+import type { StopView } from "@gadaboo/contracts";
 import {
   allRefundable,
   bookingNames,
@@ -18,15 +18,16 @@ import {
   type NightsOption,
   type NightsPlan,
   type StopLock,
-} from "@trippr/rules";
+} from "@gadaboo/rules";
 import { useEffect, useRef, type ReactNode } from "react";
 import { useDialogFocus } from "@/lib/focus";
+import { localToday } from "@/lib/local-date";
 import { LockIcon, UndoIcon, XIcon } from "./icons";
 import { Button, LevelIcon } from "./ui";
 
 const nightsWord = (n: number) => `${n} night${n === 1 ? "" : "s"}`;
 /** Today in the traveller's time zone, YYYY-MM-DD. */
-export const today = () => new Date().toLocaleDateString("en-CA");
+export const today = () => localToday();
 /** The soonest free-cancellation deadline among some anchors. */
 const freeUntil = (anchors: readonly AnchorState[]) => anchors.map((a) => a.refundableUntil).filter((d): d is string => Boolean(d)).sort()[0];
 const range = (from: string, to: string) => (from === to ? shortDate(from) : `${shortDate(from)} to ${shortDate(to)}`);
@@ -184,7 +185,7 @@ export function TradePanel({
             >
               <span className="text-sm font-semibold">
                 {delta > 0 ? `Take a night from ${nameOf(other)}` : `Give the night to ${nameOf(other)}`}
-                {i === 0 ? <span className="ml-2 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-ok">Suggested</span> : null}
+                {i === 0 ? <span className="ml-2 text-xs font-medium text-ok">Suggested</span> : null}
               </span>
               <span className="text-xs text-ink-soft">
                 {nameOf(other)} {nightsOf(other)} → {nightsWord(after)}
@@ -233,7 +234,7 @@ export function ChangeBar({ change, depth, onDismiss }: { change: Change | null;
   if (!change) return null;
   return (
     <div
-      className="sticky bottom-[calc(var(--phone-bar,0px)+0.75rem)] z-20flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl bg-board px-3 py-2.5 text-xs text-amber-soft shadow-xl"
+      className="sticky bottom-[calc(var(--phone-bar,0px)+0.75rem)] z-20 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl bg-board px-3 py-2.5 text-xs text-amber-soft shadow-xl"
       role="status"
       aria-live="polite"
       data-testid="change-bar"
@@ -282,8 +283,8 @@ export function GuardDialog({ guard, onCancel }: { guard: Guard; onCancel: () =>
   return (
     <div ref={box} className="fixed inset-0 z-50 grid place-items-center p-4" role="alertdialog" aria-modal="true" aria-labelledby="guard-title" aria-describedby="guard-body">
       {/* Clicking outside cancels; keyboard and screen reader users have the Cancel button and Escape. */}
-      <div className="absolute inset-0 bg-board/50" aria-hidden onClick={onCancel} />
-      <div className="relative w-full max-w-md space-y-3 rounded-2xl border border-line bg-card p-5 shadow-2xl">
+      <div className="stage-backdrop absolute inset-0 bg-board/50" aria-hidden onClick={onCancel} />
+      <div className="stage-dialog relative w-full max-w-md space-y-3 rounded-2xl border border-line bg-card p-5 shadow-2xl">
         <h2 id="guard-title" className="text-base font-semibold">
           {guard.title}
         </h2>

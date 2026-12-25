@@ -1,7 +1,9 @@
 "use client";
 
-import type { RouteView } from "@trippr/contracts";
-import { daysBetween, shortDate } from "@trippr/rules";
+import { revealStop } from "@/lib/reveal-stop";
+import type { RouteView } from "@gadaboo/contracts";
+import { countryTone } from "@/lib/country-tone";
+import { daysBetween, shortDate } from "@gadaboo/rules";
 import { inkOn } from "@/lib/contrast";
 import { routeHref } from "@/lib/routes";
 
@@ -37,10 +39,11 @@ export function Timeline({ view, variant = "card" }: { view: RouteView; variant?
                 const card = document.getElementById(`stop-${s.id}`);
                 if (!card) return;
                 e.preventDefault();
+                revealStop(s.id);
                 card.scrollIntoView({ behavior: "smooth", block: "start" });
               }}
               className="flex w-full flex-col items-center justify-center hover:brightness-110 focus-visible:outline-offset-[-2px]"
-              style={{ background: s.country.color ?? "#5b616b", color: inkOn(s.country.color ?? "#5b616b") }}
+              style={{ background: countryTone(s.country.color), color: inkOn(countryTone(s.country.color)) }}
             >
               <span className="font-mono text-[10px] font-semibold leading-none">{s.city.code}</span>
               <span className="text-[10px] leading-none">{s.nights}</span>
@@ -91,7 +94,7 @@ export function Timeline({ view, variant = "card" }: { view: RouteView; variant?
     <div className="rounded-2xl border border-line bg-card p-4">
       <div className="mb-2 flex items-center justify-between text-xs text-ink-soft">
         <span className="font-mono">{shortDate(view.trip.startDate)}</span>
-        <span className="font-semibold uppercase tracking-[0.14em]">Timeline</span>
+        <span className="font-semibold">Timeline</span>
         <span className="font-mono">{shortDate(view.checks.returnDate)}</span>
       </div>
       {strip}

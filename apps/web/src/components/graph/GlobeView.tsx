@@ -20,8 +20,9 @@
  * Labels must use a font the basemap's glyph server has ("Noto Sans
  * Regular" on OpenFreeMap): a missing font fails the whole source's tiles.
  */
-import type { GraphJSON, GraphNode } from "@trippr/contracts";
+import type { GraphJSON, GraphNode } from "@gadaboo/contracts";
 import maplibregl, { type GeoJSONSource, type LngLatBoundsLike } from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef, useState } from "react";
 import type { GraphIndex, JourneyStep } from "@/lib/graph";
 import { placeNode } from "@/lib/graph";
@@ -204,7 +205,7 @@ export default function GlobeView({ graph, index, selected, step, camera, onSele
   useEffect(() => {
     if (!container.current) return;
     if (!webglAvailable()) {
-      handlers.current.onUnavailable("WebGL is not available in this browser.");
+      handlers.current.onUnavailable("This browser can't draw the 3D view (no WebGL).");
       return;
     }
     const map = new maplibregl.Map({
@@ -216,7 +217,7 @@ export default function GlobeView({ graph, index, selected, step, camera, onSele
     });
     mapRef.current = map;
     map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), "top-right");
-    map.on("webglcontextlost", () => handlers.current.onUnavailable("The 3D view lost its graphics context."));
+    map.on("webglcontextlost", () => handlers.current.onUnavailable("The 3D view stopped drawing in this browser."));
     map.on("style.load", () => {
       map.setProjection({ type: "globe" });
       map.addSource("g-tethers", { type: "geojson", data: empty });

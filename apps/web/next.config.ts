@@ -3,7 +3,7 @@ import type { NextConfig } from "next";
 const config: NextConfig = {
   reactStrictMode: true,
   // The shared packages ship TypeScript source.
-  transpilePackages: ["@trippr/contracts", "@trippr/rules"],
+  transpilePackages: ["@gadaboo/contracts", "@gadaboo/rules"],
   poweredByHeader: false,
   // Lets the e2e server build alongside a running dev server.
   distDir: process.env.NEXT_DIST_DIR ?? ".next",
@@ -21,7 +21,8 @@ const config: NextConfig = {
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           // SAMEORIGIN, not DENY: "Save for offline" opens the trip's pages in hidden same-origin frames.
           { key: "X-Frame-Options", value: "SAMEORIGIN" },
-          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(self)" },
+          // Gadaboo's own pages may use the microphone (voice notes, feature 15) and the camera (feature 8); nothing embedded may.
+          { key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=(self)" },
         ],
       },
     ];

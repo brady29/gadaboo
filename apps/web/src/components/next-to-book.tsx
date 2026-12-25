@@ -1,7 +1,7 @@
 "use client";
 
-import type { City, RouteView } from "@trippr/contracts";
-import { homeFlightLinks, hotelLinks, shortDate, travelLinks, type BookingLink, type LinkMode, type NextToBookItem } from "@trippr/rules";
+import type { City, RouteView } from "@gadaboo/contracts";
+import { homeFlightLinks, hotelLinks, shortDate, travelLinks, type BookingLink, type LinkMode, type NextToBookItem } from "@gadaboo/rules";
 import { useEffect, useRef, useState } from "react";
 import { BookingLinks } from "./booking-links";
 import { Button, Panel } from "./ui";
@@ -58,7 +58,7 @@ export function NextToBook({
     return (
       <Panel title="Next to book">
         <p className={`text-sm ${view.stops.length ? "text-ok" : "text-ink-soft"}`} data-testid="next-to-book-done">
-          {view.stops.length ? "Everything on this route is booked." : "Nothing to book yet. Add your first stop and Trippr lists what to book, riskiest first."}
+          {view.stops.length ? "Everything on this route is booked." : "Nothing to book yet. Add your first stop and I'll list what to book, riskiest first."}
         </p>
       </Panel>
     );

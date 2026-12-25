@@ -1,6 +1,6 @@
 import pytest
 
-from trippr_data.cities import (
+from gadaboo_data.cities import (
     bbox_around,
     haversine_km,
     load_cities,
@@ -8,8 +8,8 @@ from trippr_data.cities import (
     select_cities,
     trip_city_codes,
 )
-from trippr_data.duck import connect, rows, run
-from trippr_data.stage import assign_cities_sql, load_cities_table
+from gadaboo_data.duck import connect, rows, run
+from gadaboo_data.staging import assign_cities_sql, load_cities_table
 
 
 @pytest.fixture(scope="module")
@@ -18,7 +18,7 @@ def cities():
 
 
 def test_every_seed_city_loads_with_a_radius(cities):
-    assert len(cities) == 108
+    assert len(cities) == 208
     by_code = {c.code: c for c in cities}
     assert by_code["TYO"].radius_km == 25  # default for big cities
     assert by_code["MFM"].radius_km == 10  # override in city_radius.csv
@@ -47,7 +47,7 @@ def test_haversine_tokyo_osaka():
 
 def test_select_cities(cities):
     assert [c.code for c in select_cities(cities, "tyo, OSA,TYO")] == ["TYO", "OSA"]
-    assert len(select_cities(cities, "all")) == 108
+    assert len(select_cities(cities, "all")) == 208
     with pytest.raises(ValueError, match="XXX"):
         select_cities(cities, "TYO,XXX")
 
@@ -100,7 +100,7 @@ def test_select_trip_cities(cities):
     """'trip' picks the seeded trip's cities, the current route's first; 'trip:current' only those."""
     current = select_cities(cities, "trip:current")
     every = select_cities(cities, "trip")
-    assert current[0].code == "TYO"
+    assert current[0].code == "SEL"
     assert [c.code for c in every][: len(current)] == [c.code for c in current]
     assert len(every) > len(current)
     assert len({c.code for c in every}) == len(every)

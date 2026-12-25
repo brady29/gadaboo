@@ -1,6 +1,6 @@
 "use client";
 
-import type { StayCellsResponse } from "@trippr/contracts";
+import type { StayCellsResponse } from "@gadaboo/contracts";
 import { useMemo } from "react";
 import { cadNight, cellsToFeatures, describeCell, legendRows, snapBbox, STAY_RAMP, type Bbox, type StayFeatureProps } from "@/lib/stay-cells";
 import { useStayCells } from "@/lib/stay";
@@ -36,7 +36,7 @@ export function StayLegend({ heat, enabled }: { heat: ReturnType<typeof useStayH
   return (
     <section className="rounded-xl border border-line bg-card px-3 py-2 text-xs" aria-label="Stay prices legend" data-testid="stay-legend" data-cells={shown}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="font-semibold uppercase tracking-[0.14em] text-ink-soft">Stay prices</span>
+        <span className="font-semibold text-ink-soft">Stay prices</span>
         <span className="inline-flex items-center gap-1.5">
           <span className="text-ink-soft">cheaper</span>
           <span aria-hidden className="inline-block h-2.5 w-28 rounded-sm border border-line" style={{ background: GRADIENT }} />
@@ -56,7 +56,7 @@ export function StayLegend({ heat, enabled }: { heat: ReturnType<typeof useStayH
         </ul>
       ) : data ? (
         <p className="mt-1 text-ink-soft" data-testid="stay-legend-empty">
-          No stay prices in this view. Inside Airbnb publishes data for only a few cities, so most of the map has none. Zoom to a covered city.
+          No stay prices in this view. Inside Airbnb publishes data for only a few cities, so most of the map has none. Zoom in on a city it covers.
         </p>
       ) : null}
       {data?.truncated ? (
@@ -65,7 +65,7 @@ export function StayLegend({ heat, enabled }: { heat: ReturnType<typeof useStayH
         </p>
       ) : null}
       <p className="mt-1 text-ink-faint">
-        Hexagons are about 1 km across and need 3 or more listings. Asking prices in CAD, not quotes; colours compare areas within a city, not between cities.
+        Hexagons are about 1 km across and need 3 or more listings. Asking prices in CAD, not quotes: check the real price when you book. Colours compare areas within a city, not between cities.
       </p>
       {data?.attribution ? (
         <p className="mt-0.5 text-ink-faint" data-testid="stay-legend-attribution">
@@ -85,7 +85,7 @@ export function StayCellCard({ cell, cityName, onClose }: { cell: StayFeaturePro
         <div className="min-w-0 flex-1">
           <h2 className="font-semibold leading-snug">Stay prices{cityName ? ` · ${cityName}` : ""}</h2>
           <p className="text-ink-soft">{describeCell({ price: cell.price, pp: cell.pp, listings: cell.listings })}.</p>
-          <p className="mt-1 text-xs text-ink-faint">One hexagon of about 1 km across. Individual listings are never shown.</p>
+          <p className="mt-1 text-xs text-ink-faint">One hexagon about 1 km across. I never show individual listings.</p>
         </div>
         <Button size="sm" variant="ghost" onClick={onClose} aria-label="Close stay prices details">
           Close

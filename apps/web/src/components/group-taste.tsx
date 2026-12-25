@@ -1,6 +1,6 @@
 "use client";
 
-import type { ActivityPage } from "@trippr/contracts";
+import type { ActivityPage } from "@gadaboo/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { api } from "@/lib/api";
@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth";
 import { TAG_COLOR, TAG_LABEL } from "@/lib/graph-palette";
 import { consensusHighlights, consensusPoints, tasteProfile, type ConsensusPoint } from "@/lib/taste";
 import { Spinner } from "./ui";
+import { keys } from "@/lib/query-keys";
 
 const W = 360;
 const H = 250;
@@ -67,13 +68,13 @@ function ConsensusChart({ points }: { points: ConsensusPoint[] }) {
         <rect x={x(0.2)} y={y(1)} width={x(1) - x(0.2)} height={y(0.7) - y(1)} rx="10" fill="var(--color-ok)" opacity="0.08" />
         <rect x={x(-1)} y={y(1)} width={x(-0.2) - x(-1)} height={y(0.7) - y(1)} rx="10" fill="var(--color-err)" opacity="0.07" />
         <rect x={x(-0.6)} y={y(0.45)} width={x(0.6) - x(-0.6)} height={y(0) - y(0.45)} rx="10" fill="var(--color-mark)" opacity="0.12" />
-        <text x={x(1) - 6} y={y(1) + 14} textAnchor="end" className="fill-ok text-[10px] font-semibold uppercase tracking-[0.14em]">
+        <text x={x(1) - 6} y={y(1) + 14} textAnchor="end" className="fill-ok text-xs font-semibold">
           Everyone loves
         </text>
-        <text x={x(-1) + 6} y={y(1) + 14} className="fill-err text-[10px] font-semibold uppercase tracking-[0.14em]">
+        <text x={x(-1) + 6} y={y(1) + 14} className="fill-err text-xs font-semibold">
           Everyone passes
         </text>
-        <text x={W / 2} y={y(0) - 8} textAnchor="middle" className="fill-ink-soft text-[10px] font-semibold uppercase tracking-[0.14em]">
+        <text x={W / 2} y={y(0) - 8} textAnchor="middle" className="fill-ink-soft text-xs font-semibold">
           Splits the group
         </text>
         <line x1={x(0)} x2={x(0)} y1={y(1)} y2={y(0)} stroke="var(--color-line)" strokeDasharray="3 4" />
@@ -110,7 +111,7 @@ function ConsensusChart({ points }: { points: ConsensusPoint[] }) {
             <span className="font-semibold text-ink">{focus.title}</span> · {focus.cityName} · {focus.yes} yes, {focus.no} no
           </>
         ) : (
-          "Each bubble is an idea; bigger means more votes. Point at one, or tab through them."
+          "Each bubble is an idea, and bigger ones have more votes. Point at a bubble, or tab through them, to see its idea."
         )}
       </figcaption>
     </figure>
@@ -166,7 +167,7 @@ export function GroupTaste({ tripId }: { tripId: string }) {
   const q = useQuery({
     // A key of its own ("taste-votes", not the old "taste"): the answer is now a list, and a copy of the old
     // answer saved on a device for offline use is a page object, which would be read back in its place.
-    queryKey: ["trip-activities", tripId, "taste-votes"],
+    queryKey: keys.tasteVotes(tripId),
     // Every idea anyone has voted on. It used to take the first hundred of the group's ideas, best-liked first:
     // on a trip with more than that, everything the group said no to fell off the end and "Everyone passes"
     // stayed empty.
@@ -190,17 +191,17 @@ export function GroupTaste({ tripId }: { tripId: string }) {
     <div className="space-y-5 rounded-2xl border border-line bg-card p-4 sm:p-5" data-testid="group-taste">
       <div>
         <h2 className="text-sm font-semibold">Where the group agrees</h2>
-        <p className="text-xs text-ink-soft">From everyone&apos;s yes and no counts. Nobody&apos;s individual votes are shown.</p>
+        <p className="text-xs text-ink-soft">Built from everyone&apos;s yes and no counts. I never show who voted which way.</p>
       </div>
       {q.isPending ? <Spinner label="Counting votes" /> : null}
       {points.length ? (
         <ConsensusChart points={points} />
       ) : !q.isPending ? (
-        <p className="rounded-xl bg-paper px-3 py-6 text-center text-sm text-ink-soft">No votes yet. Swipe a few ideas and the chart fills in.</p>
+        <p className="rounded-xl bg-paper px-3 py-6 text-center text-sm text-ink-soft">No votes yet. Vote on a few ideas and I&apos;ll fill in the chart.</p>
       ) : null}
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-ok">Everyone loves</h3>
+          <h3 className="mb-1.5 text-xs font-semibold text-ok">Everyone loves</h3>
           <ol className="space-y-1 text-sm" data-testid="loved">
             {loved.slice(0, 5).map((p) => (
               <li key={p.id} className="flex justify-between gap-2">
@@ -212,7 +213,7 @@ export function GroupTaste({ tripId }: { tripId: string }) {
           </ol>
         </div>
         <div>
-          <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-warn">Splits the group</h3>
+          <h3 className="mb-1.5 text-xs font-semibold text-warn">Splits the group</h3>
           <ol className="space-y-1 text-sm" data-testid="split">
             {split.slice(0, 5).map((p) => (
               <li key={p.id} className="flex justify-between gap-2">

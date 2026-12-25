@@ -1,4 +1,4 @@
-import type { Area, AreaStay, DataSourcesResponse, Hotel, HotelSuggestionsResponse, StayCellsResponse } from "@trippr/contracts";
+import type { Area, AreaStay, DataSourcesResponse, Hotel, HotelSuggestionsResponse, StayCellsResponse } from "@gadaboo/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { localStore } from "../src/services/catalogue/bundle";
 import { runLoadJob } from "../src/services/catalogue/job";
@@ -246,12 +246,12 @@ describe("who can read it", () => {
     expect((await owner.api.get(`/areas/area-nope/stay`)).status).toBe(404);
   });
 
-  it("lets viewers and editors read, and the read-only demo visitor too", async () => {
+  it("lets viewers and editors read, and keeps the public demo (which only opens its sample trip) out", async () => {
     expect((await viewer.api.get<AreaStay>(`/areas/${SHIBUYA}/stay`)).body.score).toBe(59.9);
     expect((await editor.api.get(`/areas/${SHIBUYA}/hotel-suggestions`)).status).toBe(200);
     expect((await cells("city=TYO", viewer)).status).toBe(200);
     const demo = client(h.app, (await client(h.app).post("/auth/demo")).body.token);
-    expect((await demo.get(`/areas/${SHIBUYA}/stay`)).status).toBe(200);
+    expect((await demo.get(`/areas/${SHIBUYA}/stay`)).status).toBe(404);
   });
 });
 
@@ -288,7 +288,8 @@ describe("what the group wrote stays", () => {
   });
 
   it("a newer bundle refreshes, removes and clears, and never touches the group's hotel or its stay", async () => {
-    const stops = (await owner.api.get<{ stops: { id: string; city: { code: string } }[]; route: { version: number } }>(`/routes/route-main`)).body;
+    // The made-up trip's own routes skip Tokyo; its Japan rail sample route starts there.
+    const stops = (await owner.api.get<{ stops: { id: string; city: { code: string } }[]; route: { version: number } }>(`/routes/route-japan-rail`)).body;
     const tyo = stops.stops.find((s) => s.city.code === "TYO")!;
     const shortlisted = await editor.api.put(`/stops/${tyo.id}/stays/${ownHotel}`, { status: "chosen", version: stops.route.version });
     expect(shortlisted.status).toBe(200);
@@ -373,7 +374,7 @@ describe("the bundle the pipeline's golden test writes", () => {
     const c = await card(SHIBUYA);
     expect(c).toMatchObject({ availability: "market", cityCovered: true, snapshotDate: "2026-09-25" });
     expect(c.parts.find((p) => p.key === "centrality")!.score).not.toBeNull();
-    expect(c.coverage!.note).toBe("Inside Airbnb covers 2 of 108 cities");
+    expect(c.coverage!.note).toBe("Inside Airbnb covers 2 of 208 cities");
     expect((await card("area-bjs-sanlitun")).availability).toBe("none");
     expect((await suggestions("area-tyo-asakusa")).total).toBe(3);
     const again = await load({ store });

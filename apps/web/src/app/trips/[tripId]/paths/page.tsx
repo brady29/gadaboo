@@ -1,7 +1,7 @@
 "use client";
 
-import type { City, PathLeg } from "@trippr/contracts";
-import { shortDate } from "@trippr/rules";
+import type { City, PathLeg } from "@gadaboo/contracts";
+import { shortDate } from "@gadaboo/rules";
 import { useParams } from "next/navigation";
 import { Fragment, useEffect, useState } from "react";
 import { CityField } from "@/components/city-field";
@@ -28,7 +28,7 @@ type Query = { from: City; to: City; by: string; railOnly: boolean };
 
 /**
  * "Is there a train at all?": the fastest, cheapest or simplest way between two cities over the train and flight
- * links Trippr has on file. The cities are searched by name; nobody has to know that Xi'an is SIA.
+ * links Gadaboo has on file. The cities are searched by name; nobody has to know that Xi'an is SIA.
  */
 function Paths({ tripId }: { tripId: string }) {
   const trip = useTrip(tripId);
@@ -61,7 +61,7 @@ function Paths({ tripId }: { tripId: string }) {
 
   return (
     <>
-      <BoardHeader eyebrow={`${trip.data?.trip.name ?? "Trip"} · trains and flights on file`} title="Find a path" doc={["Find a path", trip.data?.trip.name]} width="max-w-3xl" />
+      <BoardHeader title="Find a path" doc={["Find a path", trip.data?.trip.name]} width="max-w-3xl" />
       <main className="mx-auto max-w-3xl space-y-5 px-4 py-5 sm:px-6">
         <form
           className="space-y-3 rounded-2xl border border-line bg-card p-4 sm:p-5"
@@ -125,7 +125,7 @@ function Paths({ tripId }: { tripId: string }) {
           </div>
           {same ? <p className="text-xs text-warn">Pick two different cities.</p> : null}
           <p className="text-xs text-ink-faint">
-            This searches the train and flight links Trippr has on file (mostly East and South-East Asia so far), not every timetable. For any pair of
+            I search the train and flight links I have on file (mostly East and South-East Asia so far), not every timetable. For any pair of
             cities, &ldquo;Best way here&rdquo; on a stop compares the ways to travel.
           </p>
         </form>
@@ -139,7 +139,7 @@ function Paths({ tripId }: { tripId: string }) {
             </p>
             <p className="mt-1 text-sm text-ink-soft">
               {path.data.railOnly ? "Try again without “By train only”. " : ""}
-              That means Trippr has no stored link for it, not that you can&apos;t get there.
+              That means I have no stored link for it, not that you can&apos;t get there.
             </p>
           </div>
         ) : null}
@@ -151,15 +151,15 @@ function Paths({ tripId }: { tripId: string }) {
               </div>
               <dl className="flex gap-5 font-mono text-xs">
                 <div>
-                  <dt className="text-[10px] uppercase tracking-[0.16em] text-amber-soft/70">Time</dt>
+                  <dt className="text-xs text-amber-soft/70">Time</dt>
                   <dd className="text-amber">{path.data.totalMinutes != null ? fmt(path.data.totalMinutes) : "unknown"}</dd>
                 </div>
                 <div>
-                  <dt className="text-[10px] uppercase tracking-[0.16em] text-amber-soft/70">Cost</dt>
+                  <dt className="text-xs text-amber-soft/70">Cost</dt>
                   <dd className="text-amber">{path.data.totalCostCad != null ? `$${path.data.totalCostCad} CAD` : "unknown"}</dd>
                 </div>
                 <div>
-                  <dt className="text-[10px] uppercase tracking-[0.16em] text-amber-soft/70">Changes</dt>
+                  <dt className="text-xs text-amber-soft/70">Changes</dt>
                   <dd className="text-amber">{Math.max(0, path.data.legs.length - 1)}</dd>
                 </div>
               </dl>

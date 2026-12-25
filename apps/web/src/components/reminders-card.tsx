@@ -1,13 +1,15 @@
 "use client";
 
-import type { ReminderSettingsBody, RemindersView } from "@trippr/contracts";
+import type { ReminderSettingsBody, RemindersView } from "@gadaboo/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useToast } from "./toast";
+import { keys } from "@/lib/query-keys";
 
-function Switch({ on, onChange, label, disabled, testId }: { on: boolean; onChange: (on: boolean) => void; label: string; disabled?: boolean; testId?: string }) {
+/** An on-off switch, as on the reminders card and the notification settings. */
+export function Switch({ on, onChange, label, disabled, testId }: { on: boolean; onChange: (on: boolean) => void; label: string; disabled?: boolean; testId?: string }) {
   return (
     <button
       type="button"
@@ -19,7 +21,7 @@ function Switch({ on, onChange, label, disabled, testId }: { on: boolean; onChan
       data-testid={testId}
       className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50 ${on ? "bg-ok" : "bg-paper-2 ring-1 ring-line"}`}
     >
-      <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-card shadow transition-all ${on ? "left-[1.375rem]" : "left-0.5"}`} />
+      <span className={`absolute top-0.5 h-5 w-5 rounded-full shadow transition-all ${on ? "left-[1.375rem] bg-white" : "left-0.5 bg-ink-faint"}`} />
     </button>
   );
 }
@@ -32,12 +34,12 @@ export function RemindersCard({ tripId }: { tripId: string }) {
   const ready = useAuth().status === "signedIn";
   const qc = useQueryClient();
   const toast = useToast();
-  const key = ["reminders", tripId];
+  const key = keys.reminders(tripId);
   const q = useQuery({ queryKey: key, queryFn: () => api<RemindersView>(`/trips/${tripId}/reminders`), enabled: ready });
   const save = useMutation({
     mutationFn: (body: ReminderSettingsBody) => api<RemindersView>(`/trips/${tripId}/reminders`, { method: "PUT", body }),
     onSuccess: (data) => qc.setQueryData(key, data),
-    onError: (e) => toast(e instanceof Error ? e.message : "Couldn't save", "error"),
+    onError: (e) => toast(e instanceof Error ? e.message : "I couldn't save that", "error"),
   });
   const r = q.data;
   if (!r) return null;
@@ -55,7 +57,7 @@ export function RemindersCard({ tripId }: { tripId: string }) {
             <div className="font-medium">Group chat on Telegram</div>
             <div className="text-xs text-ink-soft">
               {!r.telegram.available ? (
-                "Not available yet: Trippr's Telegram bot isn't connected."
+                "Not available yet: my Telegram bot isn't connected."
               ) : r.telegram.chats ? (
                 `Goes to ${r.telegram.chats} linked chat${r.telegram.chats === 1 ? "" : "s"}.`
               ) : (
@@ -79,7 +81,7 @@ export function RemindersCard({ tripId }: { tripId: string }) {
           <div className="flex-1">
             <div className="font-medium">Email me</div>
             <div className="text-xs text-ink-soft">
-              {!r.email.available ? "Not available yet: Trippr can't send email here." : r.email.address ? `To ${r.email.address}.` : "Add an email to your account to get these."}
+              {!r.email.available ? "Not available yet: I can't send email from here." : r.email.address ? `To ${r.email.address}.` : "Add an email to your account to get these."}
             </div>
           </div>
           <Switch
@@ -91,9 +93,9 @@ export function RemindersCard({ tripId }: { tripId: string }) {
           />
         </div>
         <div className="rounded-xl bg-paper p-3" data-testid="reminders-today">
-          <div className="mb-1 font-mono text-[10px] uppercase tracking-[0.18em] text-ink-faint">Today</div>
+          <div className="mb-1 text-xs text-ink-faint">Today</div>
           {r.reminders.length === 0 ? (
-            <p className="text-xs text-ink-soft">Nothing to nudge about today, so nothing is sent.</p>
+            <p className="text-xs text-ink-soft">Nothing to nudge about today, so I won&apos;t send anything.</p>
           ) : (
             <ul className="space-y-2">
               {r.reminders.map((m) => (

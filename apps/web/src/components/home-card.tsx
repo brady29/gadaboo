@@ -1,7 +1,7 @@
 "use client";
 
-import type { RouteView } from "@trippr/contracts";
-import { dayDate, homeFlightLinks, shortDate, type AnchorState } from "@trippr/rules";
+import type { RouteView } from "@gadaboo/contracts";
+import { dayDate, homeFlightLinks, homeTheWayItCame, shortDate, tripShape, type AnchorState } from "@gadaboo/rules";
 import type { ReactNode } from "react";
 import { useCitySearch } from "@/lib/queries";
 import { BookingLinks } from "./booking-links";
@@ -39,6 +39,12 @@ export function HomeCard({
   const known = cities.data?.find((c) => c.code === homeName.toUpperCase() || c.name.toLowerCase() === homeName.toLowerCase());
   const homeCode = known?.code ?? "";
   const booked = view.homeLegs.some((l) => l.status === "booked");
+  // The modelled way home, for a ticket with no price yet; never shown once the cost is known money.
+  const { estimate } = view;
+  const homeEstimate = !estimate.homeTravelKnown && !estimate.notIncluded.includes("to_home") && estimate.homeTravel > 0 ? estimate.homeTravel : null;
+  // On a stay or a day trip the group goes home the way it came; on a tour, by plane unless tickets say otherwise.
+  const backMode = homeTheWayItCame(tripShape(view.trip), view.stops.length) ? (view.stops[0]?.arriveMode ?? "flight") : "flight";
+  const byAir = view.homeLegs.length ? view.homeLegs.some((l) => l.mode === "flight") : backMode === "flight";
   if (!last) return null;
   return (
     <section className="ticket grid grid-cols-1 sm:grid-cols-[104px_minmax(0,1fr)]" aria-label="Getting home" data-testid="home-card" data-fixed={Boolean(pin?.strength === "booked")}>
@@ -79,8 +85,10 @@ export function HomeCard({
           canEdit={canEdit}
           pricesOn={pricesOn}
           openNew={openNew}
+          estimateCad={homeEstimate}
+          mode={backMode}
         />
-        {!booked && homeName ? (
+        {!booked && homeName && byAir ? (
           <div onClickCapture={(e) => (e.target as HTMLElement).closest("a") && onSearch?.()}>
             <BookingLinks
               label="Search flights home:"

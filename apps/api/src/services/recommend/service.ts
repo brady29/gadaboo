@@ -1,14 +1,16 @@
-import type { Suggestion, SuggestionNotice, SuggestionsParams, SuggestionsResponse } from "@trippr/contracts";
+import type { Suggestion, SuggestionNotice, SuggestionsParams, SuggestionsResponse } from "@gadaboo/contracts";
 import type { FastifyBaseLogger } from "fastify";
 import type { Repositories } from "../../repositories";
 import type { Search } from "../search/service";
-import { suggestForCity, type Suggested } from "./core";
+import { suggestForCity, type QuizTaste, type Suggested } from "./core";
 
 export interface RecommendDeps {
   repos: Repositories;
   /** Where the stored place vectors come from (the search service's in-memory matrix). */
   search: Pick<Search, "vectorMatrix">;
   log: Pick<FastifyBaseLogger, "warn">;
+  /** The trip members' taste quizzes (spec feature 6); none when not given. */
+  quiz?: (tripId: string) => Promise<QuizTaste[]>;
 }
 
 export type Recommend = ReturnType<typeof createRecommend>;
@@ -24,7 +26,7 @@ export function noticeFor(
     if (result.known === 0) {
       return {
         code: "no_places",
-        message: `Trippr has no list of places for ${cityName} yet, so there is nothing to suggest. Add your own ideas below.`,
+        message: `Gadaboo has no list of places for ${cityName} yet, so there is nothing to suggest. Add your own ideas below.`,
       };
     }
     if ((result.unfiltered ?? 0) > 0) {
@@ -32,7 +34,7 @@ export function noticeFor(
     }
     return {
       code: "none_left",
-      message: `Nothing left to suggest in ${cityName}: your group has already planned, voted on or talked about every place Trippr knows there.`,
+      message: `Nothing left to suggest in ${cityName}: your group has already planned, voted on or talked about every place Gadaboo knows there.`,
     };
   }
   if (result.basis === "group_taste") return null;
@@ -45,7 +47,7 @@ export function noticeFor(
   if (result.liked > 0) {
     return {
       code: "no_taste",
-      message: `Trippr can't yet compare the places your group liked in ${cityName} with the rest, so these are the city's best-known places and the kinds of thing your group likes.`,
+      message: `Gadaboo can't yet compare the places your group liked in ${cityName} with the rest, so these are the city's best-known places and the kinds of thing your group likes.`,
     };
   }
   const elsewhere = result.likedTags.length ? ` leaning toward what your group liked elsewhere (${result.likedTags.join(", ")})` : "";
@@ -66,10 +68,17 @@ export function createRecommend(deps: RecommendDeps) {
   async function run(userId: string, stopId: string, params: SuggestionsParams, options: { record?: boolean } = {}): Promise<SuggestionsResponse | null> {
     const stop = await repos.recommend.stop(stopId);
     if (!stop) return null;
-    const [rows, otherTags, matrix] = await Promise.all([
+    const [rows, otherTags, matrix, quiz] = await Promise.all([
       repos.recommend.cityActivities(stop.tripId, stop.cityCode),
       repos.recommend.tagPreferences(stop.tripId, stop.cityCode),
       search.vectorMatrix(),
+      // The quiz only adds to the suggestions; if it can't be read they work as before.
+      deps.quiz
+        ? deps.quiz(stop.tripId).catch((error: unknown) => {
+            log.warn({ err: String(error) }, "could not read the members' taste quizzes");
+            return [];
+          })
+        : [],
     ]);
     const result = suggestForCity({
       cityName: stop.cityName,
@@ -77,6 +86,7 @@ export function createRecommend(deps: RecommendDeps) {
       otherTags,
       vectorOf: (id) => (matrix ? matrix.unitVector(id) : null),
       userId,
+      quiz,
       limit: params.limit,
       bestTime: params.bestTime,
       indoor: params.indoor,

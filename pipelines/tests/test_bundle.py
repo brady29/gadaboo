@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import logging
 import os
 import shutil
 from datetime import UTC, datetime
@@ -16,8 +17,9 @@ from pathlib import Path
 
 import duckdb
 import pytest
+from pydantic import ValidationError
 
-from trippr_data.bundle import (
+from gadaboo_data.bundle import (
     MANIFEST_FILE,
     PLACES_FILE,
     SOURCES_FILE,
@@ -27,40 +29,42 @@ from trippr_data.bundle import (
     read_places,
     verify_bundle,
 )
-from trippr_data.bundle_checks import (
+from gadaboo_data.bundle_checks import (
     BundleCheckContext,
+    bundle_checks,
     check_budget,
     check_coordinates,
     check_duplicates,
     check_ids,
     check_mix,
+    check_previous,
     check_provenance,
-    run_bundle_checks,
 )
-from trippr_data.bundle_enrichment import (
+from gadaboo_data.bundle_enrichment import (
     ENRICHMENT_FILE,
     ENRICHMENT_PARQUET_FILE,
     BundleEnrichment,
     check_enrichment,
-    read_enrichment,
+    load_enrichment,
 )
-from trippr_data.bundle_stay import (
+from gadaboo_data.bundle_stay import (
     HOTELS_FILE,
     STAY_UNIT_FILE,
     BundleHotel,
     BundleStayUnit,
     check_stay_bundle,
-    read_jsonl_gz,
 )
-from trippr_data.checks import check
-from trippr_data.cities import load_cities, load_countries
-from trippr_data.curation import curate, load_curation_config
-from trippr_data.layout import bundle_dir
-from trippr_data.match import match
-from trippr_data.stay import checks as stay_checks
-from trippr_data.stay.config import load_stay_config
-from trippr_data.stay.layout import curated_stay_dir, stay_staging_dir
-from trippr_data.taxonomy import load_taxonomy
+from gadaboo_data.checks import check
+from gadaboo_data.cities import load_cities, load_countries
+from gadaboo_data.curation import curate, load_curation_config
+from gadaboo_data.files import read_jsonl_gz
+from gadaboo_data.layout import bundle_dir, curated_file, curated_stay_dir, stay_staging_dir, stay_table
+from gadaboo_data.match import match
+from gadaboo_data.quality import run_checks
+from gadaboo_data.stay import checks as stay_checks
+from gadaboo_data.stay.config import load_stay_config
+from gadaboo_data.taxonomy import load_taxonomy
+from gadaboo_data.wire import utf16_len
 
 from .conftest import FIXTURE_DATE, FIXTURES
 from .enrichment_fixture import MODEL, write_fixture_enrichment, write_fixture_eval
@@ -173,7 +177,7 @@ def test_places_round_trip_with_provenance(built):
 def test_enrichment_is_bundled_with_provenance(built):
     _, path, manifest = built
     places = read_places(path / PLACES_FILE)
-    items = read_enrichment(path / ENRICHMENT_FILE)
+    items = read_jsonl_gz(path / ENRICHMENT_FILE, BundleEnrichment)
     ids = [p.id for p in places]
     assert [i.id for i in items] == [i for i in ids if i in {e.id for e in items}]  # same order as the places
     assert 0 < len(items) < len(places)
@@ -212,6 +216,8 @@ def test_a_bundle_without_enrichment_has_no_enrichment_files(staged_out, tmp_pat
     path, manifest = build_bundle(out, FIXTURE_DATE, registry=registry, config=golden_config(), parquet=False)
     assert manifest.enrichment is None and "enrich" not in manifest.evals
     assert not (path / ENRICHMENT_FILE).exists()
+    # Absent means left out, as for stay and covers: never "enrichment": null.
+    assert "enrichment" not in json.loads((path / MANIFEST_FILE).read_text(encoding="utf-8"))
     assert "enrichment.summary_provenance" not in {r.name for r in manifest.checks.results}
 
 
@@ -280,7 +286,7 @@ def test_hotels_are_capped_per_area(staged_out, stay_out, tmp_path, registry, mo
     out = matched_copy(staged_out, tmp_path, registry)
     curate(out, FIXTURE_DATE, config=golden_config())
     with_stay_tables(out, stay_out, registry)
-    from trippr_data.bundle_stay import load_hotels
+    from gadaboo_data.bundle_stay import load_hotels
 
     everything, in_areas = load_hotels(out, FIXTURE_DATE, 1000)
     capped, total = load_hotels(out, FIXTURE_DATE, 1)
@@ -403,6 +409,135 @@ def test_missing_staging_checks_only_warn(staged_out, tmp_path, registry):
     assert status["staging.checks"] == "warn" and manifest.checks.passed
 
 
+# --- rows that break the format ---------------------------------------------------------------------
+
+
+def rewrite_parquet(path: Path, select: str) -> None:
+    """Replace a Parquet file with `select` over it (the placeholder {src} is the file)."""
+    tmp = path.with_suffix(".tmp.parquet")
+    con = duckdb.connect()
+    con.execute(f"COPY ({select.format(src=f"read_parquet('{path.as_posix()}')")}) TO '{tmp.as_posix()}'")
+    con.close()
+    tmp.replace(path)
+
+
+def test_a_row_the_load_job_would_refuse_fails_the_bundle(staged_out, stay_out, tmp_path, registry):
+    """Each of these passed the pipeline's own checks once and was then refused by the API's schema at load:
+    a source record with no fetch time, a place name over 300 characters, a summary over 140 and a hotel
+    with six stars. Now the row is left out and the bundle fails `contract.rows`."""
+    out = matched_copy(staged_out, tmp_path, registry)
+    cfg = golden_config()
+    curate(out, FIXTURE_DATE, config=cfg)
+    write_fixture_enrichment(out, FIXTURE_DATE)
+    with_stay_tables(out, stay_out, registry)
+    _, good = build_bundle(out, FIXTURE_DATE, registry=registry, config=cfg, parquet=False)
+    assert {r.name: r.status for r in good.checks.results}["contract.rows"] == "pass"
+
+    curated = curated_file(out, FIXTURE_DATE)
+    places = read_places(bundle_dir(out, FIXTURE_DATE) / PLACES_FILE)
+    no_time, long_name = places[0].id, places[1].id
+    rewrite_parquet(
+        curated,
+        f"""SELECT * REPLACE (
+              CASE WHEN place_id = '{long_name}' THEN repeat('x', 301) ELSE name END AS name,
+              CASE WHEN place_id = '{no_time}'
+                   THEN list_transform(sources, lambda s: struct_update(s, fetched_at := NULL))
+                   ELSE sources END AS sources)
+            FROM {{src}}""",
+    )
+    enriched_ids = [e.id for e in load_enrichment(out, FIXTURE_DATE, [p.id for p in places]).rows]
+    wordy = next(i for i in enriched_ids if i not in (no_time, long_name))
+    rewrite_parquet(
+        out / "enriched" / FIXTURE_DATE / "enrichment.parquet",
+        f"SELECT * REPLACE (CASE WHEN place_id = '{wordy}' THEN repeat('y', 141) ELSE summary END AS summary) "
+        "FROM {src}",
+    )
+    hotel_table = stay_table(out, FIXTURE_DATE, "hotel")
+    grand = read_jsonl_gz(bundle_dir(out, FIXTURE_DATE) / HOTELS_FILE, BundleHotel)[0].id
+    rewrite_parquet(
+        hotel_table,
+        f"SELECT * REPLACE (CASE WHEN hotel_id = '{grand}' THEN 6 ELSE stars END AS stars) FROM {{src}}",
+    )
+
+    path, manifest = build_bundle(out, FIXTURE_DATE, registry=registry, config=cfg, parquet=False)
+    assert not manifest.checks.passed
+    contract = next(r for r in manifest.checks.results if r.name == "contract.rows")
+    assert contract.status == "fail" and "4 rows" in contract.detail
+    examples = " ".join(contract.data["examples"])
+    assert f"{PLACES_FILE} {no_time}: sources.0.fetched_at" in examples
+    assert f"{PLACES_FILE} {long_name}: name" in examples
+    assert f"{ENRICHMENT_FILE} {wordy}: summary" in examples
+    assert f"{HOTELS_FILE} {grand}: stars" in examples
+    # What was written still parses: the rows that broke the format are not in it.
+    assert {no_time, long_name}.isdisjoint(p.id for p in read_places(path / PLACES_FILE))
+    assert wordy not in {e.id for e in read_jsonl_gz(path / ENRICHMENT_FILE, BundleEnrichment)}
+    assert grand not in {h.id for h in read_jsonl_gz(path / HOTELS_FILE, BundleHotel)}
+    assert verify_bundle(path).checks.passed is False
+
+
+def test_a_summary_zod_counts_as_too_long_fails_the_bundle(staged_out, tmp_path, registry):
+    """zod's `.max(140)` counts UTF-16 code units, so an emoji counts twice. This summary is 71 characters
+    (code points) but 142 units: the pipeline used to pass it and the load job refused it. Now the pipeline
+    counts as zod does, and the row fails `contract.rows` instead of reaching the loader."""
+    summary = "\N{MOUNT FUJI}" * 71
+    assert len(summary) == 71 and utf16_len(summary) == 142
+    out = matched_copy(staged_out, tmp_path, registry)
+    cfg = golden_config()
+    curate(out, FIXTURE_DATE, config=cfg)
+    write_fixture_enrichment(out, FIXTURE_DATE)
+    build_bundle(out, FIXTURE_DATE, registry=registry, config=cfg, parquet=False)
+    places = read_places(bundle_dir(out, FIXTURE_DATE) / PLACES_FILE)
+    wordy = load_enrichment(out, FIXTURE_DATE, [p.id for p in places]).rows[0].id
+    rewrite_parquet(
+        out / "enriched" / FIXTURE_DATE / "enrichment.parquet",
+        f"SELECT * REPLACE (CASE WHEN place_id = '{wordy}' THEN '{summary}' ELSE summary END AS summary) "
+        "FROM {src}",
+    )
+
+    path, manifest = build_bundle(out, FIXTURE_DATE, registry=registry, config=cfg, parquet=False)
+    contract = next(r for r in manifest.checks.results if r.name == "contract.rows")
+    assert contract.status == "fail" and not manifest.checks.passed
+    assert contract.data["examples"] == [
+        f"{ENRICHMENT_FILE} {wordy}: summary: Value error, 142 UTF-16 code units; at most 140 "
+        "(the reader counts as JavaScript does)"
+    ]
+    assert wordy not in {e.id for e in read_jsonl_gz(path / ENRICHMENT_FILE, BundleEnrichment)}
+
+
+def test_string_limits_count_utf16_units_as_zod_does():
+    """Every `.max()` zod applies to a bundle string, the pipeline applies in UTF-16 units: an astral character
+    counts twice, a CJK one once (so CJK text keeps the same room as English)."""
+    enriched(1, summary="\N{CJK UNIFIED IDEOGRAPH-5BFA}" * 140)  # 140 units: accepted
+    with pytest.raises(ValidationError, match="UTF-16"):
+        enriched(1, summary="\N{GRINNING FACE}" * 70 + "x")
+    with pytest.raises(ValidationError, match="UTF-16"):
+        place(1, name="\N{GRINNING FACE}" * 151)
+
+
+def test_the_models_are_as_strict_as_the_load_job():
+    for over in (
+        {"id": "act-1"},
+        {"id": "cat-ABC"},
+        {"tag": "shopping"},
+        {"name": ""},
+        {"city_code": "tyo"},
+        {"confidence": 1.5},
+        {"sources": [{**place(1).sources[0].model_dump(), "fetched_at": ""}]},
+        {"sources": [{**place(1).sources[0].model_dump(), "fetched_at": "2026-11-18T00:00:00+00:00"}]},
+        {"sources": [{**place(1).sources[0].model_dump(), "licence": ""}]},
+    ):
+        with pytest.raises(ValueError):
+            place(1, **over)
+    for over in (
+        {"id": "golden-1"},
+        {"tags": ["a", "b", "c", "d", "e"]},
+        {"summary": "x" * 141},
+        {"provenance": {"enriched_at": ""}},
+    ):
+        with pytest.raises(ValueError):
+            enriched(1, **over)
+
+
 # --- individual checks ----------------------------------------------------------------------------
 
 
@@ -490,6 +625,11 @@ def test_ids_and_duplicates(bctx):
     assert statuses(check_ids([place(1), place(1)], bctx))["places.unique_ids"] == "fail"
     near = [place(1), place(2, name="PLACE 1", lat=place(1).lat + 0.0002, id="cat-b")]  # 22 m apart
     assert statuses(check_duplicates(near, bctx))["duplicates.name_50m"] == "fail"
+    folded = [
+        place(1, name="Weiße Kirche"),
+        place(2, name="WEISSE KIRCHE", lat=place(1).lat + 0.0002, id="cat-b"),
+    ]
+    assert statuses(check_duplicates(folded, bctx))["duplicates.name_50m"] == "fail"  # equal under casefold
     far = [place(1), place(2, name="Place 1", lat=place(1).lat + 0.01, id="cat-b")]
     assert statuses(check_duplicates(far, bctx))["duplicates.name_50m"] == "pass"
 
@@ -501,6 +641,19 @@ def test_coordinates(bctx):
     }
     osaka_in_tokyo = place(2, lat=34.69, lon=135.50)
     assert statuses(check_coordinates([osaka_in_tokyo], bctx))["coordinates.city_radius"] == "fail"
+    # A stage tolerates a small share outside the country's box; in the bundle one place fails it.
+    many = [place(i, id=f"cat-{i}") for i in range(1, 2001)]
+    beijing = place(1, id="cat-far", lat=39.9042, lon=116.4074)
+    assert statuses(check_coordinates([*many, beijing], bctx))["coordinates.country_bbox"] == "fail"
+
+
+def test_the_count_against_the_last_bundle_only_warns(bctx):
+    places = [place(i, id=f"cat-{i}") for i in range(1, 11)]
+    assert statuses(check_previous(places, bctx))["places.vs_previous"] == "info"
+    bctx.previous = {"counts": {"places": 12}}
+    assert statuses(check_previous(places, bctx))["places.vs_previous"] == "pass"
+    bctx.previous = {"counts": {"places": 1000}}  # a stage fails on a move this large; the bundle warns
+    assert statuses(check_previous(places, bctx))["places.vs_previous"] == "warn"
 
 
 def test_budget_and_mix(bctx):
@@ -514,7 +667,9 @@ def test_budget_and_mix(bctx):
 
 def test_a_crashing_check_is_a_failed_check(bctx):
     bctx.config = None  # type: ignore[assignment]
-    assert statuses(run_bundle_checks([place(1)], bctx))["check_budget"] == "fail"
+    outcome = run_checks(bundle_checks([place(1)], bctx), log=logging.getLogger(__name__))
+    assert not outcome.passed
+    assert statuses(outcome.results)["check_budget"] == "fail"
 
 
 # --- the committed golden bundle -----------------------------------------------------------------

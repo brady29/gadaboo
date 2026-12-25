@@ -1,5 +1,5 @@
-import type { Leg, RouteView, StopStay, StopView } from "@trippr/contracts";
-import { addDays, daysBetween, type Itinerary, type ItineraryDay, type ItineraryItem } from "@trippr/rules";
+import type { Leg, RouteView, StopStay, StopView } from "@gadaboo/contracts";
+import { addDays, daysBetween, type Itinerary, type ItineraryDay, type ItineraryItem } from "@gadaboo/rules";
 
 /**
  * "Today" on the road: one day of the current route as the group lives it.
@@ -72,7 +72,9 @@ export function todayPlan(
   const day = i >= 0 ? days[i]! : null;
   const stopById = new Map(view.stops.map((s) => [s.id, s]));
 
-  const tonightStop = day?.stopId ? stopById.get(day.stopId) : undefined;
+  // A day stop (0 nights) owns its day in the itinerary, but nobody sleeps there.
+  const dayStop = day?.stopId ? stopById.get(day.stopId) : undefined;
+  const tonightStop = dayStop && dayStop.nights > 0 ? dayStop : undefined;
   const tonight: TonightStay | null = tonightStop
     ? {
         stop: tonightStop,

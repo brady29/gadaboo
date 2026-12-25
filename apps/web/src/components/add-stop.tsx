@@ -1,6 +1,6 @@
 "use client";
 
-import type { City, StopView } from "@trippr/contracts";
+import type { City, StopView } from "@gadaboo/contracts";
 import {
   ARRIVE_MODES,
   bestInsertion,
@@ -12,12 +12,13 @@ import {
   type ArriveMode,
   type InsertPlan,
   type NightsChange,
-} from "@trippr/rules";
+} from "@gadaboo/rules";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useCitySearch } from "@/lib/queries";
 import { TownRows, useTownLookup } from "./town-lookup";
 import { MODE_LABEL } from "./stop-card";
 import { Button, Input, Select } from "./ui";
+import { CityGuideBadge } from "./city-guide";
 
 function useDebounced<T>(value: T, ms = 200) {
   const [v, setV] = useState(value);
@@ -31,7 +32,7 @@ function useDebounced<T>(value: T, ms = 200) {
 const km = (n: number) => `${n.toLocaleString("en-CA")} km`;
 
 /**
- * Add-stop search: pick a city, and Trippr suggests where it fits on the map
+ * Add-stop search: pick a city, and Gadaboo suggests where it fits on the map
  * (the least backtracking) and how many nights, then shows what adding it
  * does to the dates and bookings before anything is saved.
  */
@@ -48,7 +49,8 @@ export function AddStop({
   pending: boolean;
   /** What adding this city at this position does to the bookings (from the rules engine). */
   plan: (city: City, nights: number, position: number) => InsertPlan;
-  onAdd: (input: { cityCode: string; nights: number; arriveMode: ArriveMode; position: number }, trade?: NightsChange[]) => void;
+  /** `city` is the city as the search found it, so the new Stop can show before the server answers. */
+  onAdd: (input: { cityCode: string; nights: number; arriveMode: ArriveMode; position: number }, trade: NightsChange[] | undefined, city: City) => void;
 }) {
   const listId = useId();
   const [q, setQ] = useState("");
@@ -98,7 +100,7 @@ export function AddStop({
   const submit = () => {
     if (!city) return;
     const trade = preview?.impact.breaks.length ? preview.trades[choice]?.changes : undefined;
-    onAdd({ cityCode: city.code, nights, arriveMode: mode, position: at }, trade);
+    onAdd({ cityCode: city.code, nights, arriveMode: mode, position: at }, trade, city);
     setCity(null);
     setQ("");
     setPosition(-1);
@@ -173,6 +175,7 @@ export function AddStop({
                   >
                     <span className="w-10 font-mono text-xs font-semibold">{c.code}</span>
                     <span className="flex-1">{c.name}</span>
+                    <CityGuideBadge guide={c.guide} />
                     <span className="text-xs text-ink-faint">{c.countryName}</span>
                   </button>
                 </li>
@@ -243,7 +246,7 @@ export function AddStop({
           </p>
           {fit.nearest && fit.nearest.km < 80 ? (
             <p className="text-ink-soft">
-              {city.name} is about {km(fit.nearest.km)} from {name(fit.nearest.index)}, so 1 night is suggested; a day trip from there could work too.
+              {city.name} is about {km(fit.nearest.km)} from {name(fit.nearest.index)}, so I&apos;d suggest 1 night. A day trip from there could work too.
             </p>
           ) : null}
           {preview.impact.breaks.length ? (

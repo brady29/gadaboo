@@ -12,16 +12,18 @@ import {
   type InvitePreview,
   type RouteView,
   type TripDetail,
-} from "@trippr/contracts";
+} from "@gadaboo/contracts";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../app";
 import { namesFor } from "../demo";
-import { badRequest, inviteExpired, notFound } from "../errors";
-import { addDays, budgetPerPerson, draftRoute, mustDoDay, travelOptions } from "@trippr/rules";
-import { placeFacts } from "../services/setup/tools";
-import { newId, newToken } from "../ids";
+import { badRequest, inviteExpired, notFound, tripChanged } from "../errors";
+import { budgetPerPerson, draftRoute, tripShape } from "@gadaboo/rules";
+import { arriveModes } from "../services/leg-evidence";
+import { AiLimitError } from "../services/ai-budget";
+import { newToken } from "../ids";
 import { buildRouteView, summarize } from "../services/route-view";
+import { checkGuestTripLimit } from "../services/guests/access";
 
 const idParams = z.object({ id: z.string().min(1) });
 
@@ -34,7 +36,10 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
     return buildRouteView(stored, role);
   }
 
-  app.get("/trips", async (req) => repos.trips.listForUser(ctx.user(req).id));
+  app.get("/trips", async (req) => {
+    const trips = await repos.trips.listForUser(ctx.user(req).id);
+    return trips.map((t) => (config.DEMO_TRIP_ID && t.id === config.DEMO_TRIP_ID ? { ...t, demo: true } : t));
+  });
 
   /**
    * A new trip. With must-dos (fixed-date things in cities), the first route is
@@ -46,6 +51,7 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
   app.post("/trips", async (req, reply) => {
     const user = ctx.user(req);
     const body = ctx.parse(createTripBody, req.body);
+    await checkGuestTripLimit(repos, user);
     const mustDos = body.mustDos ?? [];
     const unknown = (await Promise.all(mustDos.map(async (m) => ((await repos.cities.get(m.cityCode)) ? null : m.cityCode)))).filter(Boolean);
     if (unknown.length) throw badRequest(`Unknown city ${unknown.join(", ")}`);
@@ -53,8 +59,11 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
     if (body.homeCityCode && !homeCity) throw badRequest(`Unknown city ${body.homeCityCode}`);
     const setup = body.setup ?? null;
     const travellers = body.travellers ?? 1;
+    // A day trip is home the same day unless the group said otherwise.
+    const latestReturn = body.latestReturn ?? (body.shape === "day" ? body.startDate : undefined);
     const { id, routeId } = await repos.trips.create(user.id, {
       ...body,
+      latestReturn,
       homeCity: body.homeCity ?? homeCity?.name,
       home: homeCity ? { code: homeCity.code, lat: homeCity.lat, lon: homeCity.lon } : null,
       budgetPerPerson: setup ? budgetPerPerson(setup.budget, travellers) : null,
@@ -65,35 +74,27 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
       reply.status(201);
       return { id, routeId, missed: [], setup: "ready" as const };
     }
-    const draft = draftRoute(body.startDate, mustDos, body.latestReturn ?? null);
-    const facts = await placeFacts(ctx.db, [...new Set(draft.stops.map((s) => s.cityCode))]);
-    let version = 0;
-    const stopIds: string[] = [];
-    for (const [order, stop] of draft.stops.entries()) {
-      const stopId = newId("st");
-      stopIds.push(stopId);
-      // The first stop is reached by air; later ones by whatever suits the distance (a train Osaka to Kyoto, a flight Seoul to Osaka).
-      const prev = order > 0 ? facts.get(draft.stops[order - 1]!.cityCode) : undefined;
-      const here = facts.get(stop.cityCode);
-      const arriveMode = !prev || !here ? "flight" : (travelOptions(prev, here, [], { travellers: body.travellers ?? 1 })[0]?.arriveMode ?? "flight");
-      const next = await repos.routes.addStop(
-        routeId,
-        version,
-        { id: stopId, cityCode: stop.cityCode, nights: stop.nights, arriveMode, order },
-        stopIds.map((sid, i) => ({ id: sid, order: i })),
-      );
-      if (next === null) break;
-      version = next;
-      for (const m of stop.mustDos) {
-        const activityId = await repos.activities.create(user.id, {
-          tripId: id,
-          cityCode: m.cityCode,
-          title: m.title,
-          tags: ["must-do"],
-          when: m.from === m.to ? { on: m.from } : { from: m.from, to: m.to },
-        });
-        const arrive = addDays(body.startDate, draft.stops.slice(0, order).reduce((n, x) => n + x.nights, 0));
-        await repos.routes.plan(stopId, activityId, { day: mustDoDay(arrive, stop.nights, m.from) });
+    const draft = draftRoute(body.startDate, mustDos, latestReturn ?? null, body.shape ?? null);
+    if (draft.stops.length) {
+      try {
+        const modes = await arriveModes(
+          repos.travel,
+          draft.stops.map((s) => s.cityCode),
+          { date: body.startDate, travellers, cabin: body.styleFlight ?? 1 },
+        );
+        // Laid out as the owner through the app's own routes; a conflict is an error, not a half-drafted route.
+        const owner = await ctx.members.as({ id: user.id, name: user.name ?? null, isDemo: user.isDemo });
+        const laid = await owner.layOut(
+          routeId,
+          { startDate: body.startDate, stops: draft.stops.map((s, i) => ({ cityCode: s.cityCode, nights: s.nights, arriveMode: modes[i], mustDos: s.mustDos })) },
+          "latest",
+        );
+        const failed = laid.mustDos.failed[0];
+        if (failed) throw failed.error;
+      } catch (error) {
+        // The caller never hears of a trip whose first route failed, so nothing of it is kept.
+        await repos.trips.remove(id).catch((err: unknown) => ctx.log.warn({ err, tripId: id }, "couldn't remove a new trip whose route failed"));
+        throw error;
       }
     }
     reply.status(201);
@@ -111,18 +112,27 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
   /**
    * Plans the trip from its quiz: a route with nights, neighbourhoods to stay in, ideas to swipe on, flight
    * estimates and a budget check. The owner can send new answers to plan again (a second plan goes on a new route).
+   * 409 while another run is going.
    */
   app.post("/trips/:id/setup", async (req) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     await guards.trip(user, id, "owner");
     const body = ctx.parse(z.object({ answers: tripSetupBody.optional() }), req.body);
-    if (body.answers) {
-      const stored = await repos.setup.get(id);
-      const previous = stored?.answers ? (JSON.parse(stored.answers) as { mustDos?: unknown[] }) : {};
-      await repos.setup.save(id, { state: "ready", answers: JSON.stringify({ ...body.answers, mustDos: previous.mustDos ?? [] }) });
+    // A plan by the Model is one setup from today's allowance (taken before the claim); the rules planner is free, so
+    // once the allowance is used (or guests are paused) the trip is planned by the rules rather than not at all.
+    let rulesBecause: string | null = null;
+    if (ctx.setup.usesModel) {
+      try {
+        await ctx.ai.charge(user, "setup");
+      } catch (error) {
+        if (!(error instanceof AiLimitError)) throw error;
+        rulesBecause = error.message;
+      }
     }
-    return ctx.setup.run(id, user.id);
+    // New answers are saved by the run's claim, so a run already going keeps its answers (and this one gets a 409).
+    const prepared = await ctx.setup.prepare(id, user.id, body.answers, { rulesBecause });
+    return rulesBecause ? ctx.setup.run(prepared) : ctx.ai.run(user, "setup", () => ctx.setup.run(prepared));
   });
 
   /** Countries by name, for the trip setup "where" box. */
@@ -161,9 +171,46 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
       home = { code: city.code, lat: city.lat, lon: city.lon };
       if (!patch.homeCity) patch.homeCity = city.name;
     }
-    await repos.trips.patch(id, { ...patch, home });
+    // An edit to the dates or the shape must leave them agreeing once merged with what is stored, as they must when
+    // a trip is made. Other edits (the group size, the home city, archiving) never trip over dates saved earlier.
+    let guard: { startDate: string; latestReturn: string | null; shape: string | null } | undefined;
+    if (patch.startDate !== undefined || patch.latestReturn !== undefined || patch.shape !== undefined) {
+      const stored = await repos.trips.get(id);
+      if (!stored) throw notFound("Trip");
+      const startDate = patch.startDate ?? stored.startDate;
+      const shape = patch.shape ?? tripShape(stored);
+      const wasSameDay = stored.latestReturn != null && stored.latestReturn === stored.startDate;
+      if (patch.latestReturn === undefined && wasSameDay) {
+        // A day trip moved to another day is still home that day; a trip that stops being a day trip has no home-by date.
+        if (shape === "day" && startDate !== stored.startDate) patch.latestReturn = startDate;
+        else if (shape !== "day") patch.latestReturn = null;
+      }
+      const latestReturn = patch.latestReturn !== undefined ? patch.latestReturn : (stored.latestReturn ?? null);
+      if (latestReturn && latestReturn < startDate) throw badRequest("The home-by date can't be before the start.");
+      if (latestReturn && latestReturn === startDate && shape !== "day") throw badRequest("Only a day trip comes home the day it starts.");
+      guard = { startDate: stored.startDate, latestReturn: stored.latestReturn ?? null, shape: stored.shape ?? null };
+    }
+    // Checked against the stored dates: if someone changed them meanwhile, nothing is written.
+    if (!(await repos.trips.patch(id, { ...patch, home }, guard)) && guard) throw tripChanged();
     ctx.notify(id, { kind: "trip" }, user.id);
     return repos.trips.get(id);
+  });
+
+  /**
+   * An owner deletes the trip for everyone, with everything in it. It can't be undone (archiving is the gentle
+   * way to put a trip away). The demo's trip can't be deleted: the demo sign-in opens it.
+   */
+  app.delete("/trips/:id", async (req, reply) => {
+    const user = ctx.user(req);
+    const { id } = ctx.parse(idParams, req.params);
+    await guards.trip(user, id, "owner");
+    if (config.DEMO_TRIP_ID && id === config.DEMO_TRIP_ID) throw badRequest("This is the demo's trip, so it can't be deleted. Archive it instead.");
+    await repos.trips.remove(id);
+    // The bytes of its chat photos go too. The trip is already gone, so a failure here only leaves bytes behind.
+    await ctx.files?.removeTrip(id).catch((err: unknown) => req.log.warn({ err: String(err), tripId: id }, "trip delete: removing its files failed"));
+    // Anyone with it open is sent back to their trips.
+    ctx.notify(id, { kind: "deleted" }, user.id);
+    reply.status(204);
   });
 
   /** Owner changes a member's role. */

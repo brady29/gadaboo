@@ -1,4 +1,4 @@
-import type { ActivityEnrichment, BestTime, DataEnrichmentView, EnrichEvalView, PriceLevel } from "@trippr/contracts";
+import type { ActivityEnrichment, BestTime, DataEnrichmentView, EnrichEvalView, PriceLevel } from "@gadaboo/contracts";
 
 /** Labels and small helpers for the AI-written fields on activities (the enrichment stage). */
 
@@ -73,7 +73,7 @@ export function enrichmentBadges(e: ActivityEnrichment | undefined): Badge[] {
 /** "Written by gemini-3.1-flash-lite on 2026-11-18" for the label's tooltip. */
 export function provenanceNote(e: ActivityEnrichment): string {
   const when = e.enrichedAt ? ` on ${e.enrichedAt.slice(0, 10)}` : "";
-  return e.model ? `Written by ${e.model}${when}. It can be wrong; check before you rely on it.` : "It can be wrong; check before you rely on it.";
+  return e.model ? `Written by ${e.model}${when}. It can be wrong, so check before you rely on it.` : "It can be wrong, so check before you rely on it.";
 }
 
 // --- the Data page ----------------------------------------------------------------------------------

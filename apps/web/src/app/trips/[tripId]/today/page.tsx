@@ -1,25 +1,20 @@
 "use client";
 
-import type { BookingsResult } from "@trippr/contracts";
-import { buildItinerary, dayDate, dayPlaceName, daysBetween } from "@trippr/rules";
-import { useQuery } from "@tanstack/react-query";
+import { buildItinerary, dayDate, dayPlaceName, daysBetween } from "@gadaboo/rules";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useMemo, type ReactNode } from "react";
 import { ModeIcon } from "@/components/icons";
 import { MapsLink } from "@/components/maps-link";
+import { NearYouNow } from "@/components/near-you-now";
 import { BoardHeader, BoardStat, RequireAuth } from "@/components/shell";
 import { Button, ButtonLink, ErrorNote, Spinner } from "@/components/ui";
-import { api } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
+import { cameraHref } from "@/lib/camera";
+import { localToday } from "@/lib/local-date";
 import { useRoute, useTrip } from "@/lib/queries";
 import { routeHref } from "@/lib/routes";
 import { clock, legDuration, todayPlan } from "@/lib/today";
-
-const localToday = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
+import { useBookings } from "@/components/bookings-shared";
 
 const MODE: Record<string, string> = { flight: "Flight", hsr: "High-speed train", train: "Train", road: "Road", boat: "Boat", maglev: "Maglev" };
 
@@ -35,16 +30,11 @@ function Section({ title, children, testId }: { title: string; children: ReactNo
 function Today({ tripId }: { tripId: string }) {
   const router = useRouter();
   const params = useSearchParams();
-  const ready = useAuth().status === "signedIn";
   const trip = useTrip(tripId);
   const current = trip.data?.routes.find((r) => r.isCurrent) ?? trip.data?.routes[0];
   const route = useRoute(current?.id ?? "");
   // Shares the Bookings page's cached answer (and its offline copy): booking references and seats for editors.
-  const bookings = useQuery({
-    queryKey: ["bookings", tripId, "current"],
-    queryFn: () => api<BookingsResult>(`/trips/${tripId}/bookings`),
-    enabled: ready,
-  });
+  const bookings = useBookings(tripId, null);
   const refs = useMemo(
     () => new Map((bookings.data?.booked ?? []).flatMap((b) => (b.kind === "leg" ? [[b.id, { bookingRef: b.bookingRef, seat: b.seat }] as const] : []))),
     [bookings.data],
@@ -64,7 +54,6 @@ function Today({ tripId }: { tripId: string }) {
   return (
     <>
       <BoardHeader
-        eyebrow={`${trip.data?.trip.name ?? "Trip"} · today`}
         doc={["Today", trip.data?.trip.name]}
         title={plan?.tonight?.stop.city.name ?? plan?.day?.cityName ?? noNight ?? "Today"}
         width="max-w-3xl"
@@ -101,13 +90,13 @@ function Today({ tripId }: { tripId: string }) {
           <>
             {plan.totalDays === 0 ? (
               <p className="rounded-xl bg-paper-2 px-4 py-3 text-sm" data-testid="today-phase">
-                The current route has no stops yet, so there are no days to show. Add stops on the route and each day appears here.
+                The current route has no stops yet, so there are no days to show. Add stops on the route and I&apos;ll lay out each day here.
               </p>
             ) : plan.phase === "before" && !params.get("date") ? (
               <p className="rounded-xl bg-paper-2 px-4 py-3 text-sm" data-testid="today-phase">
                 {/* Counted to the first night, like My trips; the way out can be the day before. */}
                 The trip starts in {startsIn} day{startsIn === 1 ? "" : "s"}.{" "}
-                {setsOffEarly ? `You set off the day before, ${dayDate(plan.date)}: this is how that day looks.` : "This is how day 1 looks."}
+                {setsOffEarly ? `You set off the day before, on ${dayDate(plan.date)}. Here's how that day looks.` : "Here's how day 1 looks."}
               </p>
             ) : null}
             {plan.phase === "after" && !params.get("date") ? (
@@ -200,7 +189,11 @@ function Today({ tripId }: { tripId: string }) {
                 </div>
               ) : (
                 <p className="text-sm text-ink-soft">
-                  {noNight === "Setting off" ? "No hotel tonight: you're on the way there." : "No hotel tonight: you're on the way home."}
+                  {plan.day?.stopId
+                    ? `No hotel tonight: a day out in ${plan.day.cityName ?? "town"}, home tonight.`
+                    : noNight === "Setting off"
+                      ? "No hotel tonight: you're on the way there."
+                      : "No hotel tonight: you're on the way home."}
                 </p>
               )}
             </Section>
@@ -230,6 +223,11 @@ function Today({ tripId }: { tripId: string }) {
               )}
             </Section>
 
+            {/* Near you now: only for the real today, where you are now. */}
+            {current && plan.date === localToday() ? (
+              <NearYouNow tripId={tripId} routeId={current.id} plan={plan} today={localToday()} canEdit={route.data?.role !== "viewer"} />
+            ) : null}
+
             {plan.tomorrow ? (
               <Section title={`Tomorrow, ${dayDate(plan.tomorrow.date)}`} testId="today-tomorrow">
                 <p className="text-sm text-ink-soft">
@@ -244,6 +242,9 @@ function Today({ tripId }: { tripId: string }) {
             ) : null}
 
             <div className="flex flex-wrap gap-2 text-sm">
+              <ButtonLink href={cameraHref(tripId)} size="sm" data-testid="today-camera">
+                Camera
+              </ButtonLink>
               <ButtonLink href={`/trips/${tripId}/expenses`} size="sm">
                 Record an expense
               </ButtonLink>

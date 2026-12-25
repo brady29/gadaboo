@@ -1,11 +1,11 @@
 "use client";
 
-import { LEG_MODES, LEG_STATUSES, type Hub, type HubKind, type Leg, type LegMode, type LegStatus, type StopView, type TravelOptionsResult } from "@trippr/contracts";
-import type { TravelMode } from "@trippr/rules";
+import { LEG_MODES, LEG_STATUSES, type Hub, type HubKind, type Leg, type LegMode, type LegStatus, type StopView, type TravelOptionsResult } from "@gadaboo/contracts";
+import { TRAVEL_LABEL } from "@gadaboo/rules";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type ComponentProps, type ReactNode } from "react";
 import { api } from "@/lib/api";
-import { hubCode, hubKindFor, likelyHub } from "@/lib/hubs";
+import { hubCode, hubKindFor, likelyHub, OPTION_LEG, returnHomeLegBody } from "@/lib/hubs";
 import {
   defaultOffset,
   deviceZone,
@@ -15,15 +15,16 @@ import {
   splitDateTime,
   useHubSearch,
   useLegPrivate,
-  useRouteWrite,
   UTC_OFFSETS,
 } from "@/lib/explorer";
+import { useRouteEdit } from "@/lib/route-save";
 import { useConfirm } from "./confirm";
 import { ModeIcon, PlusIcon, XIcon } from "./icons";
 import { FlightPricePanel } from "./flight-prices";
 import { MapsLink } from "./maps-link";
 import { useToast } from "./toast";
 import { Button, Input, Label, Select } from "./ui";
+import { keys } from "@/lib/query-keys";
 
 const MODE_LABEL: Record<LegMode, string> = {
   flight: "Flight",
@@ -156,13 +157,13 @@ function DateTimeField({
   };
   return (
     <fieldset>
-      <legend className="mb-1 block text-xs font-medium uppercase tracking-wide text-ink-soft">{label}</legend>
+      <legend className="mb-1 block text-xs font-medium text-ink-soft">{label}</legend>
       <div className="flex flex-wrap gap-1.5">
         <input id={id} type="date" aria-label={`${label}: date`} value={date} onChange={(e) => change(e.target.value, time)} className={`${FIELD} min-w-[8.75rem] flex-1`} />
         <input type="time" aria-label={`${label}: time`} value={time} onChange={(e) => change(date, e.target.value)} className={`${FIELD} w-[7rem] flex-none`} />
         <Select
           aria-label={`${label}: UTC offset`}
-          title="The time zone's offset from UTC. It follows the place and the date; change it only if it's wrong."
+          title="The time zone's offset from UTC. I set it from the place and the date, so change it only if it's wrong."
           value={offset}
           onChange={(e) => {
             setByHand(true);
@@ -222,8 +223,9 @@ function LegForm({
   pending: boolean;
   onSave: (body: {
     mode: LegMode;
-    from: { kind: HubKind; id: string };
-    to: { kind: HubKind; id: string };
+    /** The whole Hub at each end: the request names it by kind and id, the Preview shows its name. */
+    from: Hub;
+    to: Hub;
     operator: string | null;
     number: string | null;
     departAt: string | null;
@@ -262,8 +264,8 @@ function LegForm({
         if (!from || !to) return;
         onSave({
           mode,
-          from: { kind: from.kind, id: from.id },
-          to: { kind: to.kind, id: to.id },
+          from,
+          to,
           operator: operator.trim() || null,
           number: number.trim() || null,
           departAt,
@@ -380,6 +382,7 @@ function LegList({
   openNew,
   onAdd,
   extra,
+  estimateCad,
 }: {
   routeId: string;
   legs: Leg[];
@@ -400,14 +403,23 @@ function LegList({
   onAdd: (body: Parameters<ComponentProps<typeof LegForm>["onSave"]>[0], done: () => void) => void;
   /** Extra quick actions under "Add a ticket"; given a way to open the new-ticket form. */
   extra?: (openForm: () => void) => ReactNode;
+  /** The modelled per-person cost of the whole journey, shown as "about $X" on a lone ticket with no price. */
+  estimateCad?: number | null;
 }) {
-  const write = useRouteWrite(routeId);
+  const write = useRouteEdit(routeId);
   const confirm = useConfirm();
   const [editing, setEditing] = useState<string | "new" | null>(null);
   const [pricesFor, setPricesFor] = useState<string | null>(null);
   useEffect(() => {
     if (openNew && canEdit) setEditing("new");
   }, [openNew, canEdit]);
+  // A price-drop notice links to the route with ?leg=<id>: open that flight's prices, chart and watch.
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("leg");
+    if (wanted && legs.some((l) => l.id === wanted)) setPricesFor(wanted);
+    // Only when the page opens; the legs arrive with it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const extraNode = canEdit && editing === null ? extra?.(() => setEditing("new")) : null;
 
   return (
@@ -460,8 +472,12 @@ function LegList({
                 <span className="font-mono" title={leg.priceSource ? `Estimated from recent searches (${leg.priceAsOf ?? "recent"})` : undefined}>
                   {leg.priceSource ? "~" : ""}${leg.priceCad}
                 </span>
+              ) : estimateCad != null && legs.length === 1 ? (
+                <span className="font-mono text-ink-faint" title="My estimate per person, not a fare. Add the price when you book." data-testid="leg-estimate">
+                  about ${Math.round(estimateCad)}
+                </span>
               ) : null}
-              <span className={`rounded-full px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide ${STATUS_STYLE[leg.status]}`}>{STATUS_LABEL[leg.status]}</span>
+              <span className={`rounded-full px-1.5 py-px text-xs font-semibold ${STATUS_STYLE[leg.status]}`}>{STATUS_LABEL[leg.status]}</span>
               {pricesOn && leg.mode === "flight" && leg.from.kind === "airport" && leg.to.kind === "airport" ? (
                 <button
                   onClick={() => setPricesFor(pricesFor === leg.id ? null : leg.id)}
@@ -518,7 +534,7 @@ function LegList({
   );
 }
 
-const sectionLabel = (text: string) => <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-faint">{text}</span>;
+const sectionLabel = (text: string) => <span className="text-xs font-semibold text-ink-faint">{text}</span>;
 
 /** "Getting here": the ticket segments into this stop, between real stations and airports. */
 export function StopLegs({
@@ -543,7 +559,7 @@ export function StopLegs({
   lead?: ReactNode;
   openNew?: number;
 }) {
-  const write = useRouteWrite(routeId);
+  const write = useRouteEdit(routeId);
   return (
     <LegList
       routeId={routeId}
@@ -566,20 +582,11 @@ export function StopLegs({
   );
 }
 
-/** How a "best way" option becomes a ticket: the leg mode and the station kinds that suit it, best first. */
-const OPTION_LEG: Record<TravelMode, { mode: LegMode; stations: string[] }> = {
-  flight: { mode: "flight", stations: [] },
-  hsr: { mode: "hsr", stations: ["hsr", "rail"] },
-  train: { mode: "train", stations: ["rail", "hsr"] },
-  bus: { mode: "road", stations: [] },
-  car: { mode: "road", stations: [] },
-  boat: { mode: "boat", stations: ["ferry"] },
-};
-
 /**
  * "+ Return home": one click adds the recommended way from the last stop back
  * home (flight, train, whatever ranks best) as an idea ticket, between the
- * main airports or stations. If no hubs fit, it opens the form instead.
+ * main airports or stations, with no price: the Estimate models it until
+ * someone enters or books one. If no hubs fit, it opens the form instead.
  */
 function ReturnHomeButton({
   routeId,
@@ -596,14 +603,14 @@ function ReturnHomeButton({
 }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const write = useRouteWrite(routeId);
+  const write = useRouteEdit(routeId);
   const [busy, setBusy] = useState(false);
 
   const hubFor = async (city: string, mode: LegMode, stations: string[]) => {
     const kind = hubKindFor(mode);
     const params = new URLSearchParams({ q: "", city, limit: "50" });
     if (kind) params.set("kind", kind);
-    const found = await qc.fetchQuery({ queryKey: ["hubs", "return-home", city, kind], queryFn: () => api<Hub[]>(`/hubs?${params}`), staleTime: 10 * 60_000 });
+    const found = await qc.fetchQuery({ queryKey: keys.returnHomeHubs(city, kind), queryFn: () => api<Hub[]>(`/hubs?${params}`), staleTime: 10 * 60_000 });
     return stations.map((k) => found.find((h) => h.stationKind === k)).find(Boolean) ?? found[0];
   };
 
@@ -611,7 +618,7 @@ function ReturnHomeButton({
     setBusy(true);
     try {
       const result = await qc.fetchQuery({
-        queryKey: ["travel-options", lastCityCode, homeCityCode, travellers, "balanced"],
+        queryKey: keys.travelOptions(lastCityCode, homeCityCode, travellers, "balanced"),
         queryFn: () => api<TravelOptionsResult>(`/travel-options?from=${lastCityCode}&to=${homeCityCode}&travellers=${travellers}&priority=balanced`),
         staleTime: 10 * 60_000,
       });
@@ -621,18 +628,15 @@ function ReturnHomeButton({
         const [from, to] = await Promise.all([hubFor(lastCityCode, mode, stations), hubFor(homeCityCode, mode, stations)]);
         if (!from || !to || from.id === to.id) continue;
         write.mutate(
-          {
-            kind: "addHomeLeg",
-            body: { mode, from: { kind: from.kind, id: from.id }, to: { kind: to.kind, id: to.id }, priceCad: option.costPerPersonCad, durationMin: option.minutes, status: "idea" },
-          },
-          { onSuccess: () => toast(`Added ${option.label.toLowerCase()} home: ${hubCode(from)} → ${hubCode(to)}`, "ok") },
+          { kind: "addHomeLeg", body: returnHomeLegBody(option, from, to) },
+          { onSuccess: () => toast(`Added ${TRAVEL_LABEL[option.mode].toLowerCase()} home: ${hubCode(from)} → ${hubCode(to)}`, "ok") },
         );
         return;
       }
-      toast("Couldn't find a ready-made way home. Add the ticket by hand.", "error");
+      toast("I couldn't find a ready-made way home. Add the ticket by hand.", "error");
       openForm();
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Couldn't work out the way home", "error");
+      toast(e instanceof Error ? e.message : "I couldn't work out the way home", "error");
     } finally {
       setBusy(false);
     }
@@ -662,9 +666,13 @@ export function HomeLegs({
   canEdit,
   pricesOn = false,
   openNew,
+  estimateCad,
+  mode = "flight",
 }: {
   routeId: string;
   legs: Leg[];
+  /** How the group is likely to go home: the form starts on it, and by road there is no ticket to chase. */
+  mode?: LegMode;
   lastCityCode?: string;
   /** The last stop's time zone and the day the plan leaves it. */
   lastTz?: string | null;
@@ -674,15 +682,18 @@ export function HomeLegs({
   canEdit: boolean;
   pricesOn?: boolean;
   openNew?: number;
+  /** The Estimate's modelled per-person cost of getting home, when it isn't known money. */
+  estimateCad?: number | null;
 }) {
-  const write = useRouteWrite(routeId);
-  const canReturn = Boolean(lastCityCode && homeCityCode && lastCityCode !== homeCityCode && legs.length === 0);
+  const write = useRouteEdit(routeId);
+  const driving = mode === "road";
+  const canReturn = !driving && Boolean(lastCityCode && homeCityCode && lastCityCode !== homeCityCode && legs.length === 0);
   return (
     <LegList
       routeId={routeId}
       legs={legs}
       formId="home"
-      defaultMode="flight"
+      defaultMode={mode}
       toCityCode={homeCityCode ?? undefined}
       prevCityCode={lastCityCode}
       toTz={deviceZone()}
@@ -691,9 +702,14 @@ export function HomeLegs({
       canEdit={canEdit}
       pricesOn={pricesOn}
       lead={sectionLabel("Getting home")}
-      emptyText="No ticket home yet. Once it's booked, the home date stays fixed when you change the plan."
+      emptyText={
+        driving
+          ? "You're driving home, so there's no ticket to book. Add one if part of the way is a ferry or a bus."
+          : "No ticket home yet. Once you book it, I'll keep the home date fixed when you change the plan."
+      }
       testId="home-legs"
       openNew={openNew}
+      estimateCad={estimateCad}
       onAdd={(body, done) => write.mutate({ kind: "addHomeLeg", body }, { onSuccess: done })}
       extra={
         canReturn

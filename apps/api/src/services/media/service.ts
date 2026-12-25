@@ -1,9 +1,10 @@
-import type { MediaItem } from "@trippr/contracts";
-import { mediaSearchText, mentionsPlace, placeKeywords, socialVideo } from "@trippr/rules";
+import type { MediaItem } from "@gadaboo/contracts";
+import { mediaSearchText, mentionsPlace, placeKeywords, socialVideo } from "@gadaboo/rules";
 import type { MediaPlace } from "../../repositories/media";
 import type { Repositories } from "../../repositories";
+import { createCityCovers } from "./city-covers";
 import { commonsFiles, commonsNear, commonsSearch, rankNearbyFiles, toMediaItem, wikidataFiles, type CommonsDeps } from "./commons";
-import { openverseItem, pickOpenverse, type Openverse } from "./openverse";
+import { createOpenverse, openverseItem, pickOpenverse, type Openverse } from "./openverse";
 import { youtubeShorts, type YouTubeDeps } from "./youtube";
 
 /**
@@ -179,15 +180,36 @@ export function ttlDaysFor(items: MediaItem[]): number {
 /** A lookup that couldn't reach one of its sources is tried again the next day. */
 const FAILED_TTL_DAYS = 1;
 
-export function createMedia(deps: { repos: Repositories; enabled: boolean; commons: CommonsDeps; youtube?: YouTubeDeps | null; openverse?: Openverse | null; log?: Log; now?: () => number }) {
-  const youtubeOn = Boolean(deps.youtube);
-  const openverseOn = Boolean(deps.openverse) && deps.enabled;
-  const key = (p: MediaPlace) => mediaKey(p, youtubeOn, openverseOn);
-  const sources: MediaDeps = { ...deps.commons, youtube: deps.youtube ?? null, openverse: deps.openverse ?? null };
+export interface MediaOptions {
+  repos: Repositories;
+  /** Asks Wikidata, Commons, YouTube and Openverse with this; null (off) shows only clips the group shared. */
+  fetch: typeof fetch | null;
+  userAgent: string;
+  /** With a YouTube Data API key, cards also get short YouTube videos. */
+  youtubeApiKey?: string | null;
+  /** Ask Openverse too; a registered application's id and secret raise its limits. Null: don't. */
+  openverse?: { clientId?: string | null; clientSecret?: string | null } | null;
+  log?: Log;
+  now?: () => number;
+  /** Tells a trip's open pages that a route changed (one of its cities got a cover photo). */
+  notify?: (tripId: string) => void;
+}
+
+export function createMedia(deps: MediaOptions) {
+  const fetchImpl = deps.fetch;
+  const commons: CommonsDeps = { fetchImpl: fetchImpl ?? offline, userAgent: deps.userAgent };
+  const youtube: YouTubeDeps | null = fetchImpl && deps.youtubeApiKey ? { fetchImpl, apiKey: deps.youtubeApiKey } : null;
+  const openverse: Openverse | null = fetchImpl && deps.openverse ? createOpenverse({ fetchImpl, userAgent: deps.userAgent, ...deps.openverse }) : null;
+  const key = (p: MediaPlace) => mediaKey(p, Boolean(youtube), Boolean(openverse));
+  const sources: MediaDeps = { ...commons, youtube, openverse };
   const now = deps.now ?? Date.now;
 
   async function forActivities(tripId: string, ids: string[]): Promise<Record<string, MediaItem[]>> {
-    const places = await deps.repos.media.places(tripId, ids);
+    return forPlaces(await deps.repos.media.places(tripId, ids));
+  }
+
+  /** The same for places already read (the taste quiz's catalogue places, which belong to no trip). */
+  async function forPlaces(places: MediaPlace[]): Promise<Record<string, MediaItem[]>> {
     const out: Record<string, MediaItem[]> = Object.fromEntries(places.map((p) => [p.id, []]));
     const cached = await deps.repos.media.cached(places.map((p) => p.id));
     const stale: MediaPlace[] = [];
@@ -198,12 +220,12 @@ export function createMedia(deps: { repos: Repositories; enabled: boolean; commo
       const inTime = hit && now() - Date.parse(hit.fetchedAt) < hit.ttlDays * 86_400_000;
       if (hit) out[p.id] = hit.items;
       if (hit && inTime && hit.key === key(p)) continue;
-      if (hit && inTime && openverseOn && hit.key + OPENVERSE_MARK === key(p)) topUp.push({ place: p, items: hit.items });
+      if (hit && inTime && openverse && hit.key + OPENVERSE_MARK === key(p)) topUp.push({ place: p, items: hit.items });
       else stale.push(p);
     }
     // Without lookups (tests, MEDIA=off) a clip the group shared still shows: it needs no call.
-    if (!deps.enabled) {
-      for (const p of stale) if (!out[p.id]!.length) out[p.id] = await lookUpMedia({ ...deps.commons, fetchImpl: offline }, p);
+    if (!fetchImpl) {
+      for (const p of stale) if (!out[p.id]!.length) out[p.id] = await lookUpMedia(commons, p);
       return out;
     }
 
@@ -233,7 +255,14 @@ export function createMedia(deps: { repos: Repositories; enabled: boolean; commo
     return out;
   }
 
-  return { forActivities };
+  const cityCovers = createCityCovers({ repos: deps.repos, enabled: fetchImpl != null, commons, log: deps.log, notify: deps.notify, now });
+
+  return {
+    forActivities,
+    forPlaces,
+    /** Cover photos for a route's cities the bundle doesn't cover, looked up in the background (MEDIA on only). */
+    ensureCityCovers: cityCovers.ensure,
+  };
 }
 
 /** A fetch that never reaches the network, for when lookups are off. */

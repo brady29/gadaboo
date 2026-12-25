@@ -1,17 +1,18 @@
 "use client";
 
-import type { Suggestion, SuggestionsRequest, SuggestionsResponse } from "@trippr/contracts";
+import type { Suggestion, SuggestionsRequest, SuggestionsResponse } from "@gadaboo/contracts";
 import { useState } from "react";
 import { BEST_TIME_LABEL } from "@/lib/enrichment";
-import { useActivityFacets, usePlanToggle, useSuggestions, useVote } from "@/lib/queries";
+import { useActivityFacets, useSuggestions, useVote } from "@/lib/queries";
+import { usePlanToggle } from "@/lib/route-save";
 import { ActivityItem } from "./activity";
 import { CatalogueFooter } from "./catalogue-footer";
 import { Button, ErrorNote, Select, Spinner, Tag } from "./ui";
 
 const BASIS_NOTE: Record<SuggestionsResponse["basis"], string> = {
-  group_taste: "Matched to the places your group voted for, planned or commented on here.",
-  tag_preferences: "Following the city's ranking and the kinds of places your group liked.",
-  catalogue_rank: "Following the city's ranking.",
+  group_taste: "I picked these to match the places your group voted for, planned or commented on here.",
+  tag_preferences: "I picked these from the city's ranking and the kinds of places your group liked.",
+  catalogue_rank: "I picked these from the city's ranking.",
 };
 
 /** The one line that says why: the liked place it resembles, or the fact it rests on. Written by rules, not a model. */
@@ -132,7 +133,7 @@ export function SuggestedForStop({
                         disabled={!canVote || vote.isPending}
                         onClick={() => vote.mutate({ activityId: s.activity.id, value: -1 })}
                         aria-label={`Not for us: ${s.activity.title}`}
-                        title="A vote down: it leaves these suggestions and steers them away from places like it"
+                        title="Votes it down: it leaves these suggestions, and I'll suggest fewer places like it"
                         data-testid="suggestion-not-for-us"
                       >
                         Not for us

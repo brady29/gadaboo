@@ -1,22 +1,21 @@
 "use client";
 
-import type { TripSetupResult, TripSetupStatus } from "@trippr/contracts";
+import type { TripSetupResult, TripSetupStatus } from "@gadaboo/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 import { useAuth } from "./auth";
-
-export const setupKey = (tripId: string) => ["trip-setup", tripId] as const;
+import { keys } from "./query-keys";
 
 export const PLANNER_NAME: Record<TripSetupResult["planner"], string> = {
   gemini: "Gemini",
-  rules: "Trippr's built-in rules",
+  rules: "Gadaboo's built-in rules",
 };
 
 /** The trip's setup status; polled while a run is going. */
 export function useTripSetup(tripId: string, poll = false) {
   const { status } = useAuth();
   return useQuery({
-    queryKey: setupKey(tripId),
+    queryKey: keys.tripSetup(tripId),
     queryFn: () => api<TripSetupStatus>(`/trips/${tripId}/setup`),
     enabled: status === "signedIn" && Boolean(tripId),
     refetchInterval: (q) => (poll || q.state.data?.state === "running" ? 1200 : false),

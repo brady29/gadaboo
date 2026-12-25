@@ -1,148 +1,201 @@
 "use client";
 
-import { hasRole, type ActivityPage, type LibraryActivity, type MediaItem, type RouteView } from "@trippr/contracts";
-import { isFixedDate, shortDate, whenLabel } from "@trippr/rules";
+import { DietFlags } from "@/components/taste-quiz";
+import { hasRole, type ActivityPage, type LibraryActivity, type MediaItem, type RouteView } from "@gadaboo/contracts";
+import { isFixedDate, shortDate, whenLabel } from "@gadaboo/rules";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type MutableRefObject, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
+import { FeedPlayer, type FeedClip } from "@/components/feed-player";
 import { GroupTaste } from "@/components/group-taste";
-import { DownIcon, StarIcon, ThumbDownIcon, ThumbUpIcon, UndoIcon, XIcon } from "@/components/icons";
+import { StarIcon, XIcon } from "@/components/icons";
 import { Flaps, RequireAuth } from "@/components/shell";
-import { MediaCredit, MediaProgress, SwipeMedia } from "@/components/swipe-media";
+import { hasSound, MediaCredit, MediaProgress, SoundButton, SwipeMedia, TapWindow, type ClipSound } from "@/components/swipe-media";
 import { Button, ErrorNote, Spinner } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useDialogFocus } from "@/lib/focus";
-import { dragMedia, loadMedia, swipeMedia, useMedia } from "@/lib/media";
-import { usePlanToggle, useRoute, useTrip, useVote } from "@/lib/queries";
+import { dragMedia, swipeMedia, useMedia } from "@/lib/media";
+import { useRoute, useTrip, useVote } from "@/lib/queries";
+import { usePlanToggle } from "@/lib/route-save";
+import { emptyFeed, feedStep, noVotes, tally, toggleVote, voteOn, votedSince, voteStep, wantsMore, type FeedEvent, type FeedState, type Vote, type VoteEvent } from "@/lib/taste-feed";
 import { usePageTitle } from "@/lib/title";
 
-type Dir = "yes" | "no" | "must" | "skip";
-interface Done {
-  card: LibraryActivity;
-  dir: Dir;
-  /** The stop it was planned at by "must do", to undo. */
-  plannedAt?: string;
-}
-
-/** A card fills the whole screen. */
-const CARD = "absolute inset-0 overflow-hidden bg-board";
-/** Room at the bottom of a card for the vote buttons laid over it. */
-const UNDER = "pb-[calc(7.75rem+env(safe-area-inset-bottom))]";
-/** The word under a vote button: icons alone left people guessing what the star and the arrow do. */
-const CAPTION = "text-[10px] font-semibold uppercase tracking-[0.12em] text-white/90 [text-shadow:0_1px_2px_rgb(0_0_0/0.9)]";
-const VOTE = "pointer-events-none flex w-14 flex-col items-center gap-1";
+/** Room at the bottom of a card for the dots and the status line laid over it. */
+const UNDER = "pb-[calc(3.25rem+env(safe-area-inset-bottom))]";
+/** Room down the right of a card for the votes laid over it. */
+const GUTTER = "pr-[4.25rem]";
 /** A round button laid over the card. */
 const ROUND = "pointer-events-auto grid shrink-0 place-items-center rounded-full backdrop-blur-sm transition disabled:cursor-not-allowed disabled:opacity-40";
 const ROUND_DARK = `${ROUND} bg-black/55 text-white ring-1 ring-white/25 hover:bg-black/70`;
+const PILL = "pointer-events-auto shrink-0 rounded-full px-3 py-1.5 text-xs font-medium";
+const PILL_OFF = `${PILL} bg-black/55 text-white ring-1 ring-white/25 backdrop-blur-sm hover:bg-black/70`;
+const PILL_ON = `${PILL} bg-white text-black`;
 
-const DIR_VALUE: Record<Dir, -1 | 0 | 1> = { yes: 1, must: 1, no: -1, skip: 0 };
+const PAGE = 30;
+/** Cards this far from the one showing load their photos, so they are ready when scrolled to. */
+const NEAR = 2;
+/** How long a vote shows on its card before the feed goes on to the next place. */
+const VOTE_SHOWS_MS = 350;
 const PRICE: Record<string, string> = { free: "Free", $: "$", $$: "$$", $$$: "$$$" };
 const BEST: Record<string, string> = { morning: "Best in the morning", afternoon: "Best in the afternoon", evening: "Best in the evening", night: "Best at night", any: "Good any time" };
 
-/** Fetches the next ideas this member hasn't voted on in one city, leaving out ones already on screen this session. */
-async function fetchDeck(tripId: string, city: string | null, seen: Set<string>): Promise<LibraryActivity[]> {
-  const qs = new URLSearchParams({ unvoted: "true", limit: "40", sort: "relevance" });
+/** Ideas this member hasn't voted on yet, across the whole trip or in one city. */
+function fetchPage(tripId: string, city: string | null, offset: number): Promise<ActivityPage> {
+  const qs = new URLSearchParams({ unvoted: "true", limit: String(PAGE), offset: String(offset), sort: "relevance" });
   if (city) qs.set("city", city);
-  const page = await api<ActivityPage>(`/trips/${tripId}/activities/page?${qs}`);
-  return page.items.filter((a) => !seen.has(a.id));
+  return api<ActivityPage>(`/trips/${tripId}/activities/page?${qs}`);
 }
 
 function Chip({ children }: { children: React.ReactNode }) {
   return <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-xs text-white/90">{children}</span>;
 }
 
+function TallyLine({ ups, downs, planned }: { ups: number; downs: number; planned: number }) {
+  return (
+    <>
+      <span data-testid="taste-tally">{ups + downs === 0 ? "Nobody has voted yet" : `${ups} up · ${downs} down`}</span>
+      {planned ? <span className="text-ok">Planned on {planned} route{planned === 1 ? "" : "s"}</span> : null}
+    </>
+  );
+}
+
+/** An arrow like a forum's vote button: an outline until it is your vote, then filled. */
+function VoteArrow({ down, on }: { down?: boolean; on: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" className={`h-6 w-6 ${down ? "rotate-180" : ""}`} aria-hidden>
+      <path d="M12 3.5 3.5 12.5H8.5V20.5H15.5V12.5H20.5Z" fill={on ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 /**
- * One idea with its photos and clips filling the card, what it is laid over the bottom, and what the group thinks so
- * far. Swipe up or down on the card to move through the photos and clips; tap a clip to pause or play it.
+ * The votes laid down the right of a card: up, the score, down. Pressing your own vote again takes it back. The star
+ * under them is a must do: an up vote that also plans the idea, and pressed again it comes off the plan.
  */
-function PhotoCard({
+function VoteRail({
   a,
-  media,
-  index,
-  active,
-  onBroken,
-  dragY,
-  dragging,
-  tap,
+  mine,
+  score,
+  ups,
+  downs,
+  onVote,
+  planned,
+  onMust,
 }: {
   a: LibraryActivity;
-  media: MediaItem[];
-  index: number;
-  active: boolean;
-  onBroken: (i: number) => void;
-  dragY: number;
-  dragging: boolean;
-  tap: number;
+  mine: Vote;
+  score: number;
+  ups: number;
+  downs: number;
+  onVote: (pressed: 1 | -1) => void;
+  planned: boolean;
+  onMust: (() => void) | null;
 }) {
-  const e = a.enrichment;
-  const yes = a.ups ?? Math.max(0, a.votes);
-  const no = a.downs ?? 0;
-  const item = media[index]!;
+  const tone = mine === 1 ? "text-accent" : mine === -1 ? "text-sky" : "text-white";
   return (
-    <div className="relative h-full" data-testid="photo-card">
-      <SwipeMedia items={media} index={index} active={active} onBroken={onBroken} dragY={dragY} dragging={dragging} tap={tap} />
-      <MediaProgress count={media.length} index={index} />
-      <div className="absolute right-3 top-14 z-10 flex max-w-[70%] justify-end">
-        <MediaCredit item={item} />
-      </div>
-      <div className={`pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-5 pt-20 text-white ${UNDER}`}>
-        <div className="flex items-baseline justify-between gap-3 text-xs text-white/75">
-          <span className="font-mono uppercase tracking-[0.18em]">{a.cityName}</span>
-          {a.category ? <span className="capitalize">{a.category.replace(/_/g, " ")}</span> : null}
-        </div>
-        <h2 className="mt-1 text-2xl font-semibold leading-tight text-balance drop-shadow">{a.title}</h2>
-        {isFixedDate(a.when) ? (
-          <p className="mt-1 inline-flex items-center gap-1.5 text-sm text-amber">
-            <StarIcon className="h-4 w-4" /> {whenLabel(a.when)}
-          </p>
-        ) : null}
-        {e?.summary ? (
-          <p className="mt-1.5 line-clamp-3 text-[14px] leading-snug text-white/90">
-            {e.summary}
-            {e.summaryAi && e.aiLabel ? <span className="ml-1 text-[10px] text-white/60">({e.aiLabel})</span> : null}
-          </p>
-        ) : null}
-        <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
-          {e?.durationMin ? <span className="rounded-full bg-white/15 px-2 py-0.5">About {e.durationMin >= 90 ? `${Math.round(e.durationMin / 60)} h` : `${e.durationMin} min`}</span> : null}
-          {e?.priceLevel ? <span className="rounded-full bg-white/15 px-2 py-0.5">{PRICE[e.priceLevel] ?? e.priceLevel}</span> : null}
-          {e?.bestTime ? <span className="rounded-full bg-white/15 px-2 py-0.5">{BEST[e.bestTime] ?? e.bestTime}</span> : null}
-          {a.tags.slice(0, 3).map((t) => (
-            <span key={t} className="rounded-full bg-white/15 px-2 py-0.5">
-              #{t}
-            </span>
-          ))}
-        </div>
-        <div className="mt-2 flex items-center justify-between text-xs text-white/75">
-          <span data-testid="swipe-tally">{yes + no === 0 ? "Nobody has voted yet" : `${yes} yes · ${no} no so far`}</span>
-          {a.plannedIn.length ? <span className="text-ok">Planned on {a.plannedIn.length} route{a.plannedIn.length === 1 ? "" : "s"}</span> : null}
-        </div>
-      </div>
+    <div
+      className="absolute right-2 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center rounded-full bg-black/50 px-0.5 py-1 ring-1 ring-white/15 backdrop-blur-sm"
+      role="group"
+      aria-label={`Votes for ${a.title}`}
+      onPointerDown={(e) => e.stopPropagation()}
+      data-testid="vote-rail"
+    >
+      <button
+        type="button"
+        onClick={() => onVote(1)}
+        aria-label="Vote up"
+        aria-pressed={mine === 1}
+        title="Vote up (A)"
+        className={`${ROUND} h-11 w-11 hover:bg-white/10 ${mine === 1 ? "text-accent" : "text-white"}`}
+        data-testid="vote-up"
+      >
+        <VoteArrow on={mine === 1} />
+      </button>
+      <span className={`min-w-[2.5rem] text-center font-mono text-sm font-semibold tabular-nums ${tone}`}>
+        <span aria-hidden data-testid="vote-score">
+          {score}
+        </span>
+        <span className="sr-only">
+          Score {score}: {ups} up, {downs} down
+        </span>
+      </span>
+      <button
+        type="button"
+        onClick={() => onVote(-1)}
+        aria-label="Vote down"
+        aria-pressed={mine === -1}
+        title="Vote down (Z)"
+        className={`${ROUND} h-11 w-11 hover:bg-white/10 ${mine === -1 ? "text-sky" : "text-white"}`}
+        data-testid="vote-down"
+      >
+        <VoteArrow down on={mine === -1} />
+      </button>
+      {onMust ? (
+        <>
+          <span className="my-1 h-px w-6 bg-white/20" aria-hidden />
+          <button
+            type="button"
+            onClick={onMust}
+            aria-label={planned ? "Must do: planned. Take it off the plan" : "Must do: vote up and plan it"}
+            aria-pressed={planned}
+            title={planned ? "Planned: press to take it off (M)" : "Must do: an up vote that also plans it (M)"}
+            className={`${ROUND} h-11 w-11 hover:bg-white/10`}
+            data-testid="vote-must"
+          >
+            <StarIcon className={`h-6 w-6 text-mark-glow ${planned ? "[&_path]:fill-current" : ""}`} />
+          </button>
+        </>
+      ) : null}
     </div>
   );
 }
 
-/** The card waiting behind the top one: its first photo, if it has one, already showing as the top card moves away. */
-function PeekCard({ tripId, a }: { tripId: string; a: LibraryActivity }) {
-  const media = useMedia(tripId, a.id).data ?? [];
-  const first = media.find((m) => m.kind === "image" || m.poster);
-  const src = first ? (first.kind === "image" ? first.url : first.poster) : null;
+/** What an idea is, laid over the bottom of its photos. */
+function PhotoInfo({ a, ups, downs }: { a: LibraryActivity; ups: number; downs: number }) {
+  const e = a.enrichment;
   return (
-    <div aria-hidden className={CARD}>
-      {src ? <img src={src} alt="" className="h-full w-full object-cover opacity-60" draggable={false} referrerPolicy="no-referrer" /> : null}
+    <div className={`pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/90 via-black/60 to-transparent pl-5 pt-20 text-white ${GUTTER} ${UNDER}`}>
+      <div className="flex items-baseline justify-between gap-3 text-xs text-white/75">
+        <span className="">{a.cityName}</span>
+        {a.category ? <span className="capitalize">{a.category.replace(/_/g, " ")}</span> : null}
+      </div>
+      <h2 className="title mt-1 text-2xl font-semibold leading-tight text-balance drop-shadow">{a.title}</h2>
+      <DietFlags idea={{ title: a.title, category: a.category, tags: a.tags, text: e?.summary ?? null }} className="mt-1" />
+      {isFixedDate(a.when) ? (
+        <p className="mt-1 inline-flex items-center gap-1.5 text-sm text-amber">
+          <StarIcon className="h-4 w-4" /> {whenLabel(a.when)}
+        </p>
+      ) : null}
+      {e?.summary ? (
+        <p className="mt-1.5 line-clamp-3 text-[14px] leading-snug text-white/90">
+          {e.summary}
+          {e.summaryAi && e.aiLabel ? <span className="ml-1 text-[10px] text-white/60">({e.aiLabel})</span> : null}
+        </p>
+      ) : null}
+      <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
+        {e?.durationMin ? <span className="rounded-full bg-white/15 px-2 py-0.5">About {e.durationMin >= 90 ? `${Math.round(e.durationMin / 60)} h` : `${e.durationMin} min`}</span> : null}
+        {e?.priceLevel ? <span className="rounded-full bg-white/15 px-2 py-0.5">{PRICE[e.priceLevel] ?? e.priceLevel}</span> : null}
+        {e?.bestTime ? <span className="rounded-full bg-white/15 px-2 py-0.5">{BEST[e.bestTime] ?? e.bestTime}</span> : null}
+        {a.tags.slice(0, 3).map((t) => (
+          <span key={t} className="rounded-full bg-white/15 px-2 py-0.5">
+            #{t}
+          </span>
+        ))}
+      </div>
+      <div className="mt-2 flex items-center justify-between text-xs text-white/75">
+        <TallyLine ups={ups} downs={downs} planned={a.plannedIn.length} />
+      </div>
     </div>
   );
 }
 
 /** An idea with no photos, as a postcard on the dark board: the city, what it is, and what the group thinks so far. */
-function Card({ a, stamp }: { a: LibraryActivity; stamp?: string }) {
+function Postcard({ a, stamp, ups, downs }: { a: LibraryActivity; stamp?: string; ups: number; downs: number }) {
   const e = a.enrichment;
-  const yes = a.ups ?? Math.max(0, a.votes);
-  const no = a.downs ?? 0;
   return (
-    <div className={`flex h-full flex-col gap-3 overflow-hidden px-5 pt-16 text-white ${UNDER}`}>
+    <div className={`flex h-full flex-col gap-3 overflow-hidden pl-5 pt-16 text-white ${GUTTER} ${UNDER}`}>
       <div className="flex items-start justify-between gap-3">
         <span className="text-lg" aria-hidden>
           <Flaps text={a.cityCode} />
@@ -152,9 +205,10 @@ function Card({ a, stamp }: { a: LibraryActivity; stamp?: string }) {
           {a.category ? <span className="block capitalize">{a.category.replace(/_/g, " ")}</span> : null}
         </span>
       </div>
-      <h2 className="text-2xl font-semibold leading-tight text-balance">{a.title}</h2>
+      <h2 className="title text-2xl font-semibold leading-tight text-balance">{a.title}</h2>
+      <DietFlags idea={{ title: a.title, category: a.category, tags: a.tags, text: e?.summary ?? null }} />
       {isFixedDate(a.when) ? (
-        <p className="inline-flex items-center gap-1.5 text-sm text-mark">
+        <p className="inline-flex items-center gap-1.5 text-sm text-mark-glow">
           <StarIcon className="h-4 w-4" /> {whenLabel(a.when)}
         </p>
       ) : null}
@@ -178,27 +232,185 @@ function Card({ a, stamp }: { a: LibraryActivity; stamp?: string }) {
       </div>
       {stamp ? (
         <div className="pointer-events-none mt-auto flex justify-end" aria-hidden>
-          <svg viewBox="0 0 120 120" className="h-24 w-24 -rotate-12 text-mark/80">
+          <svg viewBox="0 0 120 120" className="h-24 w-24 -rotate-12 text-mark-glow/80">
             <circle cx="60" cy="60" r="54" fill="none" stroke="currentColor" strokeWidth="3" strokeDasharray="5 3" />
             <circle cx="60" cy="60" r="42" fill="none" stroke="currentColor" strokeWidth="1.5" />
-            <text x="60" y="56" textAnchor="middle" className="fill-current font-mono text-[15px] font-semibold uppercase tracking-[0.12em]">
+            <text x="60" y="56" textAnchor="middle" className="fill-current text-[15px] font-semibold">
               {a.cityName.length > 9 ? a.cityCode : a.cityName}
             </text>
-            <text x="60" y="74" textAnchor="middle" className="fill-current font-mono text-[10px] uppercase">
+            <text x="60" y="74" textAnchor="middle" className="fill-current text-xs">
               {stamp}
             </text>
           </svg>
         </div>
       ) : null}
       <div className={`${stamp ? "" : "mt-auto "}flex items-center justify-between border-t border-dashed border-white/25 pt-3 text-xs text-white/75`}>
-        <span data-testid="swipe-tally">{yes + no === 0 ? "Nobody has voted yet" : `${yes} yes · ${no} no so far`}</span>
-        {a.plannedIn.length ? <span className="text-white">Planned on {a.plannedIn.length} route{a.plannedIn.length === 1 ? "" : "s"}</span> : null}
+        <TallyLine ups={ups} downs={downs} planned={a.plannedIn.length} />
       </div>
     </div>
   );
 }
 
-/** The group's taste charts, how the screen works and the way to the full list, in a panel over the cards. */
+/** What the keyboard can do to the card showing: move through its photos, or pause or play its clip. */
+interface CardControls {
+  step: (by: 1 | -1) => void;
+  tap: () => void;
+}
+
+/**
+ * One idea, the height of the feed. Its photos and clips fill it and move sideways under a finger; up and down
+ * belong to the feed, which scrolls on to the next idea. A touch that doesn't move is a tap, which pauses or plays
+ * a clip.
+ */
+function FeedCard({
+  tripId,
+  a,
+  active,
+  near,
+  next,
+  sound,
+  stuck,
+  onClip,
+  mine,
+  onVote,
+  planned,
+  onMust,
+  stamp,
+  controls,
+  onStep,
+}: {
+  tripId: string;
+  a: LibraryActivity;
+  active: boolean;
+  near: boolean;
+  /** The card after the one showing: its clip is loaded ahead. */
+  next: boolean;
+  sound: ClipSound;
+  /** The feed's YouTube player, on this card, needs a tap of its own. */
+  stuck: boolean;
+  /** Tells the feed which YouTube clip to play over this card while it is showing; null for none. */
+  onClip: (clip: FeedClip | null) => void;
+  mine: Vote;
+  onVote: (pressed: 1 | -1) => void;
+  planned: boolean;
+  onMust: (() => void) | null;
+  stamp?: string;
+  controls: MutableRefObject<CardControls | null>;
+  /** A mouse dragged up or down moves the feed, as a finger does. */
+  onStep: (by: 1 | -1) => void;
+}) {
+  const ref = useRef<HTMLElement>(null);
+  const found = useMedia(tripId, near ? a.id : undefined);
+  const [broken, setBroken] = useState<Set<number>>(new Set());
+  const [index, setIndex] = useState(0);
+  const [tap, setTap] = useState(0);
+  const all = found.data ?? [];
+  const media: MediaItem[] = all.filter((_, i) => !broken.has(i));
+  const shown = Math.min(index, Math.max(0, media.length - 1));
+  const { score, ups, downs } = tally(a, mine);
+
+  const step = (by: 1 | -1) => setIndex(Math.min(Math.max(0, media.length - 1), Math.max(0, shown + by)));
+  // The first touch while a clip waits for one to be heard turns its sound on (see useClipSound), and does no more.
+  const press = () => {
+    if (!(sound.blocked && hasSound(media[shown]))) setTap((n) => n + 1);
+  };
+
+  // The keys act on whichever card is showing, and on none while the closing card is.
+  useEffect(() => {
+    if (!active) return;
+    const mine: CardControls = { step, tap: press };
+    controls.current = mine;
+    return () => {
+      if (controls.current === mine) controls.current = null;
+    };
+  });
+
+  const start = useRef<{ x: number; y: number; id: number; mouse: boolean } | null>(null);
+  const [drag, setDrag] = useState<{ x: number; y: number; axis: "x" | "y" | null } | null>(null);
+  const onDown = (e: ReactPointerEvent) => {
+    if ((e.target as HTMLElement).closest("a, button")) return;
+    const mouse = e.pointerType === "mouse";
+    start.current = { x: e.clientX, y: e.clientY, id: e.pointerId, mouse };
+    if (mouse) (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    setDrag({ x: 0, y: 0, axis: null });
+  };
+  const onMove = (e: ReactPointerEvent) => {
+    if (!start.current || start.current.id !== e.pointerId) return;
+    const x = e.clientX - start.current.x;
+    const y = e.clientY - start.current.y;
+    setDrag((d) => ({ x, y, axis: d?.axis ?? (Math.max(Math.abs(x), Math.abs(y)) < 8 ? null : Math.abs(x) >= Math.abs(y) ? "x" : "y") }));
+  };
+  const onUp = () => {
+    const s = start.current;
+    start.current = null;
+    const d = drag;
+    setDrag(null);
+    if (!s || !d) return;
+    if (d.axis === null) return press();
+    if (d.axis === "x") return setIndex(swipeMedia(shown, media.length, d.x, ref.current?.offsetWidth ?? 360));
+    if (s.mouse && Math.abs(d.y) > 60) onStep(d.y < 0 ? 1 : -1);
+  };
+  const dragX = drag?.axis === "x" ? dragMedia(shown, media.length, drag.x, ref.current?.offsetWidth ?? 360) : 0;
+  const item = media[shown];
+  const clip = active && item?.kind === "embed" && item.provider === "youtube" ? item : null;
+  const dragging = drag?.axis === "x";
+  useEffect(() => {
+    if (clip) onClip({ id: a.id, item: clip, dragX, dragging, tap });
+  }, [clip, a.id, dragX, dragging, tap, onClip]);
+  useEffect(() => {
+    if (clip) return () => onClip(null);
+  }, [clip, onClip]);
+
+  return (
+    <article
+      ref={ref}
+      className="relative h-full w-full shrink-0 touch-pan-y snap-start snap-always overflow-hidden bg-board"
+      aria-label={a.title}
+      data-testid="taste-card"
+      data-id={a.id}
+      data-city={a.cityCode}
+      data-active={active ? "" : undefined}
+      onPointerDown={onDown}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerCancel={() => {
+        start.current = null;
+        setDrag(null);
+      }}
+    >
+      {near && item ? (
+        <>
+          <SwipeMedia
+            items={media}
+            index={shown}
+            active={active}
+            ready={next}
+            shared
+            sound={sound}
+            axis="x"
+            dragY={dragX}
+            dragging={dragging}
+            tap={tap}
+            onBroken={(i) => setBroken((b) => new Set(b).add(all.indexOf(media[i]!)))}
+          />
+          {clip && stuck ? <TapWindow /> : null}
+          <MediaProgress count={media.length} index={shown} onStep={step} />
+          {active && hasSound(item) ? <SoundButton sound={sound} /> : null}
+          {/* On the left, clear of the count and a clip's sound button on the right. */}
+          <div className="absolute left-3 top-[calc(4.25rem+env(safe-area-inset-top))] z-10 flex max-w-[calc(100%-5rem)]">
+            <MediaCredit item={item} />
+          </div>
+          <PhotoInfo a={a} ups={ups} downs={downs} />
+        </>
+      ) : (
+        <Postcard a={a} stamp={stamp} ups={ups} downs={downs} />
+      )}
+      <VoteRail a={a} mine={mine} score={score} ups={ups} downs={downs} onVote={onVote} planned={planned} onMust={onMust} />
+    </article>
+  );
+}
+
+/** The group's taste charts, how the screen works and the way to the full list, in a panel over the feed. */
 function TasteSheet({ tripId, onClose }: { tripId: string; onClose: () => void }) {
   const panel = useRef<HTMLDivElement>(null);
   useDialogFocus(panel, onClose);
@@ -217,10 +429,11 @@ function TasteSheet({ tripId, onClose }: { tripId: string; onClose: () => void }
           <div className="space-y-2 rounded-2xl border border-line bg-card p-4 text-sm text-ink-soft">
             <h3 className="text-sm font-semibold text-ink">How it works</h3>
             <p>
-              Swipe right for yes, left for no. Swipe up or down for more photos and clips, and tap a clip to pause or play it. The star is a must do: a yes that also plans the
-              idea. The arrow skips an idea for now.
+              Scroll up and down through ideas from the whole trip, or pick a city at the top to see only its ideas. The arrows on the right vote an idea up or down and
+              go on to the next one; scroll back and press your vote again to take it back. Swipe sideways for more photos and clips. Clips play with sound: tap one to pause
+              or play it, or the speaker to turn sound off. The star is a must do: an up vote that also plans the idea on your route.
             </p>
-            <p>Keys: → yes, ← no, ↑ ↓ photos, M must do, S skip, Space pause or play, U undo.</p>
+            <p>Keys: ↑ ↓ or J K next and last idea, A vote up, Z vote down, ← → photos, M must do, Space pause or play.</p>
             <Link href={`/trips/${tripId}/library`} className="inline-block font-medium text-sky hover:underline">
               See all ideas
             </Link>
@@ -231,276 +444,318 @@ function TasteSheet({ tripId, onClose }: { tripId: string; onClose: () => void }
   );
 }
 
-function Deck({ tripId, route }: { tripId: string; route: RouteView | undefined }) {
+/**
+ * The feed's sound: on from the start. A browser allows none before the person has touched the page, so until then
+ * clips play muted and the first tap or key turns their sound on. If it is refused even after that, it is off.
+ */
+function useClipSound(): ClipSound {
+  const [on, setOn] = useState(true);
+  const [blocked, setBlocked] = useState(() => navigator.userActivation?.hasBeenActive === false);
+  const touched = useRef(false);
+  useEffect(() => {
+    if (!blocked) return;
+    const onTouch = (e: Event) => {
+      // The speaker does its own turning on.
+      if ((e.target as Element | null)?.closest?.('[data-testid="clip-sound"]')) return;
+      if (navigator.userActivation?.hasBeenActive === false) return;
+      touched.current = true;
+      // After the feed has had the key: changing the page while its listeners are being called can lose it.
+      if (e.type === "keydown") setTimeout(() => setBlocked(false));
+      else setBlocked(false);
+    };
+    window.addEventListener("pointerup", onTouch);
+    window.addEventListener("keydown", onTouch);
+    return () => {
+      window.removeEventListener("pointerup", onTouch);
+      window.removeEventListener("keydown", onTouch);
+    };
+  }, [blocked]);
+  const refused = useCallback(() => {
+    if (touched.current) setOn(false);
+    else setBlocked(true);
+  }, []);
+  const heard = on && !blocked;
+  const toggle = useCallback(() => {
+    touched.current = true;
+    setBlocked(false);
+    setOn(!heard);
+  }, [heard]);
+  const touch = useCallback(() => {
+    touched.current = true;
+    setBlocked(false);
+  }, []);
+  return { on: heard, blocked: on && blocked, toggle, refused, touched: touch };
+}
+
+/** Whether the page is the one being looked at: clips have sound, so none may go on in a tab left behind. */
+function usePageVisible(): boolean {
+  const [visible, setVisible] = useState(true);
+  useEffect(() => {
+    const read = () => setVisible(document.visibilityState !== "hidden");
+    read();
+    document.addEventListener("visibilitychange", read);
+    return () => document.removeEventListener("visibilitychange", read);
+  }, []);
+  return visible;
+}
+
+function Feed({ tripId, route }: { tripId: string; route: RouteView | undefined }) {
   const cities = useMemo(() => {
-    const out: { code: string; name: string; stopId: string }[] = [];
-    for (const s of route?.stops ?? []) if (!out.some((c) => c.code === s.city.code)) out.push({ code: s.city.code, name: s.city.name, stopId: s.id });
+    const out: { code: string; name: string }[] = [];
+    for (const s of route?.stops ?? []) if (!out.some((c) => c.code === s.city.code)) out.push({ code: s.city.code, name: s.city.name });
     return out;
   }, [route]);
+  /** null is the whole trip, the default; a city code narrows the feed to that city. */
   const [city, setCity] = useState<string | null>(null);
-  const activeCity = city ?? cities[0]?.code ?? null;
-  const cityName = cities.find((c) => c.code === activeCity)?.name ?? "every city";
-  const [queue, setQueue] = useState<LibraryActivity[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<unknown>(null);
-  const [exhausted, setExhausted] = useState(false);
-  const [history, setHistory] = useState<Done[]>([]);
+  const cityName = cities.find((c) => c.code === city)?.name;
+  // Which ideas are showing and which page to ask for next: see feedStep.
+  const [feed, tell] = useReducer(feedStep<LibraryActivity> as (s: FeedState<LibraryActivity>, e: FeedEvent<LibraryActivity>) => FeedState<LibraryActivity>, undefined, emptyFeed<LibraryActivity>);
+  const { items, loading, error, exhausted } = feed;
+  /** This member's votes as they are on screen and on their way to the server: see voteStep. */
+  const [votes, setVotes] = useState(noVotes);
+  const [active, setActive] = useState(0);
   const [said, setSaid] = useState<string | null>(null);
-  const seen = useRef(new Set<string>());
+  const [sheet, setSheet] = useState(false);
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const feedRef = useRef<HTMLDivElement>(null);
+  const controls = useRef<CardControls | null>(null);
+  const sound = useClipSound();
+  const visible = usePageVisible();
+  const [clip, setClip] = useState<FeedClip | null>(null);
+  const [stuck, setStuck] = useState(false);
   const vote = useVote();
   const plan = usePlanToggle(route?.route.id ?? "");
-  // The demo account is read-only: swiping works, but nothing is sent.
+  // The demo account is read-only: voting works on screen, but nothing is sent.
   const demo = useAuth().me?.isDemo === true;
-  const canPlan = Boolean(route && hasRole(route.role, "editor"));
+  const canPlan = Boolean(route && hasRole(route.role, "editor")) && !demo;
+  const reduce = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-  // Only the latest request may fill the deck: switching city mid-load must not mix decks.
-  const request = useRef(0);
-  const load = useCallback(
-    async (reset: boolean) => {
-      const mine = ++request.current;
-      if (reset) seen.current = new Set();
-      setLoading(true);
-      setError(null);
-      try {
-        const more = await fetchDeck(tripId, activeCity, seen.current);
-        if (mine !== request.current) return;
-        for (const m of more) seen.current.add(m.id);
-        setQueue((q) => (reset ? more : [...q, ...more]));
-        setExhausted(more.length === 0);
-      } catch (e) {
-        if (mine === request.current) setError(e);
-      } finally {
-        if (mine === request.current) setLoading(false);
-      }
-    },
-    [tripId, activeCity],
-  );
+  const votesRef = useRef(votes);
+  /** The move to the next place that a vote has set off. */
+  const moveOn = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(moveOn.current), []);
 
+  // A new filter starts the feed again from its first idea.
   useEffect(() => {
-    setHistory([]);
-    setQueue([]);
-    void load(true);
-  }, [load]);
+    clearTimeout(moveOn.current);
+    tell({ type: "cityChanged", city });
+    setActive(0);
+    feedRef.current?.scrollTo({ top: 0 });
+  }, [tripId, city]);
 
-  // Keep a few cards ready behind the top one.
+  // Ask for the page the feed wants. An answer to anything but its latest request is ignored there.
+  const want = feed.fetch;
   useEffect(() => {
-    if (!loading && !exhausted && !error && queue.length > 0 && queue.length < 4) void load(false);
-  }, [queue.length, loading, exhausted, error, load]);
+    if (!want) return;
+    fetchPage(tripId, want.city, want.offset).then(
+      (page) => tell({ type: "pageArrived", request: want.request, page, active: activeRef.current }),
+      (error: unknown) => tell({ type: "pageFailed", request: want.request, error }),
+    );
+  }, [want, tripId]);
 
-  const top = queue[0];
+  // Where the feed should be once new ideas are on the page. A browser keeps a scroller snapped to the card it was
+  // on when cards are added above it, which would leave the feed on the closing card; this puts it on the idea meant.
+  useLayoutEffect(() => {
+    const el = feedRef.current;
+    if (feed.land === null || !el) return;
+    el.scrollTop = feed.land * el.clientHeight;
+    setActive(feed.land);
+    // Only when the ideas change: feed.land belongs to the page that just arrived.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items]);
 
-  // The top card's photos and clips; a broken one (a moved file, a blocked site) drops out.
-  const qc = useQueryClient();
-  const topMedia = useMedia(tripId, top?.id);
-  const [broken, setBroken] = useState<Set<number>>(new Set());
-  const [mediaIndex, setMediaIndex] = useState(0);
-  const media = (topMedia.data ?? []).filter((_, i) => !broken.has(i));
+  // Keep a few ideas ready below the one showing. Ideas in the feed voted on since they loaded have left the
+  // server's list of ones this member hasn't voted on.
   useEffect(() => {
-    setBroken(new Set());
-    setMediaIndex(0);
-  }, [top?.id]);
-  const shownIndex = Math.min(mediaIndex, Math.max(0, media.length - 1));
-  // Fetch the next few cards' media now (one request), and warm their first photos, so they appear at once.
-  const upcoming = queue.slice(1, 6).map((a) => a.id).join(",");
-  useEffect(() => {
-    for (const id of upcoming ? upcoming.split(",") : []) {
-      void qc
-        .fetchQuery({ queryKey: ["media", tripId, id], queryFn: () => loadMedia(tripId, id), staleTime: 60 * 60 * 1000 })
-        .then((items) => {
-          const first = items.find((m) => m.kind === "image");
-          if (first && first.kind === "image") new Image().src = first.url;
-        })
-        .catch(() => {});
-    }
-  }, [upcoming, tripId, qc]);
+    if (wantsMore(feed, active)) tell({ type: "moreWanted", votedSince: demo ? 0 : votedSince(feed.items, votesRef.current.shown) });
+  }, [feed, active, demo]);
 
-  const stampFor = (code: string) => {
-    const stop = route?.stops.find((s) => s.city.code === code);
-    return stop ? `${shortDate(stop.arrive)}–${shortDate(stop.depart).replace(/^[A-Za-z]+ /, (m) => (shortDate(stop.arrive).startsWith(m) ? "" : m))}` : undefined;
-  };
-  const commit = useCallback(
-    (dir: Dir) => {
-      if (!top) return;
-      const done: Done = { card: top, dir };
-      if (dir !== "skip" && !demo) vote.mutate({ activityId: top.id, value: DIR_VALUE[dir] });
-      if (dir === "must" && canPlan && !demo) {
-        const stop = route?.stops.find((s) => s.city.code === top.cityCode);
-        if (stop && !stop.planned.some((p) => p.id === top.id)) {
-          plan.mutate({ stopId: stop.id, activityId: top.id, planned: true, title: top.title });
-          done.plannedAt = stop.id;
-        }
-      }
-      const others = (top.ups ?? 0) + (top.downs ?? 0);
-      setSaid(
-        dir === "skip"
-          ? `Skipped ${top.title}`
-          : `${dir === "no" ? "No" : dir === "must" ? "Must do" : "Yes"} to ${top.title}${done.plannedAt ? ", planned in " + top.cityName : ""}${others ? `. ${top.ups ?? 0} yes and ${top.downs ?? 0} no from the others` : ""}`,
-      );
-      setHistory((h) => [...h, done].slice(-30));
-      setQueue((q) => q.slice(1));
-    },
-    [top, vote, plan, canPlan, route, demo],
-  );
-
-  const undo = useCallback(() => {
-    const last = history.at(-1);
-    if (!last) return;
-    if (last.dir !== "skip" && !demo) vote.mutate({ activityId: last.card.id, value: last.card.myVote });
-    if (last.plannedAt) plan.mutate({ stopId: last.plannedAt, activityId: last.card.id, planned: false, title: last.card.title });
-    setHistory((h) => h.slice(0, -1));
-    setQueue((q) => [last.card, ...q]);
-    setSaid(`Undone: ${last.card.title} is back`);
-  }, [history, vote, plan, demo]);
-
-  // Keyboard: left and right to vote, up and down through the photos, M must do, S skip, Space to pause or play a clip, U or Backspace to undo.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (sheet) return;
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
-      // Left and right vote, as a sideways swipe does; up and down move through the photos and clips, as a swipe up or down does.
-      const map: Record<string, Dir> = { ArrowRight: "yes", ArrowLeft: "no", m: "must", M: "must", s: "skip", S: "skip" };
-      if (map[e.key]) {
-        e.preventDefault();
-        fling(map[e.key]!);
-      } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && media.length) {
-        e.preventDefault();
-        setMediaIndex(Math.min(media.length - 1, Math.max(0, shownIndex + (e.key === "ArrowDown" ? 1 : -1))));
-      } else if (e.key === " " && media.length) {
-        e.preventDefault();
-        setTap((n) => n + 1);
-      } else if (e.key === "u" || e.key === "U" || e.key === "Backspace") {
-        e.preventDefault();
-        undo();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
-
-  // Dragging the top card. A drag picks its direction once and keeps it: sideways moves the card (a vote), up or
-  // down moves the photos inside it. A touch that doesn't move is a tap, which pauses or plays a clip.
-  const cardRef = useRef<HTMLDivElement>(null);
-  const deckRef = useRef<HTMLDivElement>(null);
-  const [sheet, setSheet] = useState(false);
-
-  // This screen takes the whole display, so the page behind it must not move: it can't scroll or bounce while this
-  // is up. A browser that still tries to scroll under a finger (some phones do, whatever the styles say) is told not
-  // to on every move, so a swipe up or down always reaches the photos.
+  // This screen takes the whole display, so the page behind it must not move; only the feed scrolls.
   useEffect(() => {
     const root = document.documentElement;
     const before = { overflow: root.style.overflow, overscroll: root.style.overscrollBehavior };
     root.style.overflow = "hidden";
     root.style.overscrollBehavior = "none";
-    const deck = deckRef.current;
-    const hold = (e: TouchEvent) => {
-      if (e.cancelable) e.preventDefault();
-    };
-    deck?.addEventListener("touchmove", hold, { passive: false });
     return () => {
       root.style.overflow = before.overflow;
       root.style.overscrollBehavior = before.overscroll;
-      deck?.removeEventListener("touchmove", hold);
     };
   }, []);
 
-  const [drag, setDrag] = useState<{ x: number; y: number; axis: "x" | "y" | null } | null>(null);
-  const [leaving, setLeaving] = useState<Dir | null>(null);
-  const [tap, setTap] = useState(0);
-  const start = useRef<{ x: number; y: number; id: number } | null>(null);
-  const reduce = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const onScroll = () => {
+    const el = feedRef.current;
+    if (el && el.clientHeight) setActive(Math.round(el.scrollTop / el.clientHeight));
+  };
+  const goTo = useCallback(
+    (i: number) => {
+      const el = feedRef.current;
+      if (!el) return;
+      const last = items.length; // the closing card after the last idea
+      el.scrollTo({ top: Math.max(0, Math.min(last, i)) * el.clientHeight, behavior: reduce ? "auto" : "smooth" });
+    },
+    [items.length, reduce],
+  );
 
-  const fling = (dir: Dir) => {
-    if (!top || leaving) return;
-    if (reduce) return commit(dir);
-    setLeaving(dir);
-    window.setTimeout(() => {
-      commit(dir);
-      setLeaving(null);
-      setDrag(null);
-    }, 220);
+  // After a vote: on to the next place, once the vote has been seen, unless the person has already gone elsewhere.
+  const goOn = (a: LibraryActivity) => {
+    clearTimeout(moveOn.current);
+    const i = items.findIndex((x) => x.id === a.id);
+    moveOn.current = setTimeout(() => {
+      if (activeRef.current !== i) return;
+      // A vote pressed from the keyboard leaves its button focused: take the focus along, or the next press would
+      // change the vote on the card left behind.
+      const cards = feedRef.current?.children;
+      const focused = document.activeElement as HTMLElement | null;
+      if (focused && cards?.[i]?.contains(focused)) {
+        const same = cards[i + 1]?.querySelector<HTMLElement>(`[data-testid="${focused.dataset.testid}"]`);
+        if (same) same.focus({ preventScroll: true });
+        else focused.blur();
+      }
+      goTo(i + 1);
+    }, VOTE_SHOWS_MS);
   };
 
-  const onDown = (e: ReactPointerEvent) => {
-    if (leaving) return;
-    start.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
-    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
-    setDrag({ x: 0, y: 0, axis: null });
+  const stopFor = (code: string) => route?.stops.find((s) => s.city.code === code);
+  const stampFor = (code: string) => {
+    const stop = stopFor(code);
+    return stop ? `${shortDate(stop.arrive)}–${shortDate(stop.depart).replace(/^[A-Za-z]+ /, (m) => (shortDate(stop.arrive).startsWith(m) ? "" : m))}` : undefined;
   };
-  const onMove = (e: ReactPointerEvent) => {
-    if (!start.current || start.current.id !== e.pointerId) return;
-    const x = e.clientX - start.current.x;
-    const y = e.clientY - start.current.y;
-    setDrag((d) => ({ x, y, axis: d?.axis ?? (Math.max(Math.abs(x), Math.abs(y)) < 8 ? null : Math.abs(x) >= Math.abs(y) ? "x" : "y") }));
+  const isPlanned = (a: LibraryActivity) => Boolean(stopFor(a.cityCode)?.planned.some((p) => p.id === a.id));
+  const myVote = (a: LibraryActivity): Vote => voteOn(votes, a);
+
+  // The queue decides what shows and what is sent; this sends it and reports back how it went.
+  const onVotes = (e: VoteEvent) => {
+    const [next, send] = voteStep(votesRef.current, e);
+    votesRef.current = next;
+    setVotes(next);
+    if (!send) return;
+    vote.mutateAsync({ activityId: send.id, value: send.value }).then(
+      () => onVotes({ type: "settled", id: send.id }),
+      () => onVotes({ type: "failed", id: send.id }),
+    );
   };
-  const onUp = () => {
-    if (!start.current || !drag) return;
-    start.current = null;
-    setDrag(null);
-    if (drag.axis === null) return setTap((n) => n + 1);
-    if (drag.axis === "y") return setMediaIndex(swipeMedia(shownIndex, media.length, drag.y, cardRef.current?.offsetHeight ?? 480));
-    const w = cardRef.current?.offsetWidth ?? 320;
-    if (drag.x > w * 0.35) return fling("yes");
-    if (drag.x < -w * 0.35) return fling("no");
+  const castVote = (a: LibraryActivity, value: Vote) => onVotes({ type: "voted", id: a.id, value, saved: a.myVote, send: !demo });
+  const onVote = (a: LibraryActivity, pressed: 1 | -1) => {
+    const value = toggleVote(myVote(a), pressed);
+    castVote(a, value);
+    const { ups, downs } = tally(a, value);
+    setSaid(value === 0 ? `Took back your vote on ${a.title}` : `Voted ${value === 1 ? "up" : "down"} ${a.title}. ${ups} up, ${downs} down`);
+    if (value === 0) clearTimeout(moveOn.current);
+    else goOn(a);
+  };
+  const onMust = (a: LibraryActivity) => {
+    const stop = stopFor(a.cityCode);
+    if (!stop) return;
+    if (isPlanned(a)) {
+      plan.mutate({ stopId: stop.id, activityId: a.id, planned: false, title: a.title });
+      clearTimeout(moveOn.current);
+      setSaid(`Took ${a.title} off the plan in ${a.cityName}`);
+      return;
+    }
+    if (myVote(a) !== 1) castVote(a, 1);
+    plan.mutate({ stopId: stop.id, activityId: a.id, planned: true, title: a.title });
+    setSaid(`Must do: ${a.title}, planned in ${a.cityName}`);
+    goOn(a);
   };
 
-  // The card itself only moves sideways under a finger; the buttons still send it up (must do) or down (skip).
-  const offset = leaving
-    ? { x: leaving === "yes" ? 900 : leaving === "no" ? -900 : 0, y: leaving === "must" ? -900 : leaving === "skip" ? 900 : 0 }
-    : { x: drag?.axis === "x" ? drag.x : 0, y: 0 };
-  const mediaDrag = drag?.axis === "y" ? dragMedia(shownIndex, media.length, drag.y) : 0;
-  const w = cardRef.current?.offsetWidth ?? 320;
-  const yesFade = Math.max(0, Math.min(1, offset.x / (w * 0.35)));
-  const noFade = Math.max(0, Math.min(1, -offset.x / (w * 0.35)));
-  const mustFade = leaving === "must" ? 1 : 0;
+  // Keyboard: up and down (or J and K) through the ideas, A and Z to vote, left and right through the photos,
+  // M must do, Space to pause or play a clip.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (sheet || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      // Space on a focused button or link presses it, as it does everywhere else.
+      if (e.key === " " && t?.closest("button, a, [role=button]")) return;
+      const a = items[active];
+      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      const card = controls.current;
+      const act: Record<string, () => void> = {
+        ArrowDown: () => goTo(active + 1),
+        j: () => goTo(active + 1),
+        ArrowUp: () => goTo(active - 1),
+        k: () => goTo(active - 1),
+        ...(a && card ? { ArrowRight: () => card.step(1), ArrowLeft: () => card.step(-1), " ": () => card.tap() } : {}),
+        ...(a ? { a: () => onVote(a, 1), z: () => onVote(a, -1), ...(canPlan ? { m: () => onMust(a) } : {}) } : {}),
+      };
+      const run = act[key];
+      if (!run) return;
+      e.preventDefault();
+      run();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
-  const next = (() => {
-    const i = cities.findIndex((c) => c.code === activeCity);
-    return cities[i + 1];
-  })();
+  const nextCity = city ? cities[cities.findIndex((c) => c.code === city) + 1] : undefined;
+  const where = cityName ? `in ${cityName}` : "on this trip";
 
-  // Over everything else on the page, the menu included: a full-screen view like a stories or reels player.
+  // Over everything else on the page, the menu included: a full-screen view like a reels player.
   return createPortal(
     <div className="fixed inset-0 z-50 h-dvh select-none overflow-hidden overscroll-none bg-black text-white" data-testid="taste-screen">
-      <h1 className="sr-only">Trippr Taste</h1>
+      <h1 className="sr-only">Gadaboo Taste</h1>
       {/* The whole screen on a phone; a tall column in the middle of a wide one. */}
-      <main aria-label="Trippr Taste" className="relative mx-auto h-full w-full overflow-hidden sm:my-3 sm:h-[calc(100%-1.5rem)] sm:max-w-[30rem] sm:rounded-2xl">
-        <div ref={deckRef} className="absolute inset-0 touch-none bg-board" data-testid="swipe-deck">
-          {error ? (
-            <div className="absolute inset-x-5 top-20 rounded-2xl bg-card p-4 text-ink">
-              <ErrorNote error={error} />
-            </div>
-          ) : null}
-          {!top && loading ? (
-            <div className="grid h-full place-items-center">
-              <div className="rounded-2xl bg-card px-5 py-4 text-ink">
-                <Spinner label="Shuffling ideas" />
+      <main aria-label="Gadaboo Taste" className="relative mx-auto h-full w-full overflow-hidden sm:my-3 sm:h-[calc(100%-1.5rem)] sm:max-w-[30rem] sm:rounded-2xl">
+        <div
+          ref={feedRef}
+          onScroll={onScroll}
+          className="absolute inset-0 snap-y snap-mandatory overflow-y-auto overscroll-contain bg-board [scrollbar-width:none]"
+          aria-label={`Ideas ${where}`}
+          data-testid="swipe-deck"
+        >
+          {items.map((a, i) => (
+            <FeedCard
+              key={a.id}
+              tripId={tripId}
+              a={a}
+              active={i === active && !sheet && visible}
+              near={Math.abs(i - active) <= NEAR}
+              next={i === active + 1}
+              sound={sound}
+              stuck={stuck}
+              onClip={setClip}
+              mine={myVote(a)}
+              onVote={(pressed) => onVote(a, pressed)}
+              planned={isPlanned(a)}
+              onMust={canPlan && stopFor(a.cityCode) ? () => onMust(a) : null}
+              stamp={stampFor(a.cityCode)}
+              controls={controls}
+              onStep={(by) => goTo(i + by)}
+            />
+          ))}
+          {/* After the last idea: loading more, the end of the feed, or nothing to show yet. */}
+          <section className={`relative grid h-full w-full place-items-center p-6 ${items.length ? "snap-start" : ""}`} data-testid={items.length && exhausted ? "swipe-done" : undefined}>
+            {error ? (
+              <div className="w-full rounded-2xl bg-card p-4 text-ink">
+                <ErrorNote error={error} />
               </div>
-            </div>
-          ) : null}
-          {!top && !loading && !error ? (
-            <div className="grid h-full place-items-center p-6" data-testid="swipe-done">
-              <div className="space-y-3 rounded-3xl bg-card p-6 text-center text-ink">
+            ) : loading || !exhausted ? (
+              <div className="rounded-2xl bg-card px-5 py-4 text-ink">
+                <Spinner label="Finding ideas" />
+              </div>
+            ) : (
+              <div className="space-y-3 rounded-3xl bg-card p-6 text-center text-ink" data-testid={items.length ? undefined : "swipe-empty"}>
                 {!cities.length ? (
                   <>
                     <p className="text-lg font-semibold">No stops yet</p>
-                    <p className="text-sm text-ink-soft">Add a city to the route and its ideas show up here to swipe on.</p>
+                    <p className="text-sm text-ink-soft">Add a city to your route and I&apos;ll bring its ideas here for you to vote on.</p>
                   </>
-                ) : history.length === 0 ? (
+                ) : items.length === 0 ? (
                   <>
-                    <p className="text-lg font-semibold">No ideas in {cityName} yet</p>
-                    <p className="text-sm text-ink-soft">Share a TikTok or a link to the trip&apos;s Inbox, or add an idea on Activities, and it lands here.</p>
+                    <p className="text-lg font-semibold">No new ideas {where}</p>
+                    <p className="text-sm text-ink-soft">Share a TikTok or any link to the trip&apos;s Inbox, or add an idea on Activities, and I&apos;ll put it here for your group to vote on.</p>
                   </>
                 ) : (
                   <>
-                    <p className="text-lg font-semibold">That&apos;s every idea in {cityName}</p>
-                    <p className="text-sm text-ink-soft">See where the group agrees, or move on to the next city.</p>
+                    <p className="text-lg font-semibold">That&apos;s every idea {where}</p>
+                    <p className="text-sm text-ink-soft">See where your group agrees{nextCity ? ", or move on to the next city" : ""}.</p>
                   </>
                 )}
                 <div className="flex flex-wrap justify-center gap-2">
-                  {next ? (
-                    <Button variant="primary" onClick={() => setCity(next.code)}>
-                      Next: {next.name}
+                  {nextCity ? (
+                    <Button variant="primary" onClick={() => setCity(nextCity.code)}>
+                      Next: {nextCity.name}
                     </Button>
                   ) : null}
                   <Button variant="secondary" onClick={() => setSheet(true)}>
@@ -508,73 +763,23 @@ function Deck({ tripId, route }: { tripId: string; route: RouteView | undefined 
                   </Button>
                 </div>
               </div>
-            </div>
-          ) : null}
-          {/* The next card waits behind the top one. */}
-          {queue.slice(1, 2).map((a) => (
-            <PeekCard key={a.id} tripId={tripId} a={a} />
-          ))}
-          {top ? (
-            <div
-              ref={cardRef}
-              key={top.id}
-              data-testid="swipe-card"
-              data-id={top.id}
-              className={`${CARD} z-10 cursor-grab touch-none active:cursor-grabbing`}
-              style={{
-                transform: `translate(${offset.x}px, ${offset.y}px) rotate(${offset.x / 22}deg)`,
-                transition: drag?.axis === "x" && !leaving ? "none" : "transform 220ms cubic-bezier(.2,.7,.3,1)",
-              }}
-              onPointerDown={onDown}
-              onPointerMove={onMove}
-              onPointerUp={onUp}
-              onPointerCancel={() => {
-                start.current = null;
-                setDrag(null);
-              }}
-            >
-              {media.length ? (
-                <PhotoCard
-                  a={top}
-                  media={media}
-                  index={shownIndex}
-                  active={!leaving}
-                  dragY={mediaDrag}
-                  dragging={drag?.axis === "y"}
-                  tap={tap}
-                  onBroken={(i) => setBroken((b) => new Set(b).add((topMedia.data ?? []).indexOf(media[i]!)))}
-                />
-              ) : (
-                <Card a={top} stamp={stampFor(top.cityCode)} />
-              )}
-              <span className="pointer-events-none absolute left-5 top-28 z-20 -rotate-12 rounded-lg border-4 border-ok bg-black/30 px-3 py-1 text-2xl font-black tracking-widest text-ok" style={{ opacity: yesFade }} aria-hidden>
-                YES
-              </span>
-              <span className="pointer-events-none absolute right-5 top-28 z-20 rotate-12 rounded-lg border-4 border-err bg-black/30 px-3 py-1 text-2xl font-black tracking-widest text-err" style={{ opacity: noFade }} aria-hidden>
-                NOPE
-              </span>
-              <span className="pointer-events-none absolute inset-x-0 top-1/2 z-20 mx-auto w-max rounded-lg border-4 border-mark bg-black/60 px-3 py-1 text-xl font-black tracking-widest text-white" style={{ opacity: mustFade }} aria-hidden>
-                MUST DO
-              </span>
-            </div>
-          ) : null}
+            )}
+          </section>
+          <FeedPlayer clip={clip} index={clip ? items.findIndex((x) => x.id === clip.id) : 0} sound={sound} stuck={stuck} onStuck={setStuck} />
         </div>
 
-        {/* Laid over the top of the card: the way out, the cities, and the group's taste. */}
+        {/* Laid over the top of the feed: the way out, the destination filter, and the group's taste. */}
         <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center gap-2 bg-gradient-to-b from-black/70 to-transparent px-2 pb-5 pt-[max(0.5rem,env(safe-area-inset-top))]">
-          <Link href={`/trips/${tripId}`} aria-label="Close Trippr Taste" className={`${ROUND_DARK} h-9 w-9`} data-testid="taste-close">
+          <Link href={`/trips/${tripId}`} aria-label="Close Gadaboo Taste" className={`${ROUND_DARK} h-9 w-9`} data-testid="taste-close">
             <XIcon className="h-5 w-5" />
           </Link>
-          {cities.length ? (
-            <div className="pointer-events-auto flex min-w-0 flex-1 touch-pan-x gap-1.5 overflow-x-auto [scrollbar-width:none]" role="tablist" aria-label="City">
+          {cities.length > 1 ? (
+            <div className="pointer-events-auto flex min-w-0 flex-1 touch-pan-x gap-1.5 overflow-x-auto [scrollbar-width:none]" role="group" aria-label="Filter by destination" data-testid="taste-filter">
+              <button type="button" aria-pressed={city === null} onClick={() => setCity(null)} className={city === null ? PILL_ON : PILL_OFF}>
+                Whole trip
+              </button>
               {cities.map((c) => (
-                <button
-                  key={c.code}
-                  role="tab"
-                  aria-selected={c.code === activeCity}
-                  onClick={() => setCity(c.code)}
-                  className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-medium ${c.code === activeCity ? "bg-white text-black" : "bg-black/55 text-white ring-1 ring-white/25 backdrop-blur-sm hover:bg-black/70"}`}
-                >
+                <button key={c.code} type="button" aria-pressed={c.code === city} onClick={() => setCity(c.code)} className={c.code === city ? PILL_ON : PILL_OFF}>
                   {c.name}
                 </button>
               ))}
@@ -582,72 +787,20 @@ function Deck({ tripId, route }: { tripId: string; route: RouteView | undefined 
           ) : (
             <span className="flex-1" />
           )}
-          <button
-            type="button"
-            onClick={() => setSheet(true)}
-            aria-haspopup="dialog"
-            className="pointer-events-auto shrink-0 rounded-full bg-black/55 px-3 py-1.5 text-xs font-medium text-white ring-1 ring-white/25 backdrop-blur-sm hover:bg-black/70"
-            data-testid="taste-open"
-          >
+          <button type="button" onClick={() => setSheet(true)} aria-haspopup="dialog" className={PILL_OFF} data-testid="taste-open">
             Group taste
           </button>
         </div>
 
-        {/* Laid over the bottom: what the last swipe did, and the votes as buttons. Between the buttons the card still takes the swipe. */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 space-y-1.5 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <p className="mx-auto min-h-4 max-w-full truncate text-center text-[11px] text-white/85 [text-shadow:0_1px_2px_rgb(0_0_0/0.9)]" role="status" aria-live="polite" data-testid="swipe-status">
-            {said}
-          </p>
-          <div className="flex items-end justify-center gap-1.5" role="group" aria-label="Vote">
-            <span className={VOTE}>
-              <button type="button" onClick={undo} disabled={!history.length} aria-label="Undo the last swipe" title="Undo (U)" className={`${ROUND_DARK} h-11 w-11`}>
-                <UndoIcon />
-              </button>
-              <span className={CAPTION} aria-hidden>
-                Undo
-              </span>
-            </span>
-            <span className={VOTE}>
-              <button type="button" onClick={() => fling("no")} disabled={!top} aria-label="No" title="No (left arrow)" className={`${ROUND} h-14 w-14 bg-white text-err shadow-lg hover:bg-white/90`}>
-                <ThumbDownIcon className="h-6 w-6" />
-              </button>
-              <span className={CAPTION} aria-hidden>
-                No
-              </span>
-            </span>
-            <span className={VOTE}>
-              <button
-                type="button"
-                onClick={() => fling("must")}
-                disabled={!top}
-                aria-label={canPlan ? "Must do: yes, and plan it" : "Must do"}
-                title={canPlan ? "Must do: a yes that also plans it (M)" : "Must do (M)"}
-                className={`${ROUND_DARK} h-12 w-12`}
-              >
-                <StarIcon className="h-6 w-6 text-mark" />
-              </button>
-              <span className={CAPTION} aria-hidden>
-                Must do
-              </span>
-            </span>
-            <span className={VOTE}>
-              <button type="button" onClick={() => fling("yes")} disabled={!top} aria-label="Yes" title="Yes (right arrow)" className={`${ROUND} h-14 w-14 bg-accent text-on-accent shadow-lg hover:bg-accent-hover`}>
-                <ThumbUpIcon className="h-6 w-6" />
-              </button>
-              <span className={CAPTION} aria-hidden>
-                Yes
-              </span>
-            </span>
-            <span className={VOTE}>
-              <button type="button" onClick={() => fling("skip")} disabled={!top} aria-label="Skip for now" title="Skip for now (S)" className={`${ROUND_DARK} h-11 w-11`}>
-                <DownIcon />
-              </button>
-              <span className={CAPTION} aria-hidden>
-                Later
-              </span>
-            </span>
-          </div>
-        </div>
+        {/* Laid over the bottom: what the last vote did. */}
+        <p
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-30 mx-auto min-h-4 max-w-full truncate px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center text-[11px] text-white/85 [text-shadow:0_1px_2px_rgb(0_0_0/0.9)]"
+          role="status"
+          aria-live="polite"
+          data-testid="swipe-status"
+        >
+          {said}
+        </p>
       </main>
       {sheet ? <TasteSheet tripId={tripId} onClose={() => setSheet(false)} /> : null}
     </div>,
@@ -655,9 +808,9 @@ function Deck({ tripId, route }: { tripId: string; route: RouteView | undefined 
   );
 }
 
-function SwipeScreen({ tripId }: { tripId: string }) {
+function TasteScreen({ tripId }: { tripId: string }) {
   const trip = useTrip(tripId);
-  usePageTitle("Trippr Taste", trip.data?.trip.name);
+  usePageTitle("Gadaboo Taste", trip.data?.trip.name);
   const routeId = trip.data?.routes.find((r) => r.isCurrent)?.id ?? trip.data?.routes[0]?.id ?? "";
   const route = useRoute(routeId);
   if (trip.error) {
@@ -668,7 +821,7 @@ function SwipeScreen({ tripId }: { tripId: string }) {
     );
   }
   return trip.data && (!routeId || route.data) ? (
-    <Deck tripId={tripId} route={route.data} />
+    <Feed tripId={tripId} route={route.data} />
   ) : (
     <div className="p-6">
       <Spinner />
@@ -676,11 +829,11 @@ function SwipeScreen({ tripId }: { tripId: string }) {
   );
 }
 
-export default function SwipePage() {
+export default function TastePage() {
   const { tripId } = useParams<{ tripId: string }>();
   return (
     <RequireAuth>
-      <SwipeScreen tripId={tripId} />
+      <TasteScreen tripId={tripId} />
     </RequireAuth>
   );
 }

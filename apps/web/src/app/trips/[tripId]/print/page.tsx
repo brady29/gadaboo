@@ -1,18 +1,15 @@
 "use client";
 
-import type { BookingsResult } from "@trippr/contracts";
-import { buildItinerary, dayDate, dayPlaceName, shortDate } from "@trippr/rules";
-import { useQuery } from "@tanstack/react-query";
+import { buildItinerary, dayDate, dayPlaceName, shortDate } from "@gadaboo/rules";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMemo } from "react";
 import { RequireAuth } from "@/components/shell";
 import { Button, ErrorNote, Spinner } from "@/components/ui";
-import { api } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
 import { useRoute, useTrip } from "@/lib/queries";
 import { clock } from "@/lib/today";
 import { usePageTitle } from "@/lib/title";
+import { useBookings } from "@/components/bookings-shared";
 
 const MODE: Record<string, string> = { flight: "Flight", hsr: "High-speed train", train: "Train", road: "Road", boat: "Boat", maglev: "Maglev" };
 
@@ -22,11 +19,10 @@ const MODE: Record<string, string> = { flight: "Flight", hsr: "High-speed train"
  * on white. Print it, or save it as a PDF, as a backup for when phones die.
  */
 function Pack({ tripId }: { tripId: string }) {
-  const ready = useAuth().status === "signedIn";
   const trip = useTrip(tripId);
   const current = trip.data?.routes.find((r) => r.isCurrent) ?? trip.data?.routes[0];
   const route = useRoute(current?.id ?? "");
-  const bookings = useQuery({ queryKey: ["bookings", tripId, "current"], queryFn: () => api<BookingsResult>(`/trips/${tripId}/bookings`), enabled: ready });
+  const bookings = useBookings(tripId, null);
   const refs = useMemo(() => new Map((bookings.data?.booked ?? []).flatMap((b) => (b.kind === "leg" ? [[b.id, b] as const] : []))), [bookings.data]);
   const itinerary = useMemo(() => (route.data ? buildItinerary(route.data.stops) : null), [route.data]);
   const stopById = useMemo(() => new Map((route.data?.stops ?? []).map((s) => [s.id, s])), [route.data]);
@@ -64,7 +60,7 @@ function Pack({ tripId }: { tripId: string }) {
       >
       <div className="mb-4 flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold">{view.trip.name}</h1>
+          <h1 className="text-xl">{view.trip.name}</h1>
           <p className="text-sm">
             {view.route.name} · {days[0] ? dayDate(days[0].date) : ""} to {days.at(-1) ? dayDate(days.at(-1)!.date) : ""} · {days.length} days ·{" "}
             {view.trip.travellers} traveller{view.trip.travellers === 1 ? "" : "s"}
@@ -137,7 +133,7 @@ function Pack({ tripId }: { tripId: string }) {
         <p className="mt-4 text-xs text-neutral-600">Booking references and seats are printed for editors and the owner only.</p>
       ) : null}
       <p className="mt-4 text-xs text-neutral-600">
-        Home on {shortDate(view.checks.returnDate)}. Made with Trippr from the route “{view.route.name}”.
+        Home on {shortDate(view.checks.returnDate)}. Made with Gadaboo from the route “{view.route.name}”.
       </p>
       </main>
     </div>

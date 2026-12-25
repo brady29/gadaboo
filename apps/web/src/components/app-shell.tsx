@@ -1,19 +1,31 @@
 "use client";
 
 import { OfflineBanner, OfflineManager } from "./offline";
-import type { RouteSummary } from "@trippr/contracts";
+import { GuestBanner, SignUpSheet, openSignUp } from "./guest";
+import { useConfirm } from "./confirm";
+import { SignInLink } from "./join";
+import type { RouteSummary } from "@gadaboo/contracts";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode, type SVGProps } from "react";
 import { navActive } from "@/lib/hubs";
 import { useAuth } from "@/lib/auth";
+import { useChatUnread } from "@/lib/chat";
+import { unreadLabel } from "@gadaboo/contracts";
+import { movesBetweenPlaces, tripShape } from "@gadaboo/rules";
 import { useTripLive } from "@/lib/live";
+import { localToday } from "@/lib/local-date";
 import { useTrip, useTrips } from "@/lib/queries";
 import { routeHref, tripContext, tripTile } from "@/lib/routes";
 import { applyTheme, readTheme, type ThemeChoice } from "@/lib/theme";
+import { Wordmark } from "./brand";
+import { cameraHref, tripIsOn } from "@/lib/camera";
+import { onAppLink, onNativeNotificationTap } from "@/lib/native";
 import {
+  BellIcon,
   CalendarIcon,
+  CameraIcon,
   CardsIcon,
   ChatIcon,
   CheckIcon,
@@ -21,6 +33,7 @@ import {
   DatabaseIcon,
   DownIcon,
   HomeIcon,
+  InboxIcon,
   InfoIcon,
   LogOutIcon,
   MapIcon,
@@ -34,8 +47,9 @@ import {
   TicketIcon,
 } from "./icons";
 
-// The Ask panel (and its streaming code) loads only when someone opens it.
+// The Gadaboo agent panel (and its streaming code) loads only when someone opens it.
 const AssistantPanel = dynamic(() => import("./assistant-panel"), { ssr: false });
+const ChatPanel = dynamic(() => import("./chat-panel").then((m) => m.ChatPanel), { ssr: false });
 
 type Icon = ComponentType<SVGProps<SVGSVGElement>>;
 
@@ -133,8 +147,9 @@ function Popover({
       ref={ref}
       role="menu"
       aria-label={label}
-      style={pos}
-      className="fixed z-50 max-h-[80dvh] w-64 overflow-y-auto rounded-xl border border-board-3 bg-board-2 p-1.5 text-sm text-amber-soft shadow-2xl"
+      // It opens to the right of its button, so it grows out of that side.
+      style={{ ...pos, ["--grow-from" as string]: align === "top" ? "top left" : "bottom left" }}
+      className="grow-in fixed z-50 max-h-[80dvh] w-64 overflow-y-auto rounded-xl border border-board-3 bg-board-2 p-1.5 text-sm text-amber-soft shadow-2xl"
     >
       {children}
     </div>
@@ -142,7 +157,7 @@ function Popover({
 }
 
 function MenuHeading({ children }: { children: ReactNode }) {
-  return <div className="px-2.5 pb-1 pt-2 font-mono text-[10px] uppercase tracking-[0.2em] text-amber-soft/70">{children}</div>;
+  return <div className="px-2.5 pb-1 pt-3 text-xs text-amber-soft">{children}</div>;
 }
 
 function MenuLink({ href, children, active, onPick }: { href: string; children: ReactNode; active?: boolean; onPick: () => void }) {
@@ -233,7 +248,8 @@ function selectedRoute(routes: RouteSummary[] | undefined, routeId?: string) {
 }
 
 const ROW = "flex items-center rounded-lg text-sm transition-colors";
-const ROW_ON = "bg-board-3 font-medium text-amber shadow-[inset_2px_0_0_var(--color-accent)]";
+// The page you are on: a raised grey tile with a yellow edge, the words in white.
+const ROW_ON = "bg-board-3 font-medium text-amber shadow-[inset_3px_0_0_var(--color-accent)]";
 const ROW_OFF = "text-amber-soft hover:bg-board-2 hover:text-amber";
 
 interface NavEntry {
@@ -364,24 +380,32 @@ function TripLinks({ tripId, routeId, path, open }: { tripId: string; routeId?: 
   const route = selectedRoute(trip.data?.routes, routeId);
   const at = (seg: string) => navActive(path, base, seg);
   const page = (seg: string, label: string): NavEntry => ({ href: `${base}/${seg}`, label, active: at(seg) });
+  // A stay or a day trip is about the days, not moving between cities: the plan day by day comes first, and the
+  // tools for comparing routes and finding paths between cities are left out.
+  const tour = movesBetweenPlaces(tripShape(trip.data?.trip));
   const overview: NavSection = {
     id: "overview",
     label: "Overview",
     icon: HomeIcon,
-    items: [
-      { href: base, label: "Home", active: path === base },
-      { href: route ? routeHref(tripId, route.id) : base, label: "Route", active: at("routes") },
-      page("map", "Map"),
-    ],
+    items: tour
+      ? [{ href: base, label: "Home", active: path === base }, { href: route ? routeHref(tripId, route.id) : base, label: "Route", active: at("routes") }, page("map", "Map")]
+      : [
+          { href: base, label: "Home", active: path === base },
+          page("itinerary", "Day by day"),
+          { href: route ? routeHref(tripId, route.id) : base, label: "The plan", active: at("routes") },
+          page("map", "Map"),
+        ],
   };
+  const itinerary: NavEntry = { href: `${base}/itinerary${route ? `?route=${encodeURIComponent(route.id)}` : ""}`, label: "Itinerary", active: at("itinerary") || at("print") };
   // The pages for the days themselves. They were only reachable from Home's "More for this trip", so on the road
   // (where Today is the page you want) it took a trip to Home first.
   const days: NavSection = {
     id: "days",
-    label: "Day by day",
+    label: tour ? "Day by day" : "Today and to-dos",
     icon: CalendarIcon,
     items: [
-      { href: `${base}/itinerary${route ? `?route=${encodeURIComponent(route.id)}` : ""}`, label: "Itinerary", active: at("itinerary") || at("print") },
+      // A stay or a day trip has its itinerary up in Overview already.
+      ...(tour ? [itinerary] : []),
       page("today", "Today"),
       page("todos", "To-dos"),
     ],
@@ -396,19 +420,70 @@ function TripLinks({ tripId, routeId, path, open }: { tripId: string; routeId?: 
     id: "explore",
     label: "Explore",
     icon: CompassIcon,
-    items: [page("library", "Activities"), page("inbox", "Inbox"), page("compare", "Compare routes"), page("paths", "Find a path"), page("graph", "Graph")],
+    items: tour
+      ? [page("library", "Activities"), page("inbox", "Inbox"), page("compare", "Compare routes"), page("paths", "Find a path"), page("graph", "Graph")]
+      : [page("library", "Activities"), page("inbox", "Inbox")],
   };
   const sections = [overview, days, bookings, explore];
+  // The camera (feature 8) sits in the menu while the trip is on: from its start to the current route's return.
+  const today = localToday();
+  const onTrip = tripIsOn(trip.data?.trip.startDate, route?.returnDate, today);
   const { shown, toggle } = useSections(sections.find((s) => s.items.some((i) => i.active))?.id);
   const group = (s: NavSection) => <NavGroup section={s} open={open} shown={Boolean(shown[s.id])} onToggle={() => toggle(s.id)} />;
   return (
     <nav aria-label="Trip" className="grid gap-1">
       {group(overview)}
-      <NavItem {...page("swipe", "Trippr Taste")} icon={CardsIcon} open={open} />
+      <NavItem {...page("swipe", "Gadaboo Taste")} icon={CardsIcon} open={open} />
+      <ChatLink tripId={tripId} active={at("chat")} open={open} />
+      {onTrip ? <NavItem href={cameraHref(tripId)} label="Camera" active={path === "/camera"} icon={CameraIcon} open={open} /> : null}
       {group(days)}
       {group(bookings)}
       {group(explore)}
     </nav>
+  );
+}
+
+/**
+ * The Chat tab (feature 7), with how many messages I haven't read; hidden when chat is off. On phones it opens the
+ * full-screen chat page; on wide screens a panel beside the page, so the route stays in view.
+ */
+function ChatLink({ tripId, active, open }: { tripId: string; active: boolean; open: boolean }) {
+  const { data } = useChatUnread(tripId);
+  const [docked, setDocked] = useState(false);
+  if (!data?.enabled) return null;
+  const unread = active || docked ? 0 : data.unread;
+  const label = unread ? `Chat, ${unread} unread` : "Chat";
+  return (
+    <>
+      <Link
+        href={`/trips/${tripId}/chat`}
+        aria-label={open ? undefined : label}
+        title={open ? undefined : label}
+        aria-current={active ? "page" : undefined}
+        data-testid="nav-chat"
+        onClick={(e) => {
+          if (active || e.metaKey || e.ctrlKey || !window.matchMedia("(min-width: 1024px)").matches) return;
+          e.preventDefault();
+          setDocked((d) => !d);
+        }}
+        className={`${ROW} relative h-9 ${open ? "px-2.5" : "justify-center"} ${active || docked ? ROW_ON : ROW_OFF}`}
+      >
+        {open ? <span className="min-w-0 flex-1 truncate">Chat</span> : <ChatIcon className="h-[18px] w-[18px] shrink-0" />}
+        {unread ? (
+          <span
+            className={`grid min-w-[18px] place-items-center rounded-full bg-err px-1 text-[10px] font-semibold leading-[18px] text-white ${open ? "" : "absolute right-0.5 top-0.5"}`}
+            data-testid="chat-unread"
+          >
+            {unreadLabel(unread)}
+          </span>
+        ) : null}
+      </Link>
+      {docked && !active ? (
+        <aside className="fixed bottom-0 right-0 top-0 z-40 hidden w-[400px] border-l border-line shadow-2xl lg:block" data-testid="chat-dock">
+          <ChatPanel tripId={tripId} onClose={() => setDocked(false)} />
+        </aside>
+      ) : null}
+    </>
   );
 }
 
@@ -423,7 +498,7 @@ function Presence({ tripId, open }: { tripId: string; open: boolean }) {
     <div
       className={`flex items-center gap-2 text-xs text-amber-soft/80 ${open ? "px-2.5" : "justify-center"}`}
       data-testid="presence"
-      title={others.length ? `Also here: ${names}` : "Live: changes from others appear automatically"}
+      title={others.length ? `Also here: ${names}` : "Live: you'll see the group's changes as they happen"}
     >
       <span className="relative flex h-2 w-2 shrink-0">
         <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-ok opacity-60" />
@@ -461,7 +536,7 @@ function AskButton({ tripId, open, bar = false }: { tripId: string; open: boolea
   return (
     <>
       {bar ? (
-        <button ref={button} onClick={() => setShow(true)} aria-haspopup="dialog" aria-label="Ask about this trip" data-testid="ask-button" className={`${TAB} text-amber`}>
+        <button ref={button} onClick={() => setShow(true)} aria-haspopup="dialog" aria-label="Gadaboo agent" data-testid="ask-button" className={`${TAB} text-amber`}>
           <ChatIcon className="h-5 w-5" />
           <span>Ask</span>
         </button>
@@ -470,13 +545,13 @@ function AskButton({ tripId, open, bar = false }: { tripId: string; open: boolea
           ref={button}
           onClick={() => setShow(true)}
           aria-haspopup="dialog"
-          aria-label={open ? undefined : "Ask about this trip"}
-          title={open ? undefined : "Ask about this trip"}
+          aria-label={open ? undefined : "Gadaboo agent"}
+          title={open ? undefined : "Gadaboo agent"}
           data-testid="ask-button"
-          className={`flex h-9 items-center gap-2.5 rounded-lg bg-amber font-medium text-board hover:bg-amber-soft ${open ? "px-2.5" : "justify-center"}`}
+          className={`flex h-9 items-center gap-2.5 rounded-lg bg-amber font-semibold text-board transition-[background-color,translate] hover:-translate-y-px hover:bg-amber-soft active:translate-y-px ${open ? "px-2.5" : "justify-center"}`}
         >
           <ChatIcon className="h-[18px] w-[18px] shrink-0" />
-          {open ? <span className="truncate">Ask about this trip</span> : null}
+          {open ? <span className="truncate">Gadaboo agent</span> : null}
         </button>
       )}
       {show ? <AssistantPanel tripId={tripId} onClose={close} /> : null}
@@ -491,7 +566,8 @@ const THEMES: { id: ThemeChoice; label: string; icon: Icon }[] = [
 ];
 
 function AccountMenu({ open }: { open: boolean }) {
-  const { me, signOut } = useAuth();
+  const { me, signOut, isGuest } = useAuth();
+  const confirm = useConfirm();
   const btn = useRef<HTMLButtonElement>(null);
   const [show, setShow] = useState(false);
   const [theme, setTheme] = useState<ThemeChoice>("system");
@@ -523,7 +599,20 @@ function AccountMenu({ open }: { open: boolean }) {
           <div className="px-2.5 py-2">
             <div className="truncate font-medium text-amber">{me.name}</div>
             {me.isDemo ? <div className="text-xs text-amber-soft/70">Demo account, read-only</div> : null}
+            {isGuest ? <div className="text-xs text-amber-soft/70">Guest on this device</div> : null}
           </div>
+          {isGuest ? (
+            <button
+              role="menuitem"
+              onClick={() => {
+                close();
+                openSignUp();
+              }}
+              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left font-medium text-amber hover:bg-board-3"
+            >
+              Sign up to keep your trips
+            </button>
+          ) : null}
           <MenuHeading>Appearance</MenuHeading>
           <div className="mx-1.5 mb-1 grid grid-cols-3 gap-1 rounded-lg bg-board p-1" role="group" aria-label="Appearance">
             {THEMES.map(({ id, label, icon: I }) => (
@@ -542,6 +631,15 @@ function AccountMenu({ open }: { open: boolean }) {
             ))}
           </div>
           <div className="my-1 h-px bg-board-3" />
+          {/* Each trip has its own inbox now; the personal one stays for those who had an address before. */}
+          {me?.username ? (
+            <Link href="/inbox" role="menuitem" onClick={close} className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 hover:bg-board-3 hover:text-amber">
+              <InboxIcon className="h-4 w-4" /> My email inbox
+            </Link>
+          ) : null}
+          <Link href="/me" role="menuitem" onClick={close} className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 hover:bg-board-3 hover:text-amber">
+            <BellIcon className="h-4 w-4" /> Notifications
+          </Link>
           <Link href="/guide" role="menuitem" onClick={close} className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 hover:bg-board-3 hover:text-amber">
             <InfoIcon className="h-4 w-4" /> Quick guide
           </Link>
@@ -550,8 +648,19 @@ function AccountMenu({ open }: { open: boolean }) {
           </Link>
           <button
             role="menuitem"
-            onClick={() => {
+            onClick={async () => {
               close();
+              // A guest's trips live only in this browser's session: signing out loses them.
+              if (
+                isGuest &&
+                !(await confirm({
+                  title: "Sign out and lose your trips?",
+                  body: <p>You&apos;re a guest, so nothing is kept once you sign out. Sign up first to keep your trips.</p>,
+                  confirmLabel: "Sign out",
+                  danger: true,
+                }))
+              )
+                return;
               void signOut();
             }}
             className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-board-3 hover:text-amber"
@@ -584,6 +693,7 @@ function Sidebar({
   path: string;
 }) {
   const { tripId, routeId } = useMenuTrip(path);
+  const { me } = useAuth();
   const ref = useRef<HTMLElement>(null);
   // On a phone the menu slides out over the page: the keyboard goes into it, and Escape puts it away.
   useEffect(() => {
@@ -603,15 +713,14 @@ function Sidebar({
   return (
     <aside
       ref={ref}
-      className={`${size} flex h-dvh flex-col gap-3 overflow-y-auto overflow-x-hidden bg-board px-2 py-3 text-amber-soft transition-[width] duration-200 ease-out print:hidden`}
+      className={`${size} flex h-dvh flex-col gap-3 overflow-y-auto overflow-x-hidden border-r border-board-3 bg-board px-2 py-3 text-amber-soft transition-[width] duration-200 ease-out print:hidden`}
       aria-label="Main menu"
       data-testid="sidebar"
       data-fold={open ? "out" : "in"}
     >
       <div className={`flex items-center gap-2 ${open ? "justify-between" : "flex-col"}`}>
-        <Link href="/" className="flex items-center gap-2 px-1 font-mono text-sm font-semibold tracking-[0.2em] text-amber" aria-label="Trippr, all trips">
-          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-amber text-board">T</span>
-          {open ? "TRIPPR" : null}
+        <Link href="/" className="flex items-center px-1.5 text-xl text-amber" aria-label="Gadaboo, all trips">
+          <Wordmark short={!open} />
         </Link>
         <button
           onClick={onFold}
@@ -631,8 +740,9 @@ function Sidebar({
           <TripLinks tripId={tripId} routeId={routeId} path={path} open={open} />
         </>
       ) : (
-        <nav aria-label="Trippr" className="grid gap-0.5">
+        <nav aria-label="Gadaboo" className="grid gap-0.5">
           <NavItem href="/" icon={SuitcaseIcon} label="My trips" active={path === "/"} open={open} />
+          {me?.username ? <NavItem href="/inbox" icon={InboxIcon} label="My email inbox" active={path.startsWith("/inbox")} open={open} /> : null}
           <NavItem href="/guide" icon={InfoIcon} label="Quick guide" active={path.startsWith("/guide")} open={open} />
           <NavItem href="/data" icon={DatabaseIcon} label="Data sources" active={path.startsWith("/data")} open={open} />
         </nav>
@@ -679,6 +789,10 @@ function PhoneBar({ path, menuOpen, onMenu }: { path: string; menuOpen: boolean;
   const base = `/trips/${tripId}`;
   const route = selectedRoute(trip.data?.routes, routeId);
   const at = (seg: string) => navActive(path, base, seg);
+  const tour = movesBetweenPlaces(tripShape(trip.data?.trip));
+  // Chat is in the menu: unread messages put a dot on Menu, so they still show with it put away.
+  const { data: chat } = useChatUnread(tripId);
+  const unread = chat?.enabled && !at("chat") ? chat.unread : 0;
   return (
     <nav
       aria-label="Main"
@@ -689,9 +803,14 @@ function PhoneBar({ path, menuOpen, onMenu }: { path: string; menuOpen: boolean;
       {tripId ? (
         <>
           <BarLink href={base} icon={HomeIcon} label="Home" active={path === base} />
-          <BarLink href={route ? routeHref(tripId, route.id) : base} icon={RouteIcon} label="Route" active={at("routes")} />
+          {/* A stay or a day trip is about its days, not the route between cities (as in the menu). */}
+          {tour ? (
+            <BarLink href={route ? routeHref(tripId, route.id) : base} icon={RouteIcon} label="Route" active={at("routes")} />
+          ) : (
+            <BarLink href={`${base}/itinerary`} icon={CalendarIcon} label="Days" name="Day by day" active={at("itinerary")} />
+          )}
           <BarLink href={`${base}/map`} icon={MapIcon} label="Map" active={at("map")} />
-          <BarLink href={`${base}/swipe`} icon={CardsIcon} label="Taste" name="Trippr Taste" active={at("swipe")} />
+          <BarLink href={`${base}/swipe`} icon={CardsIcon} label="Taste" name="Gadaboo Taste" active={at("swipe")} />
           <AskButton tripId={tripId} open={false} bar />
         </>
       ) : (
@@ -704,26 +823,40 @@ function PhoneBar({ path, menuOpen, onMenu }: { path: string; menuOpen: boolean;
       <button
         onClick={onMenu}
         aria-expanded={menuOpen}
-        aria-label="Menu: every page, and your account"
+        aria-label={`Menu: every page, and your account${unread ? `. ${unread} unread in chat` : ""}`}
         data-testid="phone-menu"
         className={`${TAB} text-amber-soft hover:text-amber`}
       >
-        <MenuIcon className="h-5 w-5" />
+        <span className="relative">
+          <MenuIcon className="h-5 w-5" />
+          {unread ? <span className="absolute -right-1 -top-0.5 h-2 w-2 rounded-full bg-amber" data-testid="menu-unread" /> : null}
+        </span>
         <span>Menu</span>
       </button>
     </nav>
   );
 }
 
-/** Logo only, for pages people can see before signing in. */
-function PublicBar() {
+/** The name and three links, for pages people can see before signing in. On the welcome page it carries on its yellow. */
+function PublicBar({ guess = false }: { guess?: boolean }) {
+  const home = usePathname() === "/";
+  const link = `whitespace-nowrap underline-offset-4 hover:underline ${home ? "text-[#0a0a0a]" : "text-amber"}`;
   return (
-    <header className="bg-board">
-      <div className="mx-auto flex max-w-6xl items-center px-4 py-2.5">
-        <Link href="/" className="flex items-center gap-2 font-mono text-sm font-semibold tracking-[0.2em] text-amber">
-          <span className="grid h-7 w-7 place-items-center rounded-md bg-amber text-board">T</span>
-          TRIPPR
+    <header className={`${home ? "bg-[#ffc71f]" : "bg-board"} ${guess ? "auth-guess" : ""}`}>
+      <div className={`mx-auto flex h-[3.25rem] items-center justify-between gap-3 px-4 sm:px-6 ${home ? "max-w-[96rem]" : "max-w-6xl"}`}>
+        <Link href="/" className={`flex items-center text-2xl max-[389px]:text-lg ${home ? "text-[#0a0a0a]" : "text-amber"}`}>
+          <Wordmark />
         </Link>
+        <nav aria-label="Gadaboo" className="flex items-center gap-4 text-sm font-semibold max-[389px]:gap-2.5 max-[389px]:text-xs sm:gap-7 sm:text-base">
+          {/* Not prefetched, so it doesn't count a view of the sample. */}
+          <Link href="/sample" prefetch={false} className={link} data-testid="welcome-sample">
+            Sample trip
+          </Link>
+          <Link href="/guide" className={link}>
+            How it works
+          </Link>
+          <SignInLink className={link} />
+        </nav>
       </div>
     </header>
   );
@@ -732,11 +865,18 @@ function PublicBar() {
 /**
  * Every signed-in page sits beside one left menu: names only, with the pages
  * sorted into dropdowns. It folds to an icon rail (one icon per dropdown); on
- * phones the rail stays and the full menu slides out over the page.
+ * phones a bar along the bottom has the main pages, and the full menu slides out over the page.
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const { status } = useAuth();
   const path = usePathname();
+  const router = useRouter();
+  // In the native app (feature 8): a tapped notification, or something shared into the app, opens its page here.
+  useEffect(() => {
+    const go = (to: string) => router.push(to);
+    const stops = [onAppLink(go), onNativeNotificationTap(go)];
+    return () => stops.forEach((stop) => stop());
+  }, [router]);
   const fold = useFold();
   const { phone, set } = fold;
   const open = fold.open;
@@ -747,11 +887,13 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (phone) set(false);
   }, [path, phone, set]);
 
-  if (status === "loading") return <>{children}</>;
-  if (status === "signedOut") {
+  // Until the account is checked the page is drawn as for someone signed out (on the server too), with the bar kept
+  // out of sight where this device may be signed in (see lib/session-hint.ts). The same tree both ways, so the page
+  // isn't drawn again from scratch once the answer is "signed out".
+  if (status === "loading" || status === "signedOut") {
     return (
       <>
-        <PublicBar />
+        <PublicBar guess={status === "loading"} />
         {children}
       </>
     );
@@ -777,11 +919,13 @@ export function AppShell({ children }: { children: ReactNode }) {
       <Sidebar open={fold.open} phone={phone} onFold={toggle} path={path} />
       {phone ? <PhoneBar path={path} menuOpen={fold.open} onMenu={toggle} /> : null}
       {phone && fold.open ? (
-        <button aria-label="Close menu" tabIndex={-1} className="fixed inset-0 z-30 bg-board/50" onClick={() => set(false)} />
+        <button aria-label="Close menu" tabIndex={-1} className="stage-backdrop fixed inset-0 z-30 bg-board/50" onClick={() => set(false)} />
       ) : null}
       {/* On a phone the page keeps clear of the bar along the bottom. */}
       <div className={`min-w-0 flex-1 ${phone ? "pb-[var(--phone-bar)] print:pb-0" : ""}`}>
         <OfflineBanner />
+        <GuestBanner />
+        <SignUpSheet />
         <OfflineManager />
         {children}
       </div>

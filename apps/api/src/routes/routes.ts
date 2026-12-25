@@ -9,7 +9,7 @@ import {
   type Role,
   type RouteView,
   type StopLibrary,
-} from "@trippr/contracts";
+} from "@gadaboo/contracts";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../app";
@@ -30,6 +30,8 @@ export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
     const built = buildRouteView(stored, role);
     // Cities the catalogue doesn't cover get ideas looked up in the background (once per trip and city).
     void ctx.ideas.ensure(built.route.tripId, built.stops.map((s) => s.city.code));
+    // Cities without a cover photo get one looked up the same way (world cities the bundle doesn't cover).
+    void ctx.media.ensureCityCovers(built.route.tripId, built.stops.map((s) => s.city));
     return built;
   }
 

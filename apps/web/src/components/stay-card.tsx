@@ -1,11 +1,12 @@
 "use client";
 
-import type { AreaStay, HotelSuggestion, StayPart } from "@trippr/contracts";
-import { stayLinks } from "@trippr/rules";
+import { TYPICAL_PRICE_NOTE, type AreaStay, type HotelSuggestion, type StayPart } from "@gadaboo/contracts";
+import { stayLinks } from "@gadaboo/rules";
 import { useState } from "react";
 import { useCreateHotel } from "@/lib/explorer";
 import { useAreaStay, useHotelSuggestions } from "@/lib/stay";
 import { BookingLinks } from "./booking-links";
+import { PriceWatch } from "./price-watch";
 import { Button, ErrorNote, Spinner } from "./ui";
 
 const cad = (n: number | null | undefined) => (n == null ? "n/a" : `CAD ${Math.round(n).toLocaleString("en-CA")}`);
@@ -86,7 +87,7 @@ function Suggestions({ areaId, tripId, canEdit }: { areaId: string; tripId: stri
         <div className="mt-1.5 space-y-1.5">
           {suggestions.isPending ? <Spinner label="Loading hotels" /> : null}
           {suggestions.error ? <ErrorNote error={suggestions.error} /> : null}
-          {suggestions.data && suggestions.data.hotels.length === 0 ? <p className="text-xs text-ink-soft">No open-data hotels recorded inside this area.</p> : null}
+          {suggestions.data && suggestions.data.hotels.length === 0 ? <p className="text-xs text-ink-soft">Open data lists no hotels inside this area. Try the booking sites above.</p> : null}
           <ul className="space-y-1">
             {suggestions.data?.hotels.map((h) => (
               <li key={h.id} className="rounded-md border border-line bg-card px-2 py-1.5 text-xs" data-testid="stay-suggestion">
@@ -125,7 +126,7 @@ function Suggestions({ areaId, tripId, canEdit }: { areaId: string; tripId: stri
               {suggestions.data.attributions.join(" · ")}
             </p>
           ) : null}
-          <p className="text-[11px] text-ink-faint">No prices here: open data has none. Adding one copies its name, link and pin into the group&apos;s hotel list.</p>
+          <p className="text-[11px] text-ink-faint">No prices here: open data has none, so check them on the booking sites. Adding a hotel copies its name, link and pin into your group&apos;s hotel list.</p>
         </div>
       ) : null}
     </div>
@@ -171,7 +172,7 @@ export function StayCard({
         <div className="rounded-lg border border-line bg-paper px-3 py-2" data-testid="stay-card" data-state={stay.availability}>
           <div className="flex items-baseline justify-between gap-2">
             <div>
-              <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-soft">Stay score</span>
+              <span className="text-xs font-semibold text-ink-soft">Stay score</span>
               <span className="ml-2 font-mono text-lg font-semibold" data-testid="stay-score">
                 {stay.score != null ? Math.round(stay.score) : "n/a"}
               </span>
@@ -195,11 +196,17 @@ export function StayCard({
               </span>{" "}
               a night
               <span className="block text-xs text-ink-soft">
-                Median {cad(stay.price.medianCad)}
+                Typical price {cad(stay.price.medianCad)}
                 {stay.price.perPersonCad != null ? ` · ${cad(stay.price.perPersonCad)} a person` : ""}
                 {stay.price.cityMedianCad != null ? ` · ${stay.cityName} median ${cad(stay.price.cityMedianCad)}` : ""}
               </span>
             </p>
+          ) : null}
+          {stay.price?.medianCad != null ? (
+            <div className="mt-1.5">
+              <PriceWatch kind="areas" id={areaId} unit="a night" what="the typical price" />
+              <p className="mt-0.5 text-[11px] text-ink-faint">{TYPICAL_PRICE_NOTE}</p>
+            </div>
           ) : null}
           {stay.market ? (
             <p className="mt-1 text-xs text-ink-soft" data-testid="stay-market">

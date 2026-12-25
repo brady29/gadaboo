@@ -1,28 +1,25 @@
-import type { AssistantProposal, AssistantProposalResult, AssistantThread, AssistantTurn, LibraryActivity, RouteView } from "@trippr/contracts";
+import type { AssistantProposal, AssistantProposalResult, AssistantThread, AssistantTurn, LibraryActivity, RouteView } from "@gadaboo/contracts";
+import { shortDate } from "@gadaboo/rules";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createScriptedModel, type ScriptStep } from "../src/services/assistant/fake";
-import type { ModelRequest } from "../src/services/assistant/model";
-import type { LookupInput, LookupResult, PlaceLookup } from "../src/services/inbox/lookup";
+import type { RoundRequest } from "../src/ai";
+import { createScriptedAdapter, type ScriptStep } from "../src/ai/scripted";
+import type { LookupResult } from "../src/services/inbox/lookup";
 import type { GeoResult, Geocoder } from "../src/services/places/geocoder";
 import { client, signIn, startHarness, type Harness } from "./harness";
+import { lookupResponder, memberText } from "./model-kit";
 
 const TRIP = "asia-2027";
 const MAIN = "route-main";
 
-/** The fake model answers from this queue; each entry sees the request it answers. */
-let steps: ((request: ModelRequest) => ScriptStep)[] = [];
-const model = createScriptedModel((request) => (steps.shift() ?? (() => ({ text: "Done." })))(request));
+/** The scripted model answers the assistant's rounds from this queue; each entry sees the request it answers. */
+let steps: ((request: RoundRequest) => ScriptStep)[] = [];
+const model = createScriptedAdapter();
+model.script("assistant", (request) => (steps.shift() ?? (() => ({ text: "Done." })))(request));
+const lastRequest = () => model.requests("assistant").at(-1)!;
 
-/** Stands in for the Feature 4 place lookup (Gemini with Search and Maps grounding): answers by title. */
+/** The same model stands in for the Feature 4 place lookup (Search and Maps grounding): it answers by title. */
 const answers = new Map<string, LookupResult>();
-const lookups: LookupInput[] = [];
-const fakeLookup: PlaceLookup = {
-  name: "fake",
-  async lookup(input) {
-    lookups.push(input);
-    return answers.get(input.title) ?? null;
-  },
-};
+model.script("lookup", lookupResponder(answers));
 
 /** Stands in for OpenStreetMap. */
 const points = new Map<string, GeoResult>();
@@ -40,16 +37,15 @@ function parseEvents(text: string): Event[] {
     .filter((e): e is Event => e !== null);
 }
 
-function toolResults(request: ModelRequest): { content: string; is_error?: boolean }[] {
-  const last = request.contents.at(-1);
-  if (!last || last.role !== "user") return [];
-  return (last.parts ?? [])
-    .filter((p) => p.functionResponse)
-    .map((p) => {
-      const r = p.functionResponse!.response ?? {};
-      return "error" in r ? { content: String(r.error), is_error: true } : { content: String(r.output) };
-    });
+function toolResults(request: RoundRequest): { content: string; is_error?: boolean }[] {
+  const last = request.transcript.at(-1);
+  if (!last || last.role !== "tool") return [];
+  return last.results.map((r) => (r.error !== undefined ? { content: r.error, is_error: true } : { content: String(r.output) }));
 }
+
+/** Everything said so far in a request: the history, then the question. */
+const memberAndModelText = (request: RoundRequest) =>
+  request.transcript.map((t) => (t.role === "member" ? t.parts.filter((p) => typeof p === "string").join("") : t.role === "model" ? t.text : "")).join("\n");
 
 type Api = ReturnType<typeof client>;
 
@@ -68,7 +64,7 @@ const stopIn = (view: RouteView, code: string) => view.stops.find((s) => s.city.
 async function propose(api: Api, proposals: unknown[], message = "Can you change the plan?") {
   let result: { content: string; is_error?: boolean } | undefined;
   steps = [
-    () => ({ toolCalls: [{ name: "propose_changes", input: { proposals } }] }),
+    () => ({ call: { name: "propose_changes", args: { proposals } } }),
     (request) => {
       result = toolResults(request)[0];
       return { text: "Here's what I'd suggest." };
@@ -88,10 +84,10 @@ const dismiss = (api: Api, id: string) => api.post<AssistantProposalResult>(`/tr
 describe("assistant suggested changes", () => {
   beforeAll(async () => {
     h = await startHarness({
-      assistantModel: model,
-      placeLookup: fakeLookup,
+      modelAdapter: model,
       geocoder: fakeGeocoder,
-      env: { INBOX_LOOKUP: "on", ASSISTANT_DAILY_LIMIT: "100" },
+      // Suggestions with Apply and Dismiss: what every editor gets with direct changes off (see assistant-changes.test.ts).
+      env: { INBOX_LOOKUP: "on", ASSISTANT_DAILY_LIMIT: "100", AGENT_DIRECT_CHANGES: "off" },
     });
     owner = await signIn(h.app, "Proposals Owner");
     editor = await signIn(h.app, "Proposals Editor");
@@ -112,13 +108,15 @@ describe("assistant suggested changes", () => {
   });
 
   it("offers propose_changes to editors and owners, never to viewers", async () => {
-    const names = () => model.requests.at(-1)!.functions.map((t) => t.name);
+    const names = () => lastRequest().tools.map((t) => t.name);
     steps = [() => ({ text: "Hi." })];
     await editor.api.post(`/trips/${TRIP}/assistant`, { message: "Hello?" });
     expect(names()).toContain("propose_changes");
     expect(names().at(-1)).toBe("propose_changes");
-    expect(model.requests.at(-1)!.webSearch).toBe(true);
-    expect(model.requests.at(-1)!.system[0]!).toContain("propose_changes");
+    expect(lastRequest().ground).toEqual(["web"]);
+    expect(lastRequest().instructions[0]!).toContain("propose_changes");
+    // The model is shown every kind of suggestion it may make.
+    expect(JSON.stringify(lastRequest().tools.at(-1)!.jsonSchema)).toContain("add_leg");
 
     steps = [() => ({ text: "Hi." })];
     await viewer.api.post(`/trips/${TRIP}/assistant`, { message: "Hello?" });
@@ -127,13 +125,13 @@ describe("assistant suggested changes", () => {
     // A viewer's model that calls it anyway gets an error and no cards.
     let result: { content: string; is_error?: boolean } | undefined;
     steps = [
-      () => ({ toolCalls: [{ name: "propose_changes", input: { proposals: [{ kind: "set_nights", stopId: "x", nights: 9 }] } }] }),
+      () => ({ call: { name: "propose_changes", args: { proposals: [{ kind: "set_nights", stopId: "x", nights: 9 }] } } }),
       (request) => {
         result = toolResults(request)[0];
         return { text: "I can't change that." };
       },
     ];
-    const res = await viewer.api.post(`/trips/${TRIP}/assistant`, { message: "Make Tokyo 9 nights" });
+    const res = await viewer.api.post(`/trips/${TRIP}/assistant`, { message: "Make Seoul 9 nights" });
     expect(result).toMatchObject({ is_error: true, content: "There is no tool called propose_changes." });
     expect(parseEvents(res.text).at(-1)!.data.turn.proposals).toBeUndefined();
 
@@ -143,8 +141,8 @@ describe("assistant suggested changes", () => {
 
   it("stores open suggestions on the answer, against the route version, and writes nothing", async () => {
     const before = await route();
-    const tokyo = stopIn(before, "TYO");
-    const { turn, result, events } = await propose(editor.api, [{ kind: "set_nights", stopId: tokyo.id, nights: tokyo.nights + 1 }]);
+    const seoul = stopIn(before, "SEL");
+    const { turn, result, events } = await propose(editor.api, [{ kind: "set_nights", stopId: seoul.id, nights: seoul.nights + 1 }]);
     expect(events.some((e) => e.event === "tool" && e.data.label === "Preparing suggested changes…")).toBe(true);
     expect(turn.proposals).toHaveLength(1);
     const [p] = turn.proposals!;
@@ -153,20 +151,27 @@ describe("assistant suggested changes", () => {
       routeId: MAIN,
       version: before.route.version,
       status: "open",
-      summary: `Tokyo: ${tokyo.nights} → ${tokyo.nights + 1} nights`,
-      change: { kind: "set_nights", stopId: tokyo.id, nights: tokyo.nights + 1 },
+      summary: `Seoul: ${seoul.nights} → ${seoul.nights + 1} nights`,
+      change: { kind: "set_nights", stopId: seoul.id, nights: seoul.nights + 1 },
     });
     expect(JSON.parse(result.content)).toMatchObject({ suggested: [{ id: p!.id, summary: p!.summary }] });
+    // The card shows the stops before and after: Seoul gains a night, and the day home moves.
+    const seoulRow = p!.diff!.rows.find((r) => r.before?.startsWith("Seoul"))!;
+    expect(seoulRow.before).toContain(`${seoul.nights} nights`);
+    expect(seoulRow.after).toContain(`${seoul.nights + 1} nights`);
+    const home = p!.diff!.rows.at(-1)!;
+    expect(home.before).toMatch(/^Home · /);
+    expect(home.after).not.toBe(home.before);
     // Nothing changed yet.
     expect((await route()).route.version).toBe(before.route.version);
-    expect(stopIn(await route(), "TYO").nights).toBe(tokyo.nights);
+    expect(stopIn(await route(), "SEL").nights).toBe(seoul.nights);
 
     // It survives a reload, and the model hears about it on the next question.
     const thread = (await editor.api.get<AssistantThread>(`/trips/${TRIP}/assistant`)).body;
     expect(thread.turns.at(-1)!.proposals![0]!.id).toBe(p!.id);
     steps = [() => ({ text: "Ok." })];
     await editor.api.post(`/trips/${TRIP}/assistant`, { message: "Thanks" });
-    const history = model.requests.at(-1)!.contents.map((m) => (m.parts ?? []).map((p) => p.text ?? "").join("")).join("\n");
+    const history = memberAndModelText(lastRequest());
     expect(history).toContain(`[Suggested changes: "${p!.summary}" (open)]`);
 
     // Applying it goes through PATCH /stops/:id as the editor.
@@ -174,49 +179,57 @@ describe("assistant suggested changes", () => {
     expect(res.status).toBe(200);
     expect(res.body.proposal).toMatchObject({ id: p!.id, status: "applied", target: { kind: "route", routeId: MAIN } });
     const after = await route();
-    expect(stopIn(after, "TYO").nights).toBe(tokyo.nights + 1);
+    expect(stopIn(after, "SEL").nights).toBe(seoul.nights + 1);
     expect(after.route.version).toBeGreaterThan(before.route.version);
     // Applying twice changes nothing more.
     expect((await apply(editor.api, p!.id)).body.proposal.status).toBe("applied");
-    expect(stopIn(await route(), "TYO").nights).toBe(tokyo.nights + 1);
+    expect(stopIn(await route(), "SEL").nights).toBe(seoul.nights + 1);
   });
 
   it("applies each kind through the normal API, and applying one keeps its siblings open", async () => {
     const before = await route();
-    const tokyo = stopIn(before, "TYO");
-    const xian = stopIn(before, "SIA");
+    const seoul = stopIn(before, "SEL");
+    const wuhan = stopIn(before, "WUH");
     const stops = before.stops.length;
     const { turn } = await propose(owner.api, [
-      { kind: "plan_activity", stopId: tokyo.id, activityId: "act-teamlab", day: 2, startTime: "10:00", durationMin: 120 },
-      { kind: "add_stop", cityCode: "OSA", afterStopId: tokyo.id, nights: 2 },
-      { kind: "add_leg", stopId: xian.id, mode: "hsr", from: { hubId: "stn-beijing-west" }, to: { cityCode: "SIA" }, number: "G99", departAt: `${xian.arrive}T09:00+08:00` },
-      { kind: "set_nights", stopId: xian.id, nights: xian.nights + 1 },
+      { kind: "plan_activity", stopId: seoul.id, activityId: "act-sel-gwangjang", day: 2, startTime: "10:00", durationMin: 120 },
+      { kind: "add_stop", cityCode: "TAE", afterStopId: seoul.id, nights: 2 },
+      { kind: "add_leg", stopId: wuhan.id, mode: "hsr", from: { hubId: "stn-changsha-south" }, to: { cityCode: "WUH" }, number: "G99", departAt: `${wuhan.arrive}T09:00+08:00` },
+      { kind: "set_nights", stopId: wuhan.id, nights: wuhan.nights + 1 },
     ]);
     expect(turn.proposals!.map((p) => p.kind)).toEqual(["plan_activity", "add_stop", "add_leg", "set_nights"]);
     const [plan, addStop, addLeg, nights] = turn.proposals!;
-    expect(plan!.summary).toMatch(/^Plan teamLab Planets on Day \d+ \(.+\) at 10:00 for 120 min$/);
-    expect(addStop!.summary).toBe("Add Osaka for 2 nights after Tokyo");
-    expect(addLeg!.summary).toMatch(/^Add a high-speed train idea to Xi'an: Beijing West → Xi'an North \(G99, /);
-    expect(addLeg!.change).toMatchObject({ from: { kind: "station", id: "stn-beijing-west" }, to: { kind: "station", id: "stn-xian-north" } });
+    expect(plan!.summary).toMatch(/^Plan Gwangjang Market on Day \d+ \(.+\) at 10:00 for 120 min$/);
+    expect(addStop!.summary).toBe("Add Daegu for 2 nights after Seoul");
+    expect(addLeg!.summary).toMatch(/^Add a high-speed train idea to Wuhan: Changsha South → Wuhan \(G99, /);
+    expect(addLeg!.change).toMatchObject({ from: { kind: "station", id: "stn-changsha-south" }, to: { kind: "station", id: "stn-wuhan" } });
 
     const planned = await apply(owner.api, plan!.id);
     expect(planned.body.proposal).toMatchObject({ status: "applied", target: { kind: "itinerary", routeId: MAIN } });
-    expect(stopIn(await route(), "TYO").planned.find((a) => a.id === "act-teamlab")).toMatchObject({ day: 2, startTime: "10:00", durationMin: 120 });
+    expect(stopIn(await route(), "SEL").planned.find((a) => a.id === "act-sel-gwangjang")).toMatchObject({ day: 2, startTime: "10:00", durationMin: 120 });
 
     expect((await apply(owner.api, addStop!.id)).body.proposal.status).toBe("applied");
     let view = await route();
     expect(view.stops).toHaveLength(stops + 1);
-    expect(view.stops[tokyo.order + 1]!.city.code).toBe("OSA");
-    expect(view.stops[tokyo.order + 1]!.nights).toBe(2);
+    expect(view.stops[seoul.order + 1]!.city.code).toBe("TAE");
+    expect(view.stops[seoul.order + 1]!.nights).toBe(2);
+    // The Wuhan card's before/after now starts from the route with Daegu in it.
+    expect(nights!.diff!.rows.some((r) => r.before?.startsWith("Daegu"))).toBe(false);
+    const afterStop = (await owner.api.get<AssistantThread>(`/trips/${TRIP}/assistant`)).body.turns.at(-1)!.proposals!.find((p) => p.id === nights!.id)!;
+    const wuhanNow = stopIn(view, "WUH");
+    const wuhanRow = afterStop.diff!.rows.find((r) => r.before?.startsWith("Wuhan"))!;
+    expect(wuhanRow.before).toContain(`${wuhanNow.nights} nights`);
+    expect(wuhanRow.before).toContain(shortDate(wuhanNow.arrive));
+    expect(afterStop.diff).not.toEqual(nights!.diff);
 
     // The route moved on, but only by this member's own applied suggestion: the rest still apply.
     const leg = await apply(owner.api, addLeg!.id);
     expect(leg.status).toBe(200);
     view = await route();
-    expect(stopIn(view, "SIA").legs.find((l) => l.number === "G99")).toMatchObject({ status: "idea", mode: "hsr" });
+    expect(stopIn(view, "WUH").legs.find((l) => l.number === "G99")).toMatchObject({ status: "idea", mode: "hsr" });
 
     expect((await apply(owner.api, nights!.id)).status).toBe(200);
-    expect(stopIn(await route(), "SIA").nights).toBe(xian.nights + 1);
+    expect(stopIn(await route(), "WUH").nights).toBe(wuhan.nights + 1);
 
     const thread = (await owner.api.get<AssistantThread>(`/trips/${TRIP}/assistant`)).body;
     expect(thread.turns.at(-1)!.proposals!.map((p) => p.status)).toEqual(["applied", "applied", "applied", "applied"]);
@@ -262,26 +275,53 @@ describe("assistant suggested changes", () => {
     expect((await dismiss(editor.api, "prop_unknown")).status).toBe(404);
   });
 
+  it("prepares suggestions after the round's lookups, and checks the input itself", async () => {
+    const seoul = stopIn(await route(), "SEL");
+    let results: { content: string; is_error?: boolean }[] = [];
+    steps = [
+      () => ({
+        calls: [
+          { name: "propose_changes", args: { proposals: [{ kind: "set_nights", stopId: seoul.id, nights: seoul.nights + 3 }] } },
+          { name: "get_route" },
+          { name: "propose_changes", args: { proposals: [] } },
+        ],
+      }),
+      (request) => {
+        results = toolResults(request);
+        return { text: "Done." };
+      },
+    ];
+    const res = await editor.api.post(`/trips/${TRIP}/assistant`, { message: "More Seoul?" });
+    const events = parseEvents(res.text);
+    // The lookup runs first; the suggestions one at a time after it.
+    expect(events.filter((e) => e.event === "tool").map((e) => e.data.name)).toEqual(["get_route", "propose_changes", "propose_changes"]);
+    // Each result still answers its own call, in call order.
+    expect(results.map((r) => Boolean(r.is_error))).toEqual([false, false, true]);
+    expect(results[2]!.content).toMatch(/^Invalid input for propose_changes: proposals/);
+    expect(events.at(-1)!.data.turn.proposals).toHaveLength(1);
+  });
+
   it("drops suggestions with unknown or mismatched ids, telling the model why", async () => {
     const view = await route();
-    const tokyo = stopIn(view, "TYO");
-    const chongqing = stopIn(view, "CKG");
+    const seoul = stopIn(view, "SEL");
+    const changsha = stopIn(view, "CSX");
     const { turn, result } = await propose(editor.api, [
       { kind: "set_nights", stopId: "stop-made-up", nights: 3 },
-      { kind: "plan_activity", stopId: chongqing.id, activityId: "act-teamlab" },
-      { kind: "plan_activity", stopId: tokyo.id, activityId: "act-made-up" },
+      { kind: "plan_activity", stopId: changsha.id, activityId: "act-teamlab" },
+      { kind: "plan_activity", stopId: seoul.id, activityId: "act-made-up" },
       { kind: "add_stop", cityCode: "ZZZ", nights: 2 },
-      { kind: "set_nights", stopId: chongqing.id, nights: chongqing.nights + 1 },
+      { kind: "set_nights", stopId: changsha.id, nights: changsha.nights + 1 },
     ]);
-    expect(turn.proposals!.map((p) => p.change)).toEqual([{ kind: "set_nights", stopId: chongqing.id, nights: chongqing.nights + 1 }]);
+    expect(turn.proposals!.map((p) => p.change)).toEqual([{ kind: "set_nights", stopId: changsha.id, nights: changsha.nights + 1 }]);
     const body = JSON.parse(result.content) as { dropped: { n: number; reason: string }[] };
     expect(body.dropped.map((d) => d.n)).toEqual([1, 2, 3, 4]);
     expect(body.dropped[0]!.reason).toMatch(/no stop stop-made-up/);
-    expect(body.dropped[1]!.reason).toMatch(/is in Tokyo, but stop .* is Chongqing/);
+    expect(body.dropped[1]!.reason).toMatch(/is in Tokyo, but stop .* is Changsha/);
     expect(body.dropped[2]!.reason).toMatch(/no activity act-made-up/);
     expect(body.dropped[3]!.reason).toMatch(/no city ZZZ/);
   });
 
+  // The pin rules themselves are member actions (members.test.ts); this is the assistant's one check that they apply.
   it("finds the place behind a new idea: links, and a pin when the lookup is confident", async () => {
     answers.set("Shibuya Sky", {
       placeName: "SHIBUYA SKY",
@@ -302,7 +342,9 @@ describe("assistant suggested changes", () => {
       osmId: "way/77",
     });
     const { turn } = await propose(editor.api, [{ kind: "add_activity", cityCode: "TYO", title: "Shibuya Sky", tags: ["view"], note: "Best at sunset." }], "Add Shibuya Sky as an idea");
-    expect(lookups.at(-1)).toMatchObject({ kind: "activity", title: "Shibuya Sky", city: { code: "TYO" } });
+    const asked = memberText(model.requests("lookup").at(-1)!);
+    expect(asked).toContain('What to find: the place "Shibuya Sky"');
+    expect(asked).toContain("(code TYO)");
     const p = turn.proposals![0]!;
     expect(p).toMatchObject({
       kind: "add_activity",
@@ -337,6 +379,26 @@ describe("assistant suggested changes", () => {
     expect(again.result.content).toMatch(/already an idea in Tokyo/);
   });
 
+  it("fills in an idea someone added meanwhile instead of failing", async () => {
+    const { turn } = await propose(editor.api, [{ kind: "add_activity", cityCode: "TYO", title: "Golden Gai", url: "https://www.goldengai.jp/" }]);
+    const p = turn.proposals![0]!;
+    const mine = (await owner.api.post<LibraryActivity>("/activities", { tripId: TRIP, cityCode: "TYO", title: "golden-gai" })).body;
+    const res = await apply(editor.api, p.id);
+    expect(res.body.proposal).toMatchObject({ status: "applied", note: `"golden-gai" is already one of Tokyo's ideas; filled in missing links.`, target: { focus: [`act:${mine.id}`] } });
+    const all = (await owner.api.get<LibraryActivity[]>(`/trips/${TRIP}/activities`)).body.filter((a) => a.cityCode === "TYO" && /golden.gai/i.test(a.title));
+    expect(all).toMatchObject([{ id: mine.id, url: "https://www.goldengai.jp/" }]);
+  });
+
+  it("treats a title that differs only in punctuation as the Same idea when the change runs", async () => {
+    const { turn } = await propose(editor.api, [{ kind: "add_activity", cityCode: "OSA", title: "kinkakuji", url: "https://www.shokoku-ji.jp/kinkakuji/" }]);
+    const p = turn.proposals![0]!;
+    const mine = (await owner.api.post<LibraryActivity>("/activities", { tripId: TRIP, cityCode: "OSA", title: "Kinkaku-ji" })).body;
+    const res = await apply(editor.api, p.id);
+    expect(res.body.proposal).toMatchObject({ status: "applied", note: `"Kinkaku-ji" is already one of Osaka's ideas; filled in missing links.`, target: { focus: [`act:${mine.id}`] } });
+    const all = (await owner.api.get<LibraryActivity[]>(`/trips/${TRIP}/activities`)).body.filter((a) => a.cityCode === "OSA" && /kinkaku/i.test(a.title));
+    expect(all).toMatchObject([{ id: mine.id, title: "Kinkaku-ji", url: "https://www.shokoku-ji.jp/kinkakuji/" }]);
+  });
+
   it("adds a new idea with just the given fields when the lookup finds nothing", async () => {
     const { turn } = await propose(editor.api, [{ kind: "add_activity", cityCode: "OSA", title: "Unknown little bar" }]);
     const p = turn.proposals![0]!;
@@ -345,6 +407,21 @@ describe("assistant suggested changes", () => {
     const added = (await owner.api.get<LibraryActivity[]>(`/trips/${TRIP}/activities`)).body.find((a) => a.title === "Unknown little bar")!;
     expect(added).toMatchObject({ cityCode: "OSA", placeStatus: "unplaced" });
     expect(added.website ?? null).toBeNull();
+  });
+
+  it("shows another new idea for the same city against the ideas as they are after one is applied", async () => {
+    const { turn } = await propose(editor.api, [
+      { kind: "add_activity", cityCode: "OSA", title: "Night market walk" },
+      { kind: "add_activity", cityCode: "OSA", title: "Riverside izakaya" },
+    ]);
+    const [first, second] = turn.proposals!;
+    // How many of Osaka's ideas a card counts as already there: the lines shown plus "N ideas unchanged".
+    const existing = (p: AssistantProposal) => p.diff!.rows.filter((r) => r.before !== null).length + Number(/^(\d+)/.exec(p.diff!.more ?? "")?.[1] ?? 0);
+    expect((await apply(editor.api, first!.id)).status).toBe(200);
+    const thread = (await editor.api.get<AssistantThread>(`/trips/${TRIP}/assistant`)).body;
+    const refreshed = thread.turns.at(-1)!.proposals!.find((p) => p.id === second!.id)!;
+    expect(refreshed.status).toBe("open");
+    expect(existing(refreshed)).toBe(existing(second!) + 1);
   });
 
   it("refuses Apply and Dismiss for viewers, strangers, the demo account and other members", async () => {

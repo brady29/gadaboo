@@ -1,16 +1,18 @@
-import type { AssistantThread, AssistantTurn, RouteView } from "@trippr/contracts";
+import type { AssistantThread, AssistantTurn, RouteView } from "@gadaboo/contracts";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createScriptedModel, type ScriptStep } from "../src/services/assistant/fake";
-import type { ModelRequest } from "../src/services/assistant/model";
+import type { RoundRequest } from "../src/ai";
+import { createScriptedAdapter, type ScriptStep } from "../src/ai/scripted";
 import { client, signIn, startHarness, type Harness } from "./harness";
 
 const TRIP = "asia-2027";
 const MAIN = "route-main";
-const LIMIT = 6;
+const LIMIT = 12;
 
-/** The fake model answers from this queue; each entry sees the request it answers. */
-let steps: ((request: ModelRequest) => ScriptStep)[] = [];
-const model = createScriptedModel((request) => (steps.shift() ?? (() => ({ text: "Done." })))(request));
+/** The scripted model answers the assistant's rounds from this queue; each entry sees the request it answers. */
+let steps: ((request: RoundRequest) => ScriptStep)[] = [];
+const model = createScriptedAdapter();
+model.script("assistant", (request) => (steps.shift() ?? (() => ({ text: "Done." })))(request));
+const requests = () => model.requests("assistant");
 
 type Event = { event: string; data: any };
 function parseEvents(text: string): Event[] {
@@ -24,22 +26,17 @@ function parseEvents(text: string): Event[] {
     .filter((e): e is Event => e !== null);
 }
 
-/** The function responses sent back in a request, in call order. */
-function toolResults(request: ModelRequest): { content: string; is_error?: boolean }[] {
-  const last = request.contents.at(-1);
-  if (!last || last.role !== "user") return [];
-  return (last.parts ?? [])
-    .filter((p) => p.functionResponse)
-    .map((p) => {
-      const r = p.functionResponse!.response ?? {};
-      return "error" in r ? { content: String(r.error), is_error: true } : { content: String(r.output) };
-    });
+/** The tool results sent back in a request, in call order. */
+function toolResults(request: RoundRequest): { content: string; is_error?: boolean }[] {
+  const last = request.transcript.at(-1);
+  if (!last || last.role !== "tool") return [];
+  return last.results.map((r) => (r.error !== undefined ? { content: r.error, is_error: true } : { content: String(r.output) }));
 }
 
 let h: Harness;
 let owner: Awaited<ReturnType<typeof signIn>>;
 let viewer: Awaited<ReturnType<typeof signIn>>;
-let sia: RouteView["stops"][number];
+let can: RouteView["stops"][number];
 
 async function ask(api: ReturnType<typeof client>, message: string) {
   const res = await api.post(`/trips/${TRIP}/assistant`, { message });
@@ -48,7 +45,7 @@ async function ask(api: ReturnType<typeof client>, message: string) {
 
 describe("trip assistant", () => {
   beforeAll(async () => {
-    h = await startHarness({ assistantModel: model, env: { ASSISTANT_DAILY_LIMIT: String(LIMIT) } });
+    h = await startHarness({ modelAdapter: model, env: { ASSISTANT_DAILY_LIMIT: String(LIMIT) } });
     owner = await signIn(h.app, "Assistant Owner");
     viewer = await signIn(h.app, "Assistant Viewer");
     await owner.api.post(`/invites/${h.ownerInvite}/accept`);
@@ -57,13 +54,13 @@ describe("trip assistant", () => {
 
     // A booked train with a reference and seat only editors may see.
     const view = (await owner.api.get<RouteView>(`/routes/${MAIN}`)).body;
-    sia = view.stops.find((s) => s.city.code === "SIA")!;
-    const res = await owner.api.post<RouteView>(`/stops/${sia.id}/legs`, {
+    can = view.stops.find((s) => s.city.code === "CAN")!;
+    const res = await owner.api.post<RouteView>(`/stops/${can.id}/legs`, {
       mode: "hsr",
-      from: { kind: "station", id: "stn-beijing-west" },
-      to: { kind: "station", id: "stn-xian-north" },
-      number: "G87",
-      departAt: `${sia.arrive}T08:00+08:00`,
+      from: { kind: "station", id: "stn-shenzhen-north" },
+      to: { kind: "station", id: "stn-guangzhou-south" },
+      number: "G6012",
+      departAt: `${can.arrive}T08:00+08:00`,
       status: "booked",
       bookingRef: "E12345678",
       seat: "07A",
@@ -83,16 +80,16 @@ describe("trip assistant", () => {
   it("runs tools as the asking member, so a viewer's get_bookings has no booking references", async () => {
     let viewerResult = "";
     steps = [
-      () => ({ toolCalls: [{ name: "get_bookings", input: {} }] }),
+      () => ({ call: { name: "get_bookings" } }),
       (request) => {
         viewerResult = toolResults(request)[0]!.content;
-        return { text: `Xi'an's train is booked; the hotel isn't.\n<refs>{"stopIds":["${sia.id}","stop-made-up"],"cityCodes":["SIA"]}</refs>` };
+        return { text: `Guangzhou's train is booked; the hotel isn't.\n<refs>{"stopIds":["${can.id}","stop-made-up"],"cityCodes":["CAN"]}</refs>` };
       },
     ];
     const res = await ask(viewer.api, "What's still unbooked?");
     expect(res.status).toBe(200);
     expect(String(res.headers["content-type"])).toContain("text/event-stream");
-    expect(viewerResult).toContain("G87");
+    expect(viewerResult).toContain("G6012");
     expect(viewerResult).not.toContain("E12345678");
     expect(viewerResult).not.toContain("07A");
     expect(viewerResult).toContain('"canSeeBookingRefs":false');
@@ -100,10 +97,10 @@ describe("trip assistant", () => {
     // The same tool as the owner does see them.
     let ownerResult = "";
     steps = [
-      () => ({ toolCalls: [{ name: "get_bookings", input: {} }] }),
+      () => ({ call: { name: "get_bookings" } }),
       (request) => {
         ownerResult = toolResults(request)[0]!.content;
-        return { text: "Booked: G87." };
+        return { text: "Booked: G6012." };
       },
     ];
     await ask(owner.api, "What's booked?");
@@ -113,22 +110,22 @@ describe("trip assistant", () => {
 
   it("streams text and tool activity, then a final event with checked references", async () => {
     steps = [
-      () => ({ toolCalls: [{ name: "get_route", input: {} }] }),
-      () => ({ text: `You arrive in Xi'an on ${sia.arrive}.\n<refs>{"stopIds":["${sia.id}","stop-made-up"],"activityIds":[],"legIds":[],"hotelIds":[],"cityCodes":["sia"]}</refs>` }),
+      () => ({ call: { name: "get_route" } }),
+      () => ({ text: `You arrive in Guangzhou on ${can.arrive}.\n<refs>{"stopIds":["${can.id}","stop-made-up"],"activityIds":[],"legIds":[],"hotelIds":[],"cityCodes":["can"]}</refs>` }),
     ];
-    const res = await ask(viewer.api, "When do we get to Xi'an?");
+    const res = await ask(viewer.api, "When do we get to Guangzhou?");
     const kinds = res.events.map((e) => e.event);
     expect(kinds[0]).toBe("tool");
     expect(kinds.at(-1)).toBe("done");
     expect(res.events.find((e) => e.event === "tool")!.data).toEqual({ type: "tool", name: "get_route", label: "Looking at the route…" });
 
     const streamed = res.events.filter((e) => e.event === "text").map((e) => e.data.text).join("");
-    expect(streamed).toBe(`You arrive in Xi'an on ${sia.arrive}.\n`);
+    expect(streamed).toBe(`You arrive in Guangzhou on ${can.arrive}.\n`);
     expect(streamed).not.toContain("<refs>");
 
     const done = res.events.at(-1)!.data as { turn: AssistantTurn; usedToday: number };
-    expect(done.turn.text).toBe(`You arrive in Xi'an on ${sia.arrive}.`);
-    expect(done.turn.refs).toEqual({ stopIds: [sia.id], activityIds: [], legIds: [], hotelIds: [], cityCodes: ["SIA"] });
+    expect(done.turn.text).toBe(`You arrive in Guangzhou on ${can.arrive}.`);
+    expect(done.turn.refs).toEqual({ stopIds: [can.id], activityIds: [], legIds: [], hotelIds: [], cityCodes: ["CAN"] });
     expect(done.turn.labels!.map((l) => l.kind)).toEqual(["stop", "city"]);
     expect(done.turn.tools).toEqual(["Looking at the route…"]);
     expect(done.usedToday).toBe(2);
@@ -137,23 +134,28 @@ describe("trip assistant", () => {
   it("asks with the system prompt and trip snapshot as a stable prefix, the read tools, web search and a token cap", async () => {
     steps = [() => ({ text: "Hi." })];
     await ask(owner.api, "Hello?");
-    const request = model.requests.at(-1)!;
-    expect(request.maxTokens).toBe(4000);
-    expect(request.system).toHaveLength(3);
-    expect(request.system[1]).toContain(`${sia.id} | ${sia.city.name} (SIA`);
-    expect(request.system[1]).toContain(`${MAIN} | `);
-    expect(request.system[2]).toContain("Assistant Owner");
-    const names = request.functions.map((t) => t.name);
-    // The owner can edit, so it also gets propose_changes (see assistant-proposals.test.ts).
-    expect(names).toEqual(["get_route", "get_itinerary", "search_activities", "get_bookings", "find_paths", "near", "compare_routes", "semantic_search", "propose_changes"]);
-    expect(request.functions.every((f) => f.parametersJsonSchema && f.description)).toBe(true);
-    expect(request.webSearch).toBe(true);
+    const request = requests().at(-1)!;
+    expect(request.outputTokens).toBe(4000);
+    expect(request.effort).toBe("low");
+    expect(request.instructions).toHaveLength(3);
+    expect(request.instructions[1]).toContain(`${can.id} | ${can.city.name} (CAN`);
+    expect(request.instructions[1]).toContain(`${MAIN} | `);
+    expect(request.instructions[2]).toContain("Assistant Owner");
+    const names = request.tools.map((t) => t.name);
+    // The owner can edit, so it also gets change_plan (see assistant-changes.test.ts).
+    expect(names).toEqual(["get_route", "get_itinerary", "search_activities", "get_bookings", "find_paths", "near", "compare_routes", "semantic_search", "search_flights", "change_plan"]);
+    expect(request.tools.every((f) => f.jsonSchema.type === "object" && f.description)).toBe(true);
+    expect(request.ground).toEqual(["web"]);
+    // The whole answer has a deadline, which each round is told about.
+    expect(request.remainingMs).toBeGreaterThan(100_000);
+    expect(request.remainingMs).toBeLessThanOrEqual(120_000);
   });
 
-  it("passes web citations through to the answer", async () => {
+  it("stores the pages web search used as the answer's citations", async () => {
     steps = [
       () => ({
-        webSearch: [
+        searched: true,
+        sources: [
           { url: "https://example.com/visa", title: "China visa-free transit", citedText: "240 hours" },
           { url: "https://example.com/visa", title: "China visa-free transit" },
         ],
@@ -161,52 +163,97 @@ describe("trip assistant", () => {
       }),
     ];
     const res = await ask(owner.api, "How long is visa-free transit in China?");
-    expect(res.events.some((e) => e.event === "tool" && e.data.label === "Searching the web…")).toBe(true);
+    expect(res.events.filter((e) => e.event === "tool").map((e) => e.data)).toEqual([{ type: "tool", name: "web_search", label: "Searching the web…" }]);
     const done = res.events.at(-1)!.data as { turn: AssistantTurn };
-    expect(done.turn.citations).toEqual([{ url: "https://example.com/visa", title: "China visa-free transit", citedText: "240 hours" }]);
+    const citation = { url: "https://example.com/visa", title: "China visa-free transit", citedText: "240 hours" };
+    expect(done.turn.citations).toEqual([citation]);
+    expect(done.turn.tools).toEqual(["Searching the web…"]);
+    const thread = (await owner.api.get<AssistantThread>(`/trips/${TRIP}/assistant`)).body;
+    expect(thread.turns.at(-1)!.citations).toEqual([citation]);
   });
 
-  it("stops at 8 tool calls per question and asks for an answer", async () => {
-    const before = model.requests.length;
+  it("streams text in order across rounds, a new paragraph after the lookups", async () => {
+    steps = [
+      () => ({ text: "Let me check the route.", call: { name: "get_route" } }),
+      () => ({ text: `You arrive in Guangzhou on ${can.arrive}.\n<refs>{"stopIds":["${can.id}"]}</refs>` }),
+    ];
+    const res = await ask(owner.api, "When do we get to Guangzhou?");
+    expect(res.events.map((e) => e.event).filter((e, i, all) => e !== all[i - 1])).toEqual(["text", "tool", "text", "done"]);
+    const streamed = res.events.filter((e) => e.event === "text").map((e) => e.data.text).join("");
+    expect(streamed).toBe(`Let me check the route.\n\nYou arrive in Guangzhou on ${can.arrive}.\n`);
+    const done = res.events.at(-1)!.data as { turn: AssistantTurn };
+    expect(done.turn.text).toBe(`Let me check the route.\n\nYou arrive in Guangzhou on ${can.arrive}.`);
+    expect(done.turn.refs?.stopIds).toEqual([can.id]);
+  });
+
+  it("stops at 8 tool calls per question and asks for an answer with tools off", async () => {
     const busy = () => ({
-      toolCalls: [
-        { name: "get_route", input: {} },
-        { name: "find_paths", input: { from: "CTU", to: "CKG", mode: "rail" } },
-        { name: "get_itinerary", input: { from: "2027-05-01", to: "2027-05-31" } },
+      calls: [
+        { name: "get_route" },
+        { name: "find_paths", args: { from: "CTU", to: "CKG", mode: "rail" } },
+        { name: "get_itinerary", args: { from: "2027-05-01", to: "2027-05-31" } },
       ],
     });
     steps = [busy, busy, busy, () => ({ text: "Here's what I found." })];
     const res = await ask(owner.api, "Tell me everything.");
     expect(res.events.filter((e) => e.event === "tool")).toHaveLength(8);
-    const requests = model.requests.slice(before);
+    const sent = requests().slice(-4);
     // Third round: two calls run, the third is refused; the next request turns tools off.
-    expect(toolResults(requests[3]!).map((r) => Boolean(r.is_error))).toEqual([false, false, true]);
-    // The model's turn goes back unchanged, thought signature and all, before the answers to its calls.
-    const modelTurn = requests[3]!.contents.at(-2)!;
+    expect(toolResults(sent[3]!).map((r) => Boolean(r.is_error))).toEqual([false, false, true]);
+    expect(toolResults(sent[3]!)[2]!.content).toMatch(/limit of 8 lookups/);
+    // The model's turn goes back unchanged, before the answers to its calls.
+    const modelTurn = sent[3]!.transcript.at(-2)!;
     expect(modelTurn.role).toBe("model");
-    expect(modelTurn.parts!.map((p) => [p.functionCall?.name, p.thoughtSignature])).toEqual([
-      ["get_route", "c2lnbmF0dXJl"],
-      ["find_paths", "c2lnbmF0dXJl"],
-      ["get_itinerary", "c2lnbmF0dXJl"],
-    ]);
+    if (modelTurn.role !== "model") return;
+    expect(modelTurn.calls.map((c) => c.name)).toEqual(["get_route", "find_paths", "get_itinerary"]);
+    expect(modelTurn.carry).toBeDefined();
     // Each answer names its call.
-    expect(requests[3]!.contents.at(-1)!.parts!.map((p) => p.functionResponse?.name)).toEqual(["get_route", "find_paths", "get_itinerary"]);
-    expect(requests[3]!.toolChoice).toBe("none");
+    const last = sent[3]!.transcript.at(-1)!;
+    expect(last.role === "tool" && last.results.map((r) => r.name)).toEqual(["get_route", "find_paths", "get_itinerary"]);
+    expect(sent.map((r) => r.toolChoice)).toEqual(["auto", "auto", "auto", "none"]);
     expect(res.events.at(-1)!.data.turn.text).toBe("Here's what I found.");
   });
 
   it("reports bad tool input to the model instead of running it", async () => {
     let result: { content: string; is_error?: boolean } | undefined;
     steps = [
-      () => ({ toolCalls: [{ name: "near", input: { lat: 35.7, lon: 139.7, km: 9000 } }] }),
+      () => ({ call: { name: "near", args: { lat: 35.7, lon: 139.7, km: 9000 } } }),
       (request) => {
         result = toolResults(request)[0];
         return { text: "That radius is too big." };
       },
     ];
-    await ask(owner.api, "What's within 9000 km?");
+    const res = await ask(owner.api, "What's within 9000 km?");
     expect(result?.is_error).toBe(true);
-    expect(result?.content).toMatch(/Invalid input for near/);
+    expect(result?.content).toMatch(/The arguments didn't fit near: km/);
+    expect(res.events.filter((e) => e.event === "tool")).toEqual([]);
+  });
+
+  it("keeps what streamed when the model declines part-way, with the reason", async () => {
+    steps = [() => ({ text: "Here is the first part", finish: "refused" })];
+    const res = await ask(owner.api, "Something it won't answer");
+    expect(res.events.some((e) => e.event === "error")).toBe(false);
+    const done = res.events.at(-1)!.data as { turn: AssistantTurn };
+    expect(done.turn).toMatchObject({ text: "Here is the first part", error: "The assistant couldn't help with that question." });
+
+    steps = [() => ({ text: "", finish: "refused" })];
+    const refused = await ask(owner.api, "Something it won't answer at all");
+    expect(refused.events.find((e) => e.event === "error")!.data).toEqual({ type: "error", message: "The assistant couldn't help with that question." });
+
+    steps = [() => ({ text: "A long", finish: "cut_off" })];
+    expect((await ask(owner.api, "Long one")).events.at(-1)!.data.turn.error).toBe("The answer was cut off. Try a narrower question.");
+  });
+
+  it("says when the model is busy or answers nothing", async () => {
+    steps = [() => ({ fail: "busy" })];
+    const busy = await ask(owner.api, "Busy?");
+    expect(busy.events.find((e) => e.event === "error")!.data.message).toBe("The assistant is busy right now. Try again in a minute.");
+    expect(busy.events.at(-1)!.data.turn).toMatchObject({ text: "", error: "The assistant is busy right now. Try again in a minute." });
+
+    // Only references, no words: nothing to show.
+    steps = [() => ({ text: '<refs>{"stopIds":[]}</refs>' })];
+    const empty = await ask(owner.api, "Anything?");
+    expect(empty.events.find((e) => e.event === "error")!.data.message).toBe("No answer came back. Try asking again.");
   });
 
   it("keeps a private thread per member, sends earlier turns back, and clears it", async () => {
@@ -219,10 +266,10 @@ describe("trip assistant", () => {
 
     steps = [() => ({ text: "Same answer as before." })];
     await ask(viewer.api, "And again?");
-    const history = model.requests.at(-1)!.contents;
-    expect(history[0]).toEqual({ role: "user", parts: [{ text: "What's still unbooked?" }] });
+    const history = requests().at(-1)!.transcript;
+    expect(history[0]).toEqual({ role: "member", parts: ["What's still unbooked?"] });
     expect(history[1]!.role).toBe("model");
-    expect(history.at(-1)).toEqual({ role: "user", parts: [{ text: "And again?" }] });
+    expect(history.at(-1)).toEqual({ role: "member", parts: ["And again?"] });
 
     expect((await viewer.api.del(`/trips/${TRIP}/assistant`)).status).toBe(204);
     const cleared = (await viewer.api.get<AssistantThread>(`/trips/${TRIP}/assistant`)).body;
@@ -238,17 +285,19 @@ describe("trip assistant", () => {
     for (let i = 0; i < LIMIT; i++) expect((await ask(asker.api, `Question ${i}`)).status).toBe(200);
     const res = await asker.api.post(`/trips/${TRIP}/assistant`, { message: "One more?" });
     expect(res.status).toBe(429);
-    expect(res.body.error).toMatchObject({ code: "rate_limited" });
+    // The AI budget's 429: ASSISTANT_DAILY_LIMIT still sets the agent turns, and the web can tell when it resets.
+    expect(res.body.error).toMatchObject({ code: "ai_limit", details: { kind: "agent", limit: LIMIT } });
     expect(res.body.error.message).toContain("daily limit");
+    expect(Number(res.headers["retry-after"])).toBeGreaterThan(0);
   });
 
   it("is off for the demo account, which gets a friendly 403", async () => {
     const demo = client(h.app, (await client(h.app).post("/auth/demo")).body.token);
-    const res = await demo.post(`/trips/${TRIP}/assistant`, { message: "Hi" });
+    const res = await demo.post(`/trips/demo-trip/assistant`, { message: "Hi" });
     expect(res.status).toBe(403);
     expect(res.body.error.message).toMatch(/off for the demo account/);
-    expect((await demo.del(`/trips/${TRIP}/assistant`)).status).toBe(403);
-    const thread = (await demo.get<AssistantThread>(`/trips/${TRIP}/assistant`)).body;
+    expect((await demo.del(`/trips/demo-trip/assistant`)).status).toBe(403);
+    const thread = (await demo.get<AssistantThread>(`/trips/demo-trip/assistant`)).body;
     expect(thread).toMatchObject({ enabled: false, reason: "demo", turns: [] });
   });
 
@@ -268,7 +317,7 @@ describe("trip assistant switched off", () => {
   beforeAll(async () => {
     // The kill switch wins even when a model is available. Without a model
     // (no Google Cloud project or Gemini key), the assistant is off the same way.
-    off = await startHarness({ assistantModel: createScriptedModel([]), env: { ASSISTANT_ENABLED: "false" } });
+    off = await startHarness({ modelAdapter: createScriptedAdapter(), env: { ASSISTANT_ENABLED: "false" } });
   });
 
   afterAll(async () => {

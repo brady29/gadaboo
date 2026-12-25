@@ -1,4 +1,4 @@
-import type { StopView } from "@trippr/contracts";
+import type { StopView } from "@gadaboo/contracts";
 
 /**
  * The route editor's small decisions, kept out of the page so they can be
@@ -54,7 +54,7 @@ export interface ChangeBarState {
  * reverses the change before X), so then the bar says which change it is rather than leave one Undo standing for two.
  */
 export function changeBar(input: { paused: boolean; notice: string | null; undoable: number; next?: string | null }): ChangeBarState | null {
-  if (input.paused) return { message: "Saving when you're back online. Keep planning; changes wait their turn.", canUndo: false, undoes: null };
+  if (input.paused) return { message: "You're offline. I'll save your changes, in order, when you're back online. Keep planning.", canUndo: false, undoes: null };
   if (!input.notice) return null;
   const canUndo = input.undoable > 0;
   const next = canUndo ? (input.next ?? null) : null;

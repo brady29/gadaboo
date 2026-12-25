@@ -1,7 +1,7 @@
 "use client";
 
-import type { SetupStep, TripSetupResult } from "@trippr/contracts";
-import { shortDate } from "@trippr/rules";
+import type { SetupStep, TripSetupDraft, TripSetupResult } from "@gadaboo/contracts";
+import { shortDate } from "@gadaboo/rules";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -10,11 +10,13 @@ import { cad, forGroup, roughCad } from "@/components/budget-panel";
 import { useConfirm } from "@/components/confirm";
 import { CheckIcon } from "@/components/icons";
 import { BoardHeader, RequireAuth } from "@/components/shell";
-import { Button, ErrorNote, Panel, Spinner, Tag } from "@/components/ui";
+import { Button, ErrorNote, Panel, Spinner, SpinnerIcon, Tag } from "@/components/ui";
 import { api } from "@/lib/api";
-import { keys, useTrip } from "@/lib/queries";
-import { PLANNER_NAME, setupKey, useTripSetup } from "@/lib/setup";
+import { useTrip } from "@/lib/queries";
+import { PLANNER_NAME, useTripSetup } from "@/lib/setup";
 import { routeHref } from "@/lib/routes";
+import { addSeedIdeas, seedIdeasLine, takePendingIdeas, type PendingIdeas } from "@/lib/seed";
+import { keys, refreshAfter } from "@/lib/query-keys";
 
 function StepRow({ step }: { step: SetupStep }) {
   const icon =
@@ -24,7 +26,7 @@ function StepRow({ step }: { step: SetupStep }) {
       </span>
     ) : step.status === "working" ? (
       <span className="grid h-5 w-5 place-items-center">
-        <span className="h-4 w-4 animate-spin rounded-full border-2 border-line border-t-accent" />
+        <SpinnerIcon />
       </span>
     ) : step.status === "skipped" ? (
       <span className="grid h-5 w-5 place-items-center rounded-full bg-paper-2 text-[10px] text-ink-faint">–</span>
@@ -45,13 +47,75 @@ function StepRow({ step }: { step: SetupStep }) {
 function Working({ steps }: { steps: SetupStep[] }) {
   return (
     <Panel title="Setting up your trip">
-      <p className="text-sm text-ink-soft">Trippr is reading your answers and building a first plan. This usually takes under a minute; you can leave this page and it keeps going.</p>
+      <p className="text-sm text-ink-soft">I&apos;m reading your answers and drafting a first route. It usually takes under a minute, and I&apos;ll keep going if you leave this page.</p>
       <ol className="mt-2 divide-y divide-line" aria-label="Progress" data-testid="setup-steps">
         {steps.map((s) => (
           <StepRow key={s.key} step={s} />
         ))}
       </ol>
     </Panel>
+  );
+}
+
+/**
+ * The rules' first route, on the trip already, while the AI planner works on the real plan: the stops and a way to
+ * open them, with the progress underneath. The plan replaces it here (and on the route) when it is done.
+ */
+function Draft({ tripId, draft, steps }: { tripId: string; draft: TripSetupDraft; steps: SetupStep[] }) {
+  const nights = draft.stops.reduce((n, s) => n + s.nights, 0);
+  const working = steps.find((s) => s.status === "working");
+  return (
+    <div className="space-y-4" data-testid="setup-draft">
+      <section className="rounded-2xl border border-line bg-card p-4 sm:p-5" aria-busy="true">
+        <div className="flex flex-wrap items-center gap-2">
+          <Tag tone="amber">First draft</Tag>
+          {nights ? <Tag>{nights} nights</Tag> : null}
+          <Tag>
+            {draft.stops.length} stop{draft.stops.length === 1 ? "" : "s"}
+          </Tag>
+        </div>
+        <p role="status" className="mt-3 flex items-center gap-2 text-[15px] font-medium" data-testid="setup-refining">
+          <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-line border-t-accent" aria-hidden="true" />
+          Gadaboo is refining this plan…
+        </p>
+        <p className="mt-1 text-sm text-ink-soft">
+          Here&apos;s a first route to look at while I work out the details. I&apos;ll swap in the full plan, with places to stay and ideas, when it&apos;s ready.
+          {working?.detail ? <span className="text-ink-faint"> {working.detail}.</span> : null}
+        </p>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Link href={routeHref(tripId, draft.routeId)} className="inline-flex h-10 items-center rounded-lg border border-line bg-card px-3.5 text-sm font-medium hover:border-ink-faint">
+            Open the draft route
+          </Link>
+        </div>
+      </section>
+
+      <Panel title="The route so far">
+        <ol className="space-y-3" data-testid="setup-draft-stops">
+          {draft.stops.map((s, i) => (
+            <li key={s.stopId} className="flex gap-3">
+              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-board font-mono text-xs text-amber">{i + 1}</span>
+              <div className="min-w-0 flex-1">
+                <p className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="font-semibold">{s.cityName}</span>
+                  <span className="text-sm text-ink-soft">
+                    {s.nights} night{s.nights === 1 ? "" : "s"} · from {shortDate(s.arrive)}
+                  </span>
+                </p>
+                {s.mustDos.length ? <p className="mt-1 text-xs font-medium text-accent-text">For: {s.mustDos.join(", ")}</p> : null}
+              </div>
+            </li>
+          ))}
+        </ol>
+      </Panel>
+
+      <Panel title="Still working on">
+        <ol className="divide-y divide-line" aria-label="Progress" data-testid="setup-steps">
+          {steps.map((s) => (
+            <StepRow key={s.key} step={s} />
+          ))}
+        </ol>
+      </Panel>
+    </div>
   );
 }
 
@@ -74,14 +138,20 @@ function Result({ tripId, result, travellers }: { tripId: string; result: TripSe
         <p className="mt-3 text-[15px] leading-relaxed" data-testid="setup-summary">
           {result.summary}
         </p>
-        {result.fellBack ? <p className="mt-2 text-xs text-ink-faint">The AI planner wasn&apos;t available this time, so Trippr used its built-in rules. You can plan again later.</p> : null}
+        {result.planner === "rules" ? (
+          <p className="mt-2 text-xs text-ink-faint" data-testid="setup-fell-back">
+            {result.fellBack
+              ? `The AI planner didn't plan this one, so I used my built-in rules. What went wrong: ${result.fellBack.replace(/[.\s]+$/, "")}. You can plan again later.`
+              : "The AI planner isn't turned on for this server, so my built-in rules planned this."}
+          </p>
+        ) : null}
         <div className="mt-4 flex flex-wrap gap-2">
           <Link href={routeHref(tripId, result.routeId)} className="inline-flex h-10 items-center rounded-lg border border-accent bg-accent px-3.5 text-sm font-medium text-on-accent hover:bg-accent-hover">
             Open the route
           </Link>
           {result.ideas.length ? (
             <Link href={`/trips/${tripId}/swipe`} className="inline-flex h-10 items-center rounded-lg border border-line bg-card px-3.5 text-sm font-medium hover:border-ink-faint">
-              Swipe on {result.ideas.length} ideas
+              Vote on {result.ideas.length} ideas
             </Link>
           ) : null}
           <Link href={`/trips/${tripId}#invite`} className="inline-flex h-10 items-center rounded-lg border border-line bg-card px-3.5 text-sm font-medium hover:border-ink-faint">
@@ -128,8 +198,16 @@ function Result({ tripId, result, travellers }: { tripId: string; result: TripSe
               );
             })}
           </ol>
-          {result.dropped.length ? <p className="mt-3 text-xs text-ink-soft">No room in the dates for {result.dropped.map((d) => d.cityName).join(", ")}. Add nights or swap a city on the route if you want them.</p> : null}
-          {result.missed.length ? <p className="mt-2 text-xs text-warn">Outside your dates: {result.missed.join(", ")}.</p> : null}
+          {result.dropped.length ? <p className="mt-3 text-xs text-ink-soft">I couldn&apos;t fit {result.dropped.map((d) => d.cityName).join(", ")} into your dates. If you want them, add nights or swap a city on the route.</p> : null}
+          {result.missedMustDos ? (
+            result.missedMustDos.map((m, i) => (
+              <p key={`${i}-${m.title}`} className="mt-2 text-xs text-warn" data-testid="setup-missed">
+                Couldn&apos;t fit {m.title}: {m.why === "unknown-city" ? "I don't know that city yet" : "outside your dates"}.
+              </p>
+            ))
+          ) : result.missed.length ? (
+            <p className="mt-2 text-xs text-warn">Outside your dates: {result.missed.join(", ")}.</p>
+          ) : null}
         </Panel>
       ) : null}
 
@@ -149,7 +227,7 @@ function Result({ tripId, result, travellers }: { tripId: string; result: TripSe
             </ul>
             <p className="mt-2 border-t border-line pt-2 text-xs text-ink-soft">
               About {roughCad(flightsPerPerson)} per person in {result.flights[0]?.cabin.toLowerCase()}
-              {travellers > 1 ? `, ${roughCad(flightsPerPerson * travellers)} for the group` : ""}. Real fares move a lot; check before booking.
+              {travellers > 1 ? `, ${roughCad(flightsPerPerson * travellers)} for the group` : ""}. Hours are door to door, airport time included. Real fares move a lot, so check the live price before you book.
             </p>
           </Panel>
         ) : null}
@@ -170,7 +248,7 @@ function Result({ tripId, result, travellers }: { tripId: string; result: TripSe
               <p className="mt-2 rounded-lg bg-ok/10 px-2.5 py-1.5 text-sm text-ok">Within the {cad(estimate.budgetPerPerson)} budget per person.</p>
             )
           ) : (
-            <p className="mt-2 text-xs text-ink-faint">No budget set. Add one on the route&apos;s cost panel whenever you like.</p>
+            <p className="mt-2 text-xs text-ink-faint">No budget set yet. Add one on the route&apos;s cost panel and I&apos;ll check the plan against it.</p>
           )}
         </Panel>
       </div>
@@ -188,6 +266,39 @@ function Result({ tripId, result, travellers }: { tripId: string; result: TripSe
   );
 }
 
+/** The places from the link the trip started from (spec feature 5), added as ideas once setup has run. */
+function SeedIdeas({ tripId, ready }: { tripId: string; ready: boolean }) {
+  const qc = useQueryClient();
+  const started = useRef(false);
+  const add = useMutation({
+    mutationFn: (ideas: PendingIdeas) => addSeedIdeas(tripId, ideas),
+    onSuccess: () => refreshAfter(qc, { kind: "idea", tripId }),
+  });
+  const { mutate } = add;
+  useEffect(() => {
+    if (!ready || started.current) return;
+    started.current = true;
+    const ideas = takePendingIdeas(tripId);
+    if (ideas) mutate(ideas);
+  }, [ready, tripId, mutate]);
+  if (add.isIdle) return null;
+  if (add.error) return <ErrorNote error={add.error} />;
+  return (
+    <p role="status" className="rounded-xl border border-line bg-card px-4 py-3 text-sm" data-testid="seed-ideas">
+      {add.data ? (
+        <>
+          {seedIdeasLine(add.data)}{" "}
+          <Link href={`/trips/${tripId}/inbox`} className="font-medium underline-offset-2 hover:underline">
+            Open the inbox
+          </Link>
+        </>
+      ) : (
+        "Adding the places from your link as ideas…"
+      )}
+    </p>
+  );
+}
+
 function Setup({ tripId }: { tripId: string }) {
   const qc = useQueryClient();
   const confirm = useConfirm();
@@ -197,12 +308,9 @@ function Setup({ tripId }: { tripId: string }) {
     mutationFn: () => api<TripSetupResult>(`/trips/${tripId}/setup`, { method: "POST", body: {} }),
     onSuccess: () => {
       // The plan changed the route, its ideas and areas: anything already loaded (the menu loads the route) is stale.
-      void qc.invalidateQueries({ queryKey: keys.trip(tripId) });
-      void qc.invalidateQueries({ queryKey: keys.trips });
-      void qc.invalidateQueries({ queryKey: ["route"] });
-      void qc.invalidateQueries({ queryKey: keys.tripActivities(tripId) });
+      refreshAfter(qc, { kind: "setup", tripId });
     },
-    onSettled: () => void qc.invalidateQueries({ queryKey: setupKey(tripId) }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: keys.tripSetup(tripId) }),
   });
   const status = useTripSetup(tripId, run.isPending);
   const started = useRef(false);
@@ -219,22 +327,29 @@ function Setup({ tripId }: { tripId: string }) {
   const s = status.data;
   const working = run.isPending || state === "running" || (state === "ready" && isOwner);
   const name = trip.data?.trip.name ?? "Trip";
+  // The run's first route, once it is on the trip: shown in place of the bare progress until the plan is done.
+  const draft = s && working && s.state === "running" ? (s.draft ?? null) : null;
   return (
     <>
-      <BoardHeader eyebrow={`${name} · trip setup`} title={s?.state === "done" ? "Your first plan" : "Setting it up"} doc={["Trip setup", name]} width="max-w-3xl" />
+      <BoardHeader title={s?.state === "done" ? "Your first plan" : draft ? "Your first draft" : "Setting it up"} doc={["Trip setup", name]} width="max-w-3xl" />
       <main className="mx-auto max-w-3xl space-y-4 px-4 py-6 sm:px-6">
         {status.isPending || trip.isPending ? <Spinner /> : null}
         {status.error ? <ErrorNote error={status.error} /> : null}
-        {s && working && s.state !== "done" ? <Working steps={s.steps} /> : null}
+        {s && draft ? <Draft tripId={tripId} draft={draft} steps={s.steps} /> : s && working && s.state !== "done" ? <Working steps={s.steps} /> : null}
         {s?.state === "done" && s.result && !run.isPending ? <Result tripId={tripId} result={s.result} travellers={trip.data?.trip.travellers ?? 1} /> : null}
         {s?.state === "failed" && !run.isPending ? (
           <Panel title="That didn't work">
-            <p className="text-sm text-ink-soft">{s.error ?? "Trippr couldn't set this trip up."} Your trip and answers are saved.</p>
+            <p className="text-sm text-ink-soft">{s.error ?? "I couldn't set this trip up."} Your trip and answers are saved.</p>
             <div className="mt-3 flex flex-wrap gap-2">
               {isOwner ? (
                 <Button variant="primary" onClick={() => run.mutate()}>
                   Try again
                 </Button>
+              ) : null}
+              {s.draft ? (
+                <Link href={routeHref(tripId, s.draft.routeId)} className="inline-flex h-10 items-center rounded-lg border border-line px-3.5 text-sm font-medium hover:border-ink-faint">
+                  Open the first draft
+                </Link>
               ) : null}
               <Link href={`/trips/${tripId}`} className="inline-flex h-10 items-center rounded-lg border border-line px-3.5 text-sm font-medium hover:border-ink-faint">
                 Open the trip
@@ -245,13 +360,14 @@ function Setup({ tripId }: { tripId: string }) {
         {s?.state === "ready" && !isOwner && trip.data ? <p className="text-sm text-ink-soft">The trip owner hasn&apos;t run the setup yet.</p> : null}
         {s?.state === "none" ? (
           <Panel title="Nothing to set up">
-            <p className="text-sm text-ink-soft">This trip was made without the setup quiz.</p>
+            <p className="text-sm text-ink-soft">This trip was made without the setup quiz, so I have no answers to plan from.</p>
             <Link href={`/trips/${tripId}`} className="mt-3 inline-flex text-sm font-medium underline">
               Back to the trip
             </Link>
           </Panel>
         ) : null}
         {run.error && !run.isPending ? <ErrorNote error={run.error} /> : null}
+        <SeedIdeas tripId={tripId} ready={!run.isPending && (state === "done" || state === "failed" || state === "none")} />
         {s?.state === "done" && isOwner && !run.isPending ? (
           <p className="text-xs text-ink-faint">
             Want a different take?{" "}
@@ -259,12 +375,12 @@ function Setup({ tripId }: { tripId: string }) {
               type="button"
               className="underline hover:text-ink"
               onClick={async () => {
-                if (await confirm({ title: "Plan again?", body: "The new plan goes on a new route; this one stays.", confirmLabel: "Plan again" })) run.mutate();
+                if (await confirm({ title: "Plan again?", body: "I'll put the new plan on a new route. This one stays as it is.", confirmLabel: "Plan again" })) run.mutate();
               }}
             >
               Plan again
             </button>{" "}
-            (it goes on a new route, so nothing here is lost).
+            and I&apos;ll draft it on a new route, so nothing here is lost.
           </p>
         ) : null}
       </main>

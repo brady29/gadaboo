@@ -1,4 +1,4 @@
-import type { InboxResult, LedgerView, TelegramStatus } from "@trippr/contracts";
+import type { InboxResult, LedgerView, TelegramStatus } from "@gadaboo/contracts";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Extracted, InboxReader } from "../src/services/inbox/reader";
 import { parseCommand, replyFor } from "../src/services/telegram/bot";
@@ -7,7 +7,7 @@ import { client, signIn, startHarness, type Harness } from "./harness";
 
 const TRIP = "asia-2027";
 const SECRET = "telegram-secret-0123456789";
-const BOT = "trippr_test_bot";
+const BOT = "gadaboo_test_bot";
 
 /** Stands in for Gemini: returns whatever the test queues next. */
 let next: Extracted = { items: [] };
@@ -71,7 +71,7 @@ beforeAll(async () => {
   h = await startHarness({
     inboxReader: fakeReader,
     telegramApi: fakeTelegram,
-    env: { TELEGRAM_BOT_TOKEN: "123456:test-token-not-real-0000", TELEGRAM_WEBHOOK_SECRET: SECRET, TELEGRAM_BOT_USERNAME: BOT, PUBLIC_WEB_URL: "https://trippr.test" },
+    env: { TELEGRAM_BOT_TOKEN: "123456:test-token-not-real-0000", TELEGRAM_WEBHOOK_SECRET: SECRET, TELEGRAM_BOT_USERNAME: BOT, PUBLIC_WEB_URL: "https://gadaboo.test" },
   });
   owner = await signIn(h.app, "Telegram Owner");
   editor = await signIn(h.app, "Telegram Editor");
@@ -116,14 +116,14 @@ describe("the Telegram bot", () => {
   it("links a group with /start <code>, then turns a shared reel into an idea and says so", async () => {
     const code = (await owner.api.get<TelegramStatus>(`/trips/${TRIP}/telegram`)).body.code!;
     expect((await hook(message(-1001, `/start@${BOT} ${code}`, { group: true }))).statusCode).toBe(200);
-    expect(lastReply(-1001)).toContain("Linked to Asia 2027");
+    expect(lastReply(-1001)).toContain("Linked to Sample trip: East Asia");
     const status = (await owner.api.get<TelegramStatus>(`/trips/${TRIP}/telegram`)).body;
     expect(status.chats).toEqual([expect.objectContaining({ chatId: "-1001", title: "Asia crew", kind: "group", linkedBy: "Telegram Owner" })]);
 
     next = { items: [idea("Shibuya Sky at sunset")] };
     await hook(message(-1001, "omg we have to https://www.instagram.com/reel/abc/", { group: true, from: "Riley" }));
     expect(lastReply(-1001)).toMatch(/^Added: /);
-    expect(lastReply(-1001)).toContain("https://trippr.test/trips/asia-2027/inbox");
+    expect(lastReply(-1001)).toContain("https://gadaboo.test/trips/asia-2027/inbox");
     const inbox = (await owner.api.get<InboxResult>(`/trips/${TRIP}/inbox`)).body;
     expect(inbox.items[0]).toMatchObject({ source: "telegram", status: "applied", fromName: "Riley", from: "@sam_t" });
   });
@@ -143,11 +143,11 @@ describe("the Telegram bot", () => {
 
   it("answers /trip and /top, and /unlink stops the chat", async () => {
     await hook(message(-1001, "/trip", { group: true }));
-    expect(lastReply(-1001)).toContain("This chat feeds Asia 2027, linked by Telegram Owner");
+    expect(lastReply(-1001)).toContain("This chat feeds Sample trip: East Asia, linked by Telegram Owner");
     await hook(message(-1001, "/top", { group: true }));
     expect(lastReply(-1001)).toMatch(/favourites|No favourites yet/);
     await hook(message(-1001, "/unlink", { group: true }));
-    expect(lastReply(-1001)).toContain("no longer sends to Asia 2027");
+    expect(lastReply(-1001)).toContain("no longer sends to Sample trip: East Asia");
     expect((await owner.api.get<TelegramStatus>(`/trips/${TRIP}/telegram`)).body.chats).toEqual([]);
   });
 
@@ -161,12 +161,12 @@ describe("the Telegram bot", () => {
   it("holds items for an editor when the person who linked the chat is now a viewer", async () => {
     const code = (await editor.api.get<TelegramStatus>(`/trips/${TRIP}/telegram`)).body.code!;
     await hook(message(88, `/start ${code}`));
-    expect(lastReply(88)).toContain("Linked to Asia 2027");
+    expect(lastReply(88)).toContain("Linked to Sample trip: East Asia");
     expect((await owner.api.put(`/trips/${TRIP}/members/${editor.id}`, { role: "viewer" })).status).toBe(200);
     next = { items: [idea("Golden Gai bar crawl")] };
     await hook(message(88, "https://www.instagram.com/reel/golden/"));
     expect(lastReply(88)).toContain("In the Inbox to check");
-    // An owner can unlink it from Trippr.
+    // An owner can unlink it from Gadaboo.
     const unlinked = await owner.api.del<TelegramStatus>(`/trips/${TRIP}/telegram/chats/88`);
     expect(unlinked.status).toBe(200);
     expect(unlinked.body.chats).toEqual([]);

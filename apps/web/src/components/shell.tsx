@@ -1,12 +1,19 @@
 "use client";
 
+import dynamic from "next/dynamic";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "@/lib/auth";
 import { alignBoard, flapSequence } from "@/lib/flaps";
 import { usePageTitle } from "@/lib/title";
-import { ClerkSignIn } from "@/lib/clerk";
-import { Button, Input, Spinner } from "./ui";
-import { Welcome } from "./welcome";
+import { PlanATripButton } from "./guest";
+import { JoinCard } from "./join";
+import { Spinner } from "./ui";
+
+// Only the signed-out home page draws the welcome (its globe, passports and sample trip), and only signed-out links
+// into the app draw the gate: every other page loads without their code.
+const Welcome = dynamic(() => import("./welcome").then((m) => m.Welcome));
+const JoinGate = dynamic(() => import("./join").then((m) => m.JoinGate));
 
 /** Names the browser tab from a page that isn't drawn in the browser itself (the 404 page). */
 export function PageTitle({ parts }: { parts: (string | null | undefined)[] }) {
@@ -101,16 +108,15 @@ function useFlapBoard(target: string): { ch: string; turn: number }[] {
  * split-flap title and its actions, one for the stats.
  */
 export function BoardHeader({
-  eyebrow,
   title,
   doc,
   badges,
   meta,
   actions,
   below,
+  backdrop,
   width = "max-w-6xl",
 }: {
-  eyebrow: string;
   title: string;
   /** The browser tab's words, when the board's title alone doesn't say which page and trip this is. */
   doc?: string | (string | null | undefined)[];
@@ -122,18 +128,25 @@ export function BoardHeader({
   actions?: ReactNode;
   /** A full-width strip under the header, e.g. the route timeline. */
   below?: ReactNode;
+  /** Laid behind the title and stats, e.g. the trip's city photos; a dark wash keeps the lettering readable. */
+  backdrop?: ReactNode;
 }) {
   usePageTitle(...(Array.isArray(doc) ? doc : [doc ?? title]));
   return (
-    <div className="bg-board text-amber-soft">
-      <div className={`mx-auto ${width} px-4 py-3 sm:px-6`}>
+    <div className={`hud-board bg-board text-amber-soft ${backdrop ? "relative overflow-hidden" : ""}`}>
+      {backdrop ? (
+        <>
+          <div className="absolute inset-0" aria-hidden>
+            {backdrop}
+          </div>
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-board via-board/80 to-board/40" aria-hidden />
+        </>
+      ) : null}
+      <div className={`mx-auto ${width} px-4 py-3 sm:px-6 ${backdrop ? "relative" : ""}`}>
         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
           <div className="min-w-0">
-            <div className="font-mono text-[10px] uppercase tracking-[0.25em] text-amber-soft/70">{eyebrow}</div>
-            <div className="mt-1.5 flex flex-wrap items-center gap-2.5">
-              <h1 className="text-xl sm:text-2xl">
-                <Flaps text={title} />
-              </h1>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-2xl leading-tight text-amber sm:text-[1.75rem]">{title}</h1>
               {badges}
             </div>
           </div>
@@ -161,92 +174,75 @@ export function BoardStat({
 }) {
   return (
     <div className={`flex items-baseline gap-1.5 ${className}`} title={hint}>
-      <span className="text-[10px] uppercase tracking-[0.18em] text-amber-soft/70">{label}</span>
-      <span className="text-amber">{typeof value === "string" || typeof value === "number" ? <Flaps text={String(value)} size="sm" /> : value}</span>
+      <span className="text-xs text-amber-soft">{label}</span>
+      <span className="text-sm font-semibold tabular-nums text-amber">{value}</span>
     </div>
   );
 }
 
-function SignInPanel({ compact = false }: { compact?: boolean }) {
-  const { config, clerkEnabled, signInDev, signInDemo } = useAuth();
-  const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const run = async (fn: () => Promise<void>) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await fn();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Sign-in failed");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const card = (
-    <div className="ticket overflow-hidden shadow-[0_24px_60px_-28px_rgb(0_0_0/0.6)]">
-      <div className="flex items-center justify-between border-b-2 border-dashed border-line px-6 py-3">
-        <span className="font-mono text-[11px] uppercase tracking-[0.25em] text-ink-soft">Boarding pass</span>
-        <span className="font-mono text-[11px] uppercase tracking-[0.25em] text-ink-faint">Gate · Sign in</span>
-      </div>
-      <div className="space-y-4 px-6 py-5">
-        {clerkEnabled ? (
-          <ClerkSignIn>
-            <Button variant="primary" className="w-full">
-              Sign in
-            </Button>
-          </ClerkSignIn>
-        ) : null}
-        {config?.devLogin ? (
-          <form
-            className="space-y-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (name.trim()) void run(() => signInDev(name.trim()));
-            }}
-          >
-            <label htmlFor="dev-name" className="block text-xs font-medium uppercase tracking-wide text-ink-soft">
-              Your name (local sign-in)
-            </label>
-            <div className="flex gap-2">
-              <Input id="dev-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your first name" autoComplete="name" />
-              <Button type="submit" variant="primary" disabled={busy || !name.trim()}>
-                Sign in
-              </Button>
-            </div>
-          </form>
-        ) : null}
-        {config?.demo && !compact ? (
-          <Button className="w-full" disabled={busy} onClick={() => void run(signInDemo)}>
-            Look around the demo (read-only)
-          </Button>
-        ) : null}
-        {config && !config.devLogin && !config.demo && !clerkEnabled ? (
-          <p className="text-sm text-ink-soft">Signing in isn&apos;t set up here yet.</p>
-        ) : null}
-        {!config ? <Spinner label="Connecting" /> : null}
-        {error ? <p className="text-sm text-err">{error}</p> : null}
-      </div>
-    </div>
-  );
-  // On a page that already says what it is (an invite), just the sign-in card; elsewhere the full welcome.
-  return compact ? card : <Welcome>{card}</Welcome>;
-}
-
-/** Renders children only when signed in; otherwise the sign-in panel (just the card with `compact`). */
-export function RequireAuth({ children, compact = false }: { children: ReactNode; compact?: boolean }) {
+/**
+ * Renders children only when signed in. Signed out, the home page shows the whole welcome, whose questions end at the
+ * account card; any other page says where its link goes and lets the person in right there (`compact`: just the
+ * card, for a page that already says what it is, like an invite).
+ *
+ * The home page doesn't wait to know: until the account is checked (and on the server) it draws the welcome, which
+ * the stylesheet hides behind a spinner where this device may be signed in (see lib/session-hint.ts). So someone new
+ * sees it in the first paint, before any script has run.
+ */
+export function RequireAuth({ children, compact = false, lead }: { children: ReactNode; compact?: boolean; lead?: ReactNode }) {
   const { status } = useAuth();
+  const path = usePathname();
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
-  if (!mounted || status === "loading") {
+  const checking = !mounted || status === "loading";
+  if (path === "/" && !compact && (checking || status === "signedOut")) {
+    return (
+      <>
+        {checking ? (
+          <div className="auth-maybe-only mx-auto max-w-6xl px-4 py-10">
+            <Spinner />
+          </div>
+        ) : (
+          <SampleFallback />
+        )}
+        <div className={checking ? "auth-guess" : undefined}>
+          <Welcome guest={<PlanATripButton variant="secondary" />}>
+            <JoinCard starts />
+          </Welcome>
+        </div>
+      </>
+    );
+  }
+  if (checking) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-10">
         <Spinner />
       </div>
     );
   }
-  if (status === "signedOut") return <SignInPanel compact={compact} />;
+  if (status === "signedOut") {
+    if (compact) return <JoinCard lead={lead} demo={false} />;
+    // The home page was drawn above, signed out or not yet known.
+    return <JoinGate />;
+  }
   return <>{children}</>;
+}
+
+/**
+ * /sample sends someone here with ?sample=demo when this server has no shared sample trip to show: open the
+ * read-only demo account instead, which lands on its sample trip.
+ */
+function SampleFallback() {
+  const { config, signInDemo } = useAuth();
+  const tried = useRef(false);
+  useEffect(() => {
+    if (tried.current || !config) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("sample") !== "demo") return;
+    tried.current = true;
+    url.searchParams.delete("sample");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    if (config.demo) signInDemo().catch(() => undefined);
+  }, [config, signInDemo]);
+  return null;
 }

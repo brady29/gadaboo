@@ -10,16 +10,15 @@ from pathlib import Path
 import duckdb
 import pytest
 
-from trippr_data.cities import haversine_km
-from trippr_data.layout import read_json
-from trippr_data.stay import checks as stay_checks
-from trippr_data.stay.airbnb import parse_price
-from trippr_data.stay.config import load_stay_config
-from trippr_data.stay.geo import geometry_area_km2, neighbourhood_areas
-from trippr_data.stay.hotels import cluster_pairs, osm_pre_rows, osm_stars
-from trippr_data.stay.layout import stay_stats_file, stay_table
-from trippr_data.stay.report import stay_section
-from trippr_data.stay.scoring import centrality_score
+from gadaboo_data.cities import haversine_km
+from gadaboo_data.layout import read_json, stay_stats_file, stay_table
+from gadaboo_data.stay import checks as stay_checks
+from gadaboo_data.stay.airbnb import parse_price
+from gadaboo_data.stay.config import load_stay_config
+from gadaboo_data.stay.geo import geometry_area_km2, neighbourhood_areas
+from gadaboo_data.stay.hotels import osm_pre_rows, osm_stars
+from gadaboo_data.stay.report import stay_section
+from gadaboo_data.stay.scoring import centrality_score
 
 from .conftest import FIXTURE_DATE, STAY_FIXTURES
 
@@ -116,14 +115,6 @@ def test_osm_tag_parsing():
     assert len(rows) == 1
     assert rows[0]["source_id"] == "way/1" and rows[0]["lat"] == 1.0
     assert rows[0]["names_by_lang"] == [{"language": "en", "value": "A en"}]  # regional variants skipped
-
-
-def test_cluster_guard_refuses_a_chain_wider_than_the_limit():
-    coords = {1: (35.0, 139.0), 2: (35.0008, 139.0), 3: (35.0016, 139.0)}  # about 89 m apart each
-    pairs = [(1, 2, 0.09, 0.99), (2, 3, 0.09, 0.98)]
-    assert cluster_pairs(pairs, coords, 0.2) == {1: 1, 2: 1, 3: 1}
-    # 178 m end to end is over a 150 m limit: the second merge is skipped.
-    assert cluster_pairs(pairs, coords, 0.15) == {1: 1, 2: 1, 3: 3}
 
 
 # --- Inside Airbnb staging ----------------------------------------------------------------------------
@@ -329,11 +320,11 @@ def test_areas_without_data_are_listed_unscored(stay_out):
 
 
 def test_summary_headlines(stay_out):
-    from trippr_data.stay.layout import stay_summary_file
+    from gadaboo_data.layout import stay_summary_file
 
     summary = read_json(stay_summary_file(stay_out, FIXTURE_DATE))
     assert summary["coverage"]["inside_airbnb_cities"] == ["SIN", "TYO"]
-    assert summary["coverage"]["no_inside_airbnb"] == 106
+    assert summary["coverage"]["no_inside_airbnb"] == 206
     assert summary["cities"]["TYO"]["areas"] == 3
     assert (
         summary["cities"]["TYO"]["top_neighbourhoods"][0]["stay_score"]
@@ -383,22 +374,6 @@ def test_missing_prices_fail_the_coverage_check(stay_out, registry, tmp_path):
     assert next(r for r in results if r.name == "stay.airbnb.price_coverage").status == "fail"
 
 
-def test_duplicate_nearby_hotels_fail(stay_out, registry, tmp_path):
-    out = copy_out(stay_out, tmp_path)
-    hotel = stay_table(out, FIXTURE_DATE, "hotel")
-    con = duckdb.connect()
-    con.execute(
-        f"""COPY (SELECT * FROM read_parquet('{hotel.as_posix()}')
-                  UNION ALL SELECT * REPLACE ('h_dup' AS hotel_id, lat + 0.0001 AS lat)
-                  FROM read_parquet('{hotel.as_posix()}') WHERE name LIKE 'Tokyu%')
-               TO '{hotel.with_suffix(".new").as_posix()}' (FORMAT parquet)"""
-    ).fetchall()
-    hotel.with_suffix(".new").replace(hotel)
-    passed, results = run_checks(out, registry, verify_raw=False)
-    assert not passed
-    assert next(r for r in results if r.name == "stay.hotel.duplicates").status == "fail"
-
-
 def test_counts_are_compared_with_the_previous_run():
     current = {"hotel": {"TYO": 1000, "OSA": 10}, "airbnb_listing": {"TYO": 500}}
     base = {
@@ -420,7 +395,7 @@ def test_report_section(stay_out, registry):
     text = "\n".join(stay_section(stay_out, FIXTURE_DATE, registry))
     assert (
         "## Stay analytics" in text
-        and "Inside Airbnb has data for 2 of Trippr's 108 cities (SIN, TYO)" in text
+        and "Inside Airbnb has data for 2 of Gadaboo's 208 cities (SIN, TYO)" in text
     )
     assert "| TYO | 2026-09-25 | JPY |" in text
     assert "21 hotels after merging 28 source records" in text

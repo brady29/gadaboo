@@ -1,7 +1,7 @@
 "use client";
 
-import type { ExpenseView, LedgerView } from "@trippr/contracts";
-import { CURRENCIES, EXPENSE_CATEGORY_LABEL, dayDate, formatMoney } from "@trippr/rules";
+import type { ExpenseView, LedgerView } from "@gadaboo/contracts";
+import { CURRENCIES, EXPENSE_CATEGORY_LABEL, dayDate, formatMoney } from "@gadaboo/rules";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ExpenseForm } from "@/components/expense-form";
@@ -119,7 +119,7 @@ function People({ view, write }: { view: LedgerView; write: ReturnType<typeof us
   return (
     <div className="space-y-3 text-sm">
       <p className="text-ink-soft">
-        Everyone who has joined the trip is on the ledger. Add travellers who haven&apos;t joined yet as guests; when they join, merge them into their account.
+        Everyone who has joined the trip is already on the ledger. Add anyone who hasn&apos;t joined yet as a guest, then merge them into their account once they join.
       </p>
       {view.people
         .filter((p) => p.kind === "guest")
@@ -186,7 +186,7 @@ function People({ view, write }: { view: LedgerView; write: ReturnType<typeof us
               <option key={c}>{c}</option>
             ))}
           </Select>
-          (can change until the first expense)
+          (you can change it until the first expense is added)
         </label>
       ) : null}
     </div>
@@ -232,7 +232,6 @@ function Expenses({ tripId }: { tripId: string }) {
   return (
     <>
       <BoardHeader
-        eyebrow={`${trip.data?.trip.name ?? "Trip"} · money`}
         title="Expenses"
         doc={["Expenses", trip.data?.trip.name]}
         width="max-w-5xl"
@@ -247,7 +246,7 @@ function Expenses({ tripId }: { tripId: string }) {
         actions={
           view ? (
             <>
-              <Button size="sm" variant="board" onClick={() => void download(`/trips/${tripId}/expenses.csv`, "trippr-expenses.csv").catch((e) => toast(errorText(e), "error"))}>
+              <Button size="sm" variant="board" onClick={() => void download(`/trips/${tripId}/expenses.csv`, "gadaboo-expenses.csv").catch((e) => toast(errorText(e), "error"))}>
                 Spreadsheet
               </Button>
               {view.canEdit ? (
@@ -312,20 +311,20 @@ function Expenses({ tripId }: { tripId: string }) {
                     </li>
                   ))}
                 </ul>
-                <p className="mt-2 text-xs text-ink-soft">These are sent on their own as soon as Trippr can be reached, and then count in the balances.</p>
+                <p className="mt-2 text-xs text-ink-soft">I&apos;ll send these as soon as I can connect again. They count in the balances after that.</p>
               </Section>
             ) : null}
 
             <Section title="Everything recorded" note={view.expenses.length ? `${view.expenses.length} item${view.expenses.length === 1 ? "" : "s"}` : undefined}>
               {view.expenses.length === 0 ? (
                 <p className="text-sm text-ink-soft">
-                  Nothing yet. Add what someone paid for the group: a dinner, a hotel, train tickets. Trippr works out who owes whom, in any currency.
+                  Nothing yet. Add anything someone paid for the group, like a dinner, a hotel or train tickets, and I&apos;ll work out who owes whom, in any currency.
                 </p>
               ) : (
                 <div className="space-y-4">
                   {byDate.map(([date, list]) => (
                     <div key={date}>
-                      <div className="mb-1 font-mono text-[10px] uppercase tracking-[0.18em] text-ink-faint">{dayDate(date)}</div>
+                      <div className="mb-1 text-xs text-ink-faint">{dayDate(date)}</div>
                       <ul className="divide-y divide-line">
                         {list.map((e) => (
                           <ExpenseRow key={e.id} e={e} view={view} me={me?.id} onOpen={view.canEdit ? () => setEditing(e) : undefined} />
@@ -361,7 +360,7 @@ function Expenses({ tripId }: { tripId: string }) {
             setFormError(null);
             if (editing === "new") {
               write.create.mutate(body, {
-                onSuccess: (r) => (close(), toast(r === "queued" ? "Saved on this device: it will be sent when you're back online" : "Expense added", "ok")),
+                onSuccess: (r) => (close(), toast(r === "queued" ? "Saved on this device. I'll send it when you're back online." : "Expense added", "ok")),
                 onError: (e) => setFormError(errorText(e)),
               });
             } else {

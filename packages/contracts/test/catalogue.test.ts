@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { BUNDLE_FILES, activityPageQuery, bundleEnrichmentSchema, bundleManifestSchema, bundlePlaceSchema, bundleSourceInfoSchema } from "../src";
+import { BUNDLE_FILES, activityPageQuery, bundleCityCoverSchema, bundleCoverSchema, bundleEnrichmentSchema, bundleManifestSchema, bundlePlaceSchema, bundleSourceInfoSchema } from "../src";
 
 /** The bundle the pipeline's golden test writes (pipelines/tests/test_bundle.py): the Python and TypeScript sides must agree on it. */
 const BUNDLE = resolve(import.meta.dirname, "../../../pipelines/tests/fixtures/expected/bundle/2026-11-18");
@@ -91,6 +91,43 @@ describe("the enrichment part of the bundle", () => {
     const { enrichment: _drop, ...older } = manifest;
     expect(bundleManifestSchema.safeParse(older).success).toBe(true);
     expect(bundleManifestSchema.safeParse({ ...older, enrichment: null }).success).toBe(true);
+  });
+});
+
+describe("covers in the bundle", () => {
+  /** A second bundle the pipeline's tests write (pipelines/tests/test_covers.py), with the covers step run: two places and both cities have a photo. */
+  const COVERS_BUNDLE = resolve(import.meta.dirname, "../../../pipelines/tests/fixtures/expected/bundle-covers/2026-11-18");
+  const readCovers = (name: string) => readFileSync(resolve(COVERS_BUNDLE, name));
+  const manifest = bundleManifestSchema.parse(JSON.parse(readCovers("manifest.json").toString("utf8")));
+  const places = gunzipSync(readCovers("places.jsonl.gz")).toString("utf8").split("\n").filter(Boolean).map((l) => bundlePlaceSchema.parse(JSON.parse(l)));
+  const cities = (JSON.parse(readCovers(BUNDLE_FILES.cityCovers).toString("utf8")) as unknown[]).map((c) => bundleCityCoverSchema.parse(c));
+  const withCover = places.filter((p) => p.cover);
+  const cover = withCover[0]!.cover!;
+
+  it("parses the places, the city covers and the manifest section the pipeline wrote", () => {
+    expect(manifest.checks.passed).toBe(true);
+    expect(manifest.covers).toEqual({ places: withCover.length, cities: cities.length, source_date: "2026-11-18" });
+    expect(withCover.length).toBeGreaterThan(0);
+    expect(withCover.length).toBeLessThan(places.length);
+    expect(manifest.files.find((f) => f.name === BUNDLE_FILES.cityCovers)?.rows).toBe(cities.length);
+    // Both ways a city gets its photo: the item's image, and the Wikivoyage banner when the image has no licence.
+    expect(cities.map((c) => [c.city_code, c.property])).toEqual([["OSA", "P948"], ["TYO", "P18"]]);
+    for (const c of [...withCover.map((p) => p.cover!), ...cities.map((c) => c.cover)]) expect(c.licence).toBeTruthy();
+  });
+
+  it("writes no cover key for a place without one, and no covers section without the step", () => {
+    const lines = gunzipSync(readCovers("places.jsonl.gz")).toString("utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(lines.filter((l) => "cover" in l)).toHaveLength(withCover.length);
+    const plain = JSON.parse(read("manifest.json").toString("utf8")) as Record<string, unknown>;
+    expect("covers" in plain).toBe(false);
+    expect(bundlePlaceSchema.safeParse({ ...places[0], cover: null }).success).toBe(false);
+  });
+
+  it("never takes a cover without a licence, or with fields it doesn't know", () => {
+    expect(bundleCoverSchema.safeParse(cover).success).toBe(true);
+    expect(bundleCoverSchema.safeParse({ ...cover, licence: "" }).success).toBe(false);
+    expect(bundleCoverSchema.safeParse({ ...cover, url: "https://example.com/x.jpg" }).success).toBe(false);
+    expect(bundleCityCoverSchema.safeParse({ ...cities[0], property: "P31" }).success).toBe(false);
   });
 });
 

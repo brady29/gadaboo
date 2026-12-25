@@ -1,7 +1,8 @@
 import { CITY_STAY_FACTORS } from "./city-stay-levels";
 import { PRICE_LEVELS, PRICE_LEVELS_YEAR } from "./price-levels";
+import { quoteLeg, ticketTotal, type LegPlace, type LegTicket } from "./leg";
 import { effectiveStopCosts, type StopCostSources } from "./stays";
-import { distanceKm } from "./travel";
+import { homeTheWayItCame, type TripShape } from "./shape";
 import type { ArriveMode } from "./types";
 
 /**
@@ -42,14 +43,6 @@ export const STYLE_LABELS: Record<StyleKey, readonly string[]> = {
   flight: ["Economy", "Premium economy", "Business", "First"],
 };
 
-/**
- * What a cabin costs against economy on the same flight. Rough multiples from published fares on long-haul routes
- * (premium economy about 1.7x, business about 3.8x, first about 6.5x economy); short flights narrow the gap, so
- * this overstates them a little.
- */
-export const FLIGHT_CLASS_FACTOR: readonly [number, number, number, number] = [1, 1.7, 3.8, 6.5];
-export const flightClassFactor = (level: number): number => FLIGHT_CLASS_FACTOR[Math.min(4, Math.max(1, Math.round(level))) - 1]!;
-
 export type EstimateCategory = "stay" | "food" | "activities" | "local" | "travel";
 export const ESTIMATE_CATEGORIES: readonly EstimateCategory[] = ["stay", "food", "activities", "local", "travel"];
 export const ESTIMATE_LABEL: Record<EstimateCategory, string> = {
@@ -75,6 +68,9 @@ const DAILY: Record<Exclude<EstimateCategory, "travel">, readonly [number, numbe
 const ASSUMED_LEVELS: Readonly<Record<string, number>> = {
   // Taiwan: between South Korea (0.57) and China (0.47).
   TW: 0.52,
+  // Cuba: no World Bank figure. Visitors pay in hard currency at state and private rates, about what Jamaica (0.60)
+  // costs, well above the Dominican Republic (0.39). An assumption, not a source.
+  CU: 0.6,
 };
 /** A country with no figure at all: about the middle of the world's countries. */
 const FALLBACK_LEVEL = 0.45;
@@ -132,18 +128,6 @@ export function dailyEstimateCad(countryIso: string, style?: Partial<BudgetStyle
   };
 }
 
-/**
- * A one-way economy ticket, CAD. Flights are priced the same everywhere (a base, then per km, cheaper per km on
- * long hauls); ground and sea travel follow the price level of the country you arrive in.
- */
-export function travelEstimateCad(mode: ArriveMode, km: number, countryIso: string): number {
-  const d = Math.max(0, km);
-  if (mode === "flight") return Math.round(40 + 0.1 * Math.min(d, 1500) + 0.085 * Math.max(0, d - 1500));
-  const { level } = priceLevel(countryIso);
-  const atUsPrices = mode === "hsr" ? 10 + 0.28 * d : mode === "train" ? 5 + 0.12 * d : mode === "boat" ? 15 + 0.3 * d : 5 + 0.1 * d;
-  return Math.round(atUsPrices * level);
-}
-
 export interface EstimatePoint {
   lat: number;
   lon: number;
@@ -158,8 +142,10 @@ export interface EstimateStop extends EstimatePoint {
   arriveMode: ArriveMode;
   /** A chosen or booked hotel, or a figure someone entered; null when there is none. */
   stayCadPerNight?: number | null;
-  /** Priced tickets into this stop, or a figure someone entered; null when there is none. */
+  /** A figure someone entered for getting here; null when there is none. Tickets on the Legs beat it. */
   arriveCostCad?: number | null;
+  /** The Legs into this stop: their tickets, Live fares and durations are Evidence for the Leg estimate. */
+  legs?: readonly LegTicket[];
   planned?: { costCad?: number | null }[];
 }
 
@@ -168,8 +154,15 @@ export interface EstimateOptions {
   style?: Partial<BudgetStyle> | null;
   /** Where the trip starts and ends. Without it the flights from and to home are left out, and listed. */
   home?: EstimatePoint | null;
-  /** Priced tickets home after the last stop. */
+  /** A figure entered for getting home after the last stop. Tickets on the home Legs beat it. */
   homeCostCad?: number | null;
+  /** The Legs home after the last stop. */
+  homeLegs?: readonly LegTicket[];
+  /**
+   * What kind of trip. On a stay or a day trip the group goes home the way it came and drives its own car; on a tour
+   * (the default) the way home is a flight unless tickets say otherwise.
+   */
+  shape?: TripShape | null;
 }
 
 export type EstimateAmounts = Record<EstimateCategory, number> & { total: number };
@@ -210,7 +203,31 @@ export interface TripEstimate {
   priceLevelsYear: number;
 }
 
+/** A Leg's mode as a Stop's arrive mode. */
+const ARRIVE_FOR_LEG: Record<string, ArriveMode> = { flight: "flight", hsr: "hsr", train: "train", maglev: "train", road: "road", boat: "boat" };
+
 const zero = (): EstimateAmounts => ({ stay: 0, food: 0, activities: 0, local: 0, travel: 0, total: 0 });
+
+/**
+ * One journey's per-person cost: the Leg estimate for the mode, with the Legs and the entered figure as Evidence.
+ * Without a place to leave from (or arrive at), only tickets or an entered figure count; null when there is neither.
+ */
+function journey(
+  from: LegPlace | null,
+  to: LegPlace | null,
+  mode: ArriveMode,
+  evidence: { legs?: readonly LegTicket[]; enteredCad?: number | null },
+  ctx: { travellers: number; cabin: number },
+): { cad: number; known: boolean } | null {
+  if (from && to) {
+    const option = quoteLeg(from, to, { ...ctx, evidence: { ...evidence, mode } }).as(mode);
+    return { cad: option.perPersonCad, known: option.cost.known };
+  }
+  const tickets = ticketTotal(evidence.legs);
+  if (tickets) return { cad: tickets.cad, known: true };
+  if (evidence.enteredCad != null) return { cad: evidence.enteredCad, known: true };
+  return null;
+}
 
 export function estimateTrip(stops: readonly EstimateStop[], options: EstimateOptions = {}): TripEstimate {
   const style = normalizeStyle(options.style);
@@ -221,9 +238,18 @@ export function estimateTrip(stops: readonly EstimateStop[], options: EstimateOp
   const assumed = new Set<string>();
   const adjusted: string[] = [];
   const results: EstimateStopResult[] = [];
+  const leg = { travellers, cabin: style.flight };
+  const place = (s: EstimateStop): LegPlace => ({ lat: s.lat, lon: s.lon, countryIso: s.countryIso, code: s.cityCode });
+
+  const shape = options.shape ?? "tour";
+  const local = shape !== "tour";
+  const ownCar = { ...leg, ownCar: local };
+  // A trip with no nights at all is still a day out: its stops share one day of food, getting around and things to do.
+  const dayOut = stops.length > 0 && stops.every((s) => s.nights <= 0);
 
   stops.forEach((stop, i) => {
     const nights = Math.max(0, stop.nights);
+    const days = dayOut ? 1 / stops.length : nights;
     const daily = dailyEstimateCad(stop.countryIso, style, stop.cityCode);
     if (priceLevel(stop.countryIso).assumed) assumed.add(stop.countryIso.toUpperCase());
 
@@ -233,21 +259,20 @@ export function estimateTrip(stops: readonly EstimateStop[], options: EstimateOp
 
     // What is planned is the least the group will spend on activities there.
     const planned = (stop.planned ?? []).reduce((n, a) => n + (a.costCad ?? 0), 0);
-    const activities = Math.max(planned, daily.activities * nights);
+    const activities = Math.max(planned, daily.activities * days);
 
-    const from = i === 0 ? (options.home ?? null) : stops[i - 1]!;
-    const travelKnown = stop.arriveCostCad != null;
-    let travel = 0;
-    if (travelKnown) travel = stop.arriveCostCad as number;
-    else if (from) travel = travelEstimateCad(stop.arriveMode, distanceKm(from, stop), stop.countryIso) * (stop.arriveMode === "flight" ? flightClassFactor(style.flight) : 1);
-    else notIncluded.push("from_home");
+    const from = i === 0 ? (options.home ?? null) : place(stops[i - 1]!);
+    const arrival = journey(from, place(stop), stop.arriveMode, { legs: stop.legs, enteredCad: stop.arriveCostCad }, i === 0 ? ownCar : leg);
+    if (!arrival) notIncluded.push("from_home");
+    const travel = arrival?.cad ?? 0;
+    const travelKnown = arrival?.known ?? false;
 
     const r: EstimateStopResult = {
       id: stop.id,
       stay: cents(stay),
-      food: cents(daily.food * nights),
+      food: cents(daily.food * days),
       activities: cents(activities),
-      local: cents(daily.local * nights),
+      local: cents(daily.local * days),
       travel: cents(travel),
       stayKnown,
       travelKnown,
@@ -263,13 +288,20 @@ export function estimateTrip(stops: readonly EstimateStop[], options: EstimateOp
     known.activities += Math.min(planned, r.activities);
   });
 
-  // The way home is a flight unless tickets say otherwise.
+  // The way home: what the tickets say; else, on a stay or a day trip, the way the group came; else a flight.
   const last = stops[stops.length - 1];
-  const homeTravelKnown = options.homeCostCad != null;
-  let homeTravel = 0;
-  if (homeTravelKnown) homeTravel = options.homeCostCad as number;
-  else if (last && options.home) homeTravel = travelEstimateCad("flight", distanceKm(last, options.home), last.countryIso) * flightClassFactor(style.flight);
-  else if (last) notIncluded.push("to_home");
+  const homeLegs = options.homeLegs ?? [];
+  const sameWay = homeTheWayItCame(shape, stops.length);
+  const fallbackHome: ArriveMode = sameWay ? (stops[0]?.arriveMode ?? "flight") : "flight";
+  const homeMode: ArriveMode = homeLegs.length
+    ? homeLegs.some((l) => l.mode === "flight")
+      ? "flight"
+      : (ARRIVE_FOR_LEG[homeLegs[0]!.mode ?? ""] ?? fallbackHome)
+    : fallbackHome;
+  const home = last ? journey(place(last), options.home ?? null, homeMode, { legs: homeLegs, enteredCad: options.homeCostCad }, sameWay ? ownCar : leg) : null;
+  if (last && !home) notIncluded.push("to_home");
+  const homeTravel = home?.cad ?? 0;
+  const homeTravelKnown = home?.known ?? false;
   sum.travel += homeTravel;
   if (homeTravelKnown) known.travel += homeTravel;
 
@@ -312,7 +344,7 @@ export interface EstimateViewStop extends StopCostSources {
   arriveMode: ArriveMode;
   city: EstimatePoint & { code: string; countryIso: string };
   planned?: { costCad?: number | null }[];
-  legs?: { priceCad?: number | null; from?: ViewPlace | null }[];
+  legs?: (LegTicket & { from?: ViewPlace | null })[];
 }
 
 export interface EstimateView {
@@ -325,9 +357,11 @@ export interface EstimateView {
     /** Where the group flies from, when trip setup found the city. */
     homeLat?: number | null;
     homeLon?: number | null;
+    /** A tour, a stay or a day trip. */
+    shape?: TripShape | null;
   };
   stops: readonly EstimateViewStop[];
-  homeLegs?: readonly { priceCad?: number | null; to?: ViewPlace | null }[];
+  homeLegs?: readonly (LegTicket & { to?: ViewPlace | null })[];
 }
 
 /** The style saved on a trip, with the middle level for anything not set. */
@@ -352,28 +386,27 @@ export function homePoint(view: EstimateView): EstimatePoint | null {
 
 /** The estimate for a route as the API serves it. `style` overrides the trip's saved one (the sliders, while dragging). */
 export function estimateRoute(view: EstimateView, style?: Partial<BudgetStyle> | null, home?: EstimatePoint | null): TripEstimate {
-  const pricedHome = (view.homeLegs ?? []).filter((l) => l.priceCad != null);
   return estimateTrip(
-    view.stops.map((s) => {
-      const c = effectiveStopCosts(s);
-      return {
-        id: s.id,
-        nights: s.nights,
-        countryIso: s.city.countryIso,
-        cityCode: s.city.code,
-        lat: s.city.lat,
-        lon: s.city.lon,
-        arriveMode: s.arriveMode,
-        stayCadPerNight: c.stayCadPerNight,
-        arriveCostCad: c.arriveCostCad,
-        planned: s.planned,
-      };
-    }),
+    view.stops.map((s) => ({
+      id: s.id,
+      nights: s.nights,
+      countryIso: s.city.countryIso,
+      cityCode: s.city.code,
+      lat: s.city.lat,
+      lon: s.city.lon,
+      arriveMode: s.arriveMode,
+      stayCadPerNight: effectiveStopCosts(s).stayCadPerNight,
+      // The Legs are Evidence: a ticket is Known money, a Live fare is only a better guess.
+      arriveCostCad: s.arriveCostCad ?? null,
+      legs: s.legs,
+      planned: s.planned,
+    })),
     {
       travellers: view.trip.travellers,
       style: style ?? tripStyle(view.trip),
       home: home ?? homePoint(view),
-      homeCostCad: pricedHome.length ? cents(pricedHome.reduce((n, l) => n + (l.priceCad ?? 0), 0)) : null,
+      homeLegs: view.homeLegs,
+      shape: view.trip.shape ?? null,
     },
   );
 }

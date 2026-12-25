@@ -1,5 +1,5 @@
-import type { City, PathLeg, PathResult } from "@trippr/contracts";
-import { distanceKm } from "@trippr/rules";
+import type { City, PathLeg, PathResult } from "@gadaboo/contracts";
+import { distanceKm } from "@gadaboo/rules";
 import type { GraphClient } from "../db/graph";
 import { cypher } from "./queries";
 import { num, optNum } from "./util";
@@ -8,6 +8,7 @@ type CityRow = {
   city: { code: string; name: string; lat: number; lon: number; population?: number | null; searchName?: string | null };
   countryIso: string;
   countryName: string;
+  guide?: "full" | "basic" | null;
 };
 
 /** Lower case without accents, so "sao paulo" finds São Paulo and "zurich" Zürich. */
@@ -25,6 +26,7 @@ const toCity = (r: CityRow): City => ({
   lon: num(r.city.lon),
   countryIso: r.countryIso,
   countryName: r.countryName,
+  ...(r.guide ? { guide: r.guide } : {}),
 });
 
 /** Modes that count as "a train exists". */
@@ -74,7 +76,7 @@ export function citiesRepository(db: GraphClient) {
       return row ? toCity(row) : null;
     },
 
-    /** Names of the countries Trippr knows, by ISO code. */
+    /** Names of the countries Gadaboo knows, by ISO code. */
     async countryNames(isos: string[]): Promise<Map<string, string>> {
       const rows = await db.query<{ iso: string; name: string }>(q("cities/countries"), { isos }, read);
       return new Map(rows.map((r) => [r.iso, r.name]));

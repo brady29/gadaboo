@@ -172,6 +172,11 @@ export interface MemberSession {
   /** A leg's booking reference and seat (editors and the owner only). */
   legPrivate(legId: string): Promise<LegPrivate>;
   createRoute(tripId: string, draft: NewRoute): Promise<RouteView>;
+  /**
+   * Makes one Route write. added: the id of the stop or leg it made. A plan and an unplan make no version check,
+   * whatever `at` says.
+   */
+  write(write: RouteWrite, at: At): Promise<UpdatedRoute & { added: string | null }>;
   addStop(routeId: string, draft: NewStop, at: At): Promise<UpdatedRoute & { stop: StopView }>;
   /**
    * Lays out a Route that has no stops (a conflict otherwise): the whole stop list, in order, with their nights, then
@@ -380,6 +385,15 @@ export function createMemberActions(ctx: MemberActionsContext) {
     /** The route a leg target is on. */
     const routeOfLeg = (target: LegTarget) => (typeof target === "string" ? routeOfStop(target) : Promise.resolve(target.home));
 
+    /** The route a write is on: the one it names, or the one its stop or leg is on. */
+    async function routeOfWrite(write: RouteWrite): Promise<string> {
+      if ("routeId" in write) return write.routeId;
+      if ("stopId" in write) return routeOfStop(write.stopId);
+      const row = await repos.explorer.legRole(write.legId, member.id);
+      if (!row?.routeId || !row.role) throw new MemberActionError("not_found", "Leg not found");
+      return row.routeId;
+    }
+
     /** The leg must still be where the caller says it is. */
     function needLeg(view: RouteView, target: LegTarget, legId: string) {
       const legs = typeof target === "string" ? view.stops.find((s) => s.id === target)?.legs : view.homeLegs;
@@ -509,6 +523,18 @@ export function createMemberActions(ctx: MemberActionsContext) {
       createRoute(tripId, draft) {
         const body: z.input<typeof createRouteBody> = { name: draft.name, tags: draft.tags };
         return act(() => send<RouteView>("POST", `/trips/${enc(tripId)}/routes`, body));
+      },
+
+      write(write, at) {
+        return act(async () => {
+          const routeId = await routeOfWrite(write);
+          const make = async (version?: number) => {
+            const { view, added } = await apply(write, version);
+            return { ...written(view), added };
+          };
+          if (write.kind === "plan" || write.kind === "unplan") return make();
+          return onRoute(routeId, at, (_view, version) => make(version));
+        });
       },
 
       addStop(routeId, draft, at) {

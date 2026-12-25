@@ -336,7 +336,7 @@ export async function buildApp({
     },
     log: app.log,
     reportError(error, context) {
-      app.log.error({ err: error }, "unhandled error");
+      app.log.error({ err: error, ...context }, "unhandled error");
       onError?.(error, context);
     },
     inject: (opts) => app.inject({ ...opts, headers: { ...opts.headers, [IN_PROCESS_HEADER]: inProcessKey.toString() } }),

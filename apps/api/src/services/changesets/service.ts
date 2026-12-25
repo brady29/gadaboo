@@ -14,8 +14,8 @@ import type { AuthUser } from "../../auth";
 import { AppError, notFound } from "../../errors";
 import { newId, nowIso } from "../../ids";
 import type { StoredChangeSet } from "../../repositories/changesets";
-import { MemberActionError, type At, type LegTarget, type MemberSession } from "../members";
-import { bookedLosses, findLeg, inverseOf, legDraft, legsLosingPrivate, opsFor, stayDraft, StaleChange, withNewLegIds, type InverseExtra, type Op } from "./ops";
+import type { At, MemberSession } from "../members";
+import { bookedLosses, inverseOf, legDraft, legsLosingPrivate, opsFor, stayDraft, StaleChange, withNewLegIds, writeFor, type InverseExtra, type Op } from "./ops";
 
 /** How long an undo's claim holds before another undo may take it over (one that crashed part way). */
 const UNDO_CLAIM_MS = 2 * 60_000;
@@ -110,43 +110,8 @@ export function createChangeSets(ctx: ChangeSetsContext) {
   ): Promise<{ view: RouteView | null; note?: string; filledActivityId?: string } & Omit<InverseExtra, "privates">> {
     // Route writes are for the route as this run last saw it (no route: version 0, which nothing is at).
     const at: At = { version: view?.route.version ?? 0 };
-    /** Where the leg is on the route as it stands: on a stop, or among the legs home. */
-    const legTarget = (legId: string): LegTarget => {
-      if (!view) throw new MemberActionError("gone", "That route is gone.");
-      return findLeg(view, legId)?.stopId ?? { home: view.route.id };
-    };
 
     switch (op.op) {
-      case "patch_stop":
-        return { view: (await session.patchStop(op.stopId, op.fields, at)).view };
-      case "add_stop": {
-        const added = await session.addStop(op.routeId, { cityCode: op.cityCode, nights: op.nights, position: op.position }, at);
-        return { view: added.view, createdStopId: added.stop.id };
-      }
-      case "delete_stop":
-        return { view: (await session.removeStop(op.stopId, at)).view };
-      case "order":
-        return { view: (await session.reorder(op.routeId, op.stopIds, at)).view };
-      case "nights":
-        return { view: (await session.setStopNights(op.routeId, op.nights, at)).view };
-      case "plan":
-        return { view: (await session.plan(op.stopId, op.activityId, op.when)).view };
-      case "unplan":
-        return { view: (await session.unplan(op.stopId, op.activityId)).view };
-      case "add_leg": {
-        // Always added, even next to one with the same number: an undo puts back exactly what was there.
-        const added = await session.addLeg(op.stopId ?? { home: op.routeId }, legDraft(op), at, { evenIfSame: true });
-        return { view: added.view, createdLegId: added.legId };
-      }
-      case "patch_leg":
-        return { view: (await session.patchLeg(legTarget(op.legId), op.legId, op.fields, at)).view };
-      case "delete_leg":
-        return { view: (await session.removeLeg(legTarget(op.legId), op.legId, at)).view };
-      case "set_stay":
-        return { view: (await session.putStay(op.stopId, op.hotelId, stayDraft(op.stay), at)).view };
-      case "delete_stay":
-        return { view: (await session.removeStay(op.stopId, op.hotelId, at)).view };
-
       case "create_activity": {
         // The Same idea already there (someone added it meanwhile) has its gaps filled instead. Nothing is created,
         // so Undo leaves that idea alone.
@@ -191,6 +156,15 @@ export function createChangeSets(ctx: ChangeSetsContext) {
         );
         const gone = restored.missingIdeas.length;
         return { view: restored.view, createdStopId: restored.stopId, ...(gone ? { note: `${plural(gone, "planned idea")} in ${stop.cityName} no longer exist.` } : {}) };
+      }
+
+      default: {
+        // Every other operation is one Route write. A leg is always added, even next to one with the same number: an
+        // undo puts back exactly what was there.
+        const { view: after, added } = await session.write(writeFor(op, view)!, at);
+        if (op.op === "add_stop") return { view: after, createdStopId: added ?? undefined };
+        if (op.op === "add_leg") return { view: after, createdLegId: added ?? undefined };
+        return { view: after };
       }
     }
   }

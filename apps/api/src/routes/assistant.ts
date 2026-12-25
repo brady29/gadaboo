@@ -40,7 +40,7 @@ export function assistantRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /**
-   * Apply one of my suggested changes: the normal API request(s), made as me.
+   * Apply one of my suggested changes: its Member actions, made as me.
    * If the route changed since it was suggested, it becomes stale and this
    * answers 409 with "The plan changed; ask again."
    */

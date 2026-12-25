@@ -669,6 +669,82 @@ describe("route edits: a Member action", () => {
     expect((await route()).stops[0]!.nights).toBe(2);
   });
 
+  it("makes none for a Leg, a Stay on an existing hotel or a plan either", async () => {
+    const { id: stopId } = (await route()).stops[0]!;
+    const { result, requests } = await requestsDuring(async () => {
+      const leg = await asOwner.addLeg(stopId, { ...flight, number: "QUIET 1" }, "latest");
+      const stay = await asOwner.putStay(stopId, lodge, { status: "shortlist" }, "latest");
+      const planned = await asOwner.plan(stopId, walk, { day: 1 });
+      return { leg, stay, planned };
+    });
+    expect(requests).toBe(0);
+    expect(result.leg.view.stops[0]!.legs.find((l) => l.id === result.leg.legId)?.number).toBe("QUIET 1");
+    expect(stayAt(result.stay.view, stopId, lodge)?.status).toBe("shortlist");
+    expect(plannedAt(result.planned.view, stopId, walk)?.day).toBe(1);
+    await asOwner.removeLeg(stopId, result.leg.legId, "latest");
+    await asOwner.removeStay(stopId, lodge, "latest");
+    await asOwner.unplan(stopId, walk);
+  });
+
+  it("write: makes one Route write at the version given, and says what it added", async () => {
+    const before = await route();
+    const { version } = before.route;
+    const { id: stopId } = before.stops[0]!;
+    const { result: leg, requests } = await requestsDuring(() => asOwner.write({ kind: "addLeg", stopId, body: { ...flight, number: "WRITE 1" } }, { version }));
+    expect(requests).toBe(0);
+    expect(leg.version).toBe(version + 1);
+    expect(leg.view.stops[0]!.legs.find((l) => l.id === leg.added)?.number).toBe("WRITE 1");
+    const home = await asOwner.write({ kind: "addHomeLeg", routeId: MAIN, body: { ...flight, number: "WRITE 2" } }, { version: version + 1 });
+    expect(home.view.homeLegs.find((l) => l.id === home.added)?.number).toBe("WRITE 2");
+    // A Leg is found by its own id, at a Stop or home.
+    for (const legId of [leg.added!, home.added!]) {
+      const removed = await asOwner.write({ kind: "deleteLeg", legId }, "latest");
+      expect(removed.added).toBeNull();
+    }
+    const after = await route();
+    expect(after.stops[0]!.legs).toEqual(before.stops[0]!.legs);
+    expect(after.homeLegs).toEqual(before.homeLegs);
+  });
+
+  it("write: a version that has moved on is a conflict, and with \"latest\" it is tried once more", async () => {
+    const before = await route();
+    const { version } = before.route;
+    const [first, second] = before.stops;
+    const stale = await refusal(asOwner.write(nights(first!.id, 9), { version: version - 1 }));
+    expect(stale).toMatchObject({ name: "MemberActionError", kind: "conflict", details: { currentVersion: version } });
+    expect(await route()).toEqual(before);
+    const race = landAfter(
+      (query) => query === cypher("routes/meta", h.db.dialect),
+      () => h.routeEdits.apply(editor, nights(second!.id, second!.nights + 1), version),
+    );
+    const { view } = await asOwner.write(nights(first!.id, first!.nights + 1), "latest").finally(race.stop);
+    expect(race.landed()).toBe(true);
+    expect(view.route.version).toBe(version + 2);
+    expect(view.stops.slice(0, 2).map((s) => s.nights)).toEqual([first!.nights + 1, second!.nights + 1]);
+  });
+
+  it("write: a plan and an unplan make no version check", async () => {
+    const { id: stopId } = (await route()).stops[0]!;
+    const planned = await asOwner.write(plan(stopId, walk, { day: 2 }), { version: 0 });
+    expect(plannedAt(planned.view, stopId, walk)?.day).toBe(2);
+    const unplanned = await asOwner.write({ kind: "unplan", stopId, activityId: walk }, { version: 0 });
+    expect(plannedAt(unplanned.view, stopId, walk)).toBeUndefined();
+  });
+
+  it("write: says when the Route, Stop, Leg or Stay is gone", async () => {
+    const before = await route();
+    const { id: stopId } = before.stops[0]!;
+    const at = { version: before.route.version };
+    expect(await refusal(asOwner.write({ kind: "reorder", routeId: "route-never-was", stopIds: [stopId] }, at))).toMatchObject({ kind: "gone", status: 404 });
+    expect(await refusal(asOwner.write({ kind: "deleteStop", stopId: "stop-never-was" }, at))).toMatchObject({ kind: "gone", status: 404 });
+    expect(await refusal(asOwner.write(plan("stop-never-was", walk), at))).toMatchObject({ kind: "gone", status: 404 });
+    expect(await refusal(asOwner.write({ kind: "deleteLeg", legId: "leg-never-was" }, at))).toMatchObject({ kind: "not_found", status: 404, message: "Leg not found" });
+    expect(await refusal(asOwner.write({ kind: "removeStay", stopId, hotelId: elsewhere }, at))).toMatchObject({ kind: "not_found", status: 404, message: "Stay not found" });
+    const asStranger = await h.members.as({ id: stranger.id, name: "Edits Stranger" });
+    expect(await refusal(asStranger.write({ kind: "deleteLeg", legId: before.homeLegs[0]!.id }, at))).toMatchObject({ kind: "not_found", message: "Leg not found" });
+    expect(await route()).toEqual(before);
+  });
+
   it.each<[string, () => Member, string]>([
     ["a viewer", () => ({ id: viewer.id, name: "Edits Viewer" }), "This needs the editor role on the trip"],
     ["the demo account", () => ({ id: DEMO_USER_ID, name: "Demo viewer" }), "The demo account is read-only"],
@@ -715,6 +791,7 @@ describe("route edits: a Member action the database fails", () => {
   ])("%s: reports the error, and tells the caller only that something went wrong", async (_what, query, where, work) => {
     const before = await route();
     const session = await h.members.as({ id: owner.id, name: "Edits Owner" });
+    const logged = vi.spyOn(h.app.log, "error");
     const e = await failing(query, () => refusal(work(session, before.stops[0]!.id)));
     expect(e).toBeInstanceOf(AppError);
     expect(told(e)).toEqual({ status: 500, code: "internal", message: "Something went wrong", details: undefined });
@@ -722,6 +799,9 @@ describe("route edits: a Member action the database fails", () => {
     expect(onError).toHaveBeenCalledTimes(1);
     expect(onError.mock.calls[0]![0]).toBe(boom);
     expect(onError.mock.calls[0]![1]).toEqual({ method: "MEMBER", route: where });
+    // The log line says which write failed.
+    expect(logged).toHaveBeenCalledWith({ err: boom, method: "MEMBER", route: where }, "unhandled error");
+    logged.mockRestore();
     expect(await route()).toEqual(before);
   });
 

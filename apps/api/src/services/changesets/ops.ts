@@ -1,4 +1,4 @@
-import { arriveModeFor, type AssistantChange, type FoundPlace, type HubRef, type Leg, type LegMode, type LegStatus, type RouteView, type StayStatus, type StopView } from "@gadaboo/contracts";
+import { arriveModeFor, type AssistantChange, type FoundPlace, type HubRef, type Leg, type LegMode, type LegStatus, type RouteView, type RouteWrite, type StayStatus, type StopView } from "@gadaboo/contracts";
 import type { ArriveMode } from "@gadaboo/rules";
 
 /**
@@ -242,6 +242,44 @@ export function stayDraft(stay: Omit<StaySnapshot, "hotelId">) {
     rooms: stay.rooms,
     ...(stay.status === "booked" ? { arrive: stay.arrive, depart: stay.depart, freeCancelUntil: stay.freeCancelUntil } : {}),
   };
+}
+
+/**
+ * The Route write an operation makes. A Preview and a run both start from it, so what is previewed is what runs. Null
+ * for an operation that is not one Route write: a new or removed idea, and a restored stop, which takes several.
+ * `_view` is the route as it stands. No operation needs it today, as each one names its target by id.
+ */
+export function writeFor(op: Op, _view: RouteView | null): RouteWrite | null {
+  switch (op.op) {
+    case "patch_stop":
+      return { kind: "patchStop", stopId: op.stopId, body: op.fields };
+    case "add_stop":
+      return { kind: "addStop", routeId: op.routeId, body: { cityCode: op.cityCode, nights: op.nights, position: op.position } };
+    case "delete_stop":
+      return { kind: "deleteStop", stopId: op.stopId };
+    case "order":
+      return { kind: "reorder", routeId: op.routeId, stopIds: op.stopIds };
+    case "nights":
+      return { kind: "setNights", routeId: op.routeId, nights: op.nights };
+    case "plan":
+      return { kind: "plan", stopId: op.stopId, activityId: op.activityId, body: op.when };
+    case "unplan":
+      return { kind: "unplan", stopId: op.stopId, activityId: op.activityId };
+    case "add_leg":
+      return op.stopId ? { kind: "addLeg", stopId: op.stopId, body: legDraft(op) } : { kind: "addHomeLeg", routeId: op.routeId, body: legDraft(op) };
+    case "patch_leg":
+      return { kind: "patchLeg", legId: op.legId, body: op.fields };
+    case "delete_leg":
+      return { kind: "deleteLeg", legId: op.legId };
+    case "set_stay":
+      return { kind: "setStay", stopId: op.stopId, hotelId: op.hotelId, body: stayDraft(op.stay) };
+    case "delete_stay":
+      return { kind: "removeStay", stopId: op.stopId, hotelId: op.hotelId };
+    case "create_activity":
+    case "remove_activity":
+    case "restore_stop":
+      return null;
+  }
 }
 
 // --- inverses --------------------------------------------------------------------

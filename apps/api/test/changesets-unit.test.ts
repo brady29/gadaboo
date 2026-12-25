@@ -1,9 +1,10 @@
-import type { RouteView } from "@gadaboo/contracts";
+import { applyEdit, deriveRoute, toWrite, type Hub, type RouteView, type RouteWrite, type SavedEdit } from "@gadaboo/contracts";
 import { describe, expect, it } from "vitest";
 import { z } from "zod/v4";
 import { checkProposal } from "../src/services/assistant/check";
 import { askFirstReason, changePlanInput, CHANGE_TOOL_NAME, parseChangeInput, pastTense, type ProposalFacts } from "../src/services/assistant/proposals";
-import { bookedLosses, inverseOf, legDraft, opsFor, stayDraft, StaleChange, type Op } from "../src/services/changesets/ops";
+import { bookedLosses, inverseOf, legDraft, opsFor, stayDraft, StaleChange, writeFor, type LegFields, type Op, type StopSnapshot } from "../src/services/changesets/ops";
+import { previewEdit, type PreviewFacts } from "../src/services/changesets/preview";
 import { changeSummary, homeShift, undoVersion } from "../src/services/changesets/service";
 import type { StoredChangeSet } from "../src/repositories/changesets";
 
@@ -287,6 +288,108 @@ describe("operations and their inverses", () => {
     expect(bookedLosses([{ op: "delete_stop", stopId: "stop-osa" }], booked)).toEqual(["JR Nozomi 1", "Cross Hotel"]);
     expect(bookedLosses([{ op: "delete_leg", legId: "leg-1" }], booked)).toEqual(["JR Nozomi 1"]);
     expect(bookedLosses([{ op: "delete_leg", legId: "leg-1" }], view)).toEqual([]);
+  });
+});
+
+describe("an operation's Route write", () => {
+  const view = makeView({ hotel: "chosen" });
+  const hub = (id: string, name: string): Hub => ({ id, kind: "station", name, lat: 35, lon: 135, cityCode: "KYO", cityName: name });
+  const facts: PreviewFacts = {
+    ...factsFor(view),
+    hubs: new Map([
+      ["a", hub("stn-kyoto", "Kyoto")],
+      ["b", hub("stn-tokyo", "Tokyo")],
+    ]),
+  };
+  const ref = (id: string) => ({ kind: "station" as const, id });
+  // Every field is filled in: a write made from an edit leaves out one that is null.
+  const ticket: LegFields = {
+    mode: "hsr",
+    from: ref("stn-kyoto"),
+    to: ref("stn-tokyo"),
+    operator: "JR",
+    number: "Nozomi 9",
+    departAt: "2027-05-18T09:00+09:00",
+    arriveAt: "2027-05-18T11:15+09:00",
+    durationMin: 135,
+    priceCad: 120,
+    status: "booked",
+    freeCancelUntil: "2027-05-10",
+    bookingRef: "ABC123",
+    seat: "7A",
+  };
+  const booking = { status: "booked" as const, rooms: 1, arrive: "2027-05-13", depart: "2027-05-16", freeCancelUntil: "2027-05-01" };
+  const ROUTE_OPS: [name: string, op: Op, view: RouteView, facts: PreviewFacts][] = (
+    [
+      ["patch_stop", { op: "patch_stop", stopId: "stop-kyo", fields: { nights: 3, arriveMode: "road", notes: "Tea", stayCadPerNight: 90 } }],
+      ["add_stop", { op: "add_stop", routeId: "route-main", cityCode: "NRT", nights: 2, position: 1 }],
+      ["delete_stop", { op: "delete_stop", stopId: "stop-osa" }],
+      ["order", { op: "order", routeId: "route-main", stopIds: ["stop-kyo", "stop-osa", "stop-tyo"] }],
+      ["nights", { op: "nights", routeId: "route-main", nights: [{ stopId: "stop-tyo", nights: 3 }, { stopId: "stop-kyo", nights: 3 }] }],
+      ["plan", { op: "plan", stopId: "stop-kyo", activityId: "act-temple", when: { day: 1, startTime: "09:00", durationMin: 60 } }],
+      ["unplan", { op: "unplan", stopId: "stop-tyo", activityId: "act-sky" }],
+      ["add_leg", { op: "add_leg", routeId: "route-main", stopId: "stop-osa", leg: ticket, seq: 0, was: "leg-old" }],
+      ["add_leg (a ticket home)", { op: "add_leg", routeId: "route-main", stopId: null, leg: ticket }],
+      ["patch_leg", { op: "patch_leg", legId: "leg-1", fields: { number: "Nozomi 3", priceCad: 80 } }],
+      ["delete_leg", { op: "delete_leg", legId: "leg-1" }],
+      ["set_stay", { op: "set_stay", stopId: "stop-osa", hotelId: "h-2", stay: booking }],
+      ["delete_stay", { op: "delete_stay", stopId: "stop-osa", hotelId: "h-1" }],
+    ] as [string, Op][]
+  ).map(([name, op]) => [name, op, view, facts]);
+
+  it.each(ROUTE_OPS)("%s: what is previewed is what runs", (_name, op, at, known) => {
+    const write = writeFor(op, at)!;
+    expect(toWrite(at.route.id, previewEdit(write, known)! as SavedEdit)).toEqual(write);
+  });
+
+  it.each(ROUTE_OPS)("%s: its Preview changes the Route", (_name, op, at, known) => {
+    const before = deriveRoute(at).view;
+    // An edit the Preview can't show leaves the Route as it was.
+    expect(applyEdit(before, previewEdit(writeFor(op, before)!, known)!)).not.toEqual(before);
+  });
+
+  it.each<[string, Op, RouteWrite]>([
+    [
+      "a Leg keeps its place at a Stop, and has booking details only when there are some",
+      { op: "add_leg", routeId: "route-main", stopId: "stop-osa", leg: { ...ticket, bookingRef: null, seat: null }, seq: 2 },
+      { kind: "addLeg", stopId: "stop-osa", body: { ...(({ bookingRef: _r, seat: _s, ...rest }) => rest)(ticket), seq: 2 } },
+    ],
+    ["a Leg home has no place", { op: "add_leg", routeId: "route-main", stopId: null, leg: ticket, seq: 2 }, { kind: "addHomeLeg", routeId: "route-main", body: ticket }],
+    [
+      "a Stay has dates only when it is booked",
+      { op: "set_stay", stopId: "stop-osa", hotelId: "h-1", stay: { ...booking, status: "chosen" } },
+      { kind: "setStay", stopId: "stop-osa", hotelId: "h-1", body: { status: "chosen", rooms: 1 } },
+    ],
+    [
+      "a null in a plan still clears the field",
+      { op: "plan", stopId: "stop-tyo", activityId: "act-sky", when: { day: null, startTime: null } },
+      { kind: "plan", stopId: "stop-tyo", activityId: "act-sky", body: { day: null, startTime: null } },
+    ],
+    [
+      "a null in a Leg's change still clears the field",
+      { op: "patch_leg", legId: "leg-1", fields: { number: null } },
+      { kind: "patchLeg", legId: "leg-1", body: { number: null } },
+    ],
+  ])("%s", (_what, op, write) => {
+    expect(writeFor(op, view)).toEqual(write);
+  });
+
+  it("writeFor has nothing for an idea op or a restore", () => {
+    const stop: StopSnapshot = { cityCode: "OSA", cityName: "Osaka", nights: 3, arriveMode: "hsr", arriveNote: null, notes: null, stayCadPerNight: null, arriveCostCad: null, plans: [], stays: [], legs: [] };
+    const others: Op[] = [
+      { op: "create_activity", tripId: "asia-2027", cityCode: "KYO", title: "Tea", tags: [], url: null, note: null },
+      { op: "remove_activity", tripId: "asia-2027", activityId: "act-temple", title: "Fushimi Inari", comments: 0 },
+      { op: "restore_stop", routeId: "route-main", position: 1, stop },
+    ];
+    expect(others.map((op) => writeFor(op, view))).toEqual([null, null, null]);
+  });
+
+  it("previewEdit has nothing for a Leg from or to a Hub it doesn't know", () => {
+    const unknown = { ...facts, hubs: new Map([["a", hub("stn-kyoto", "Kyoto")]]) };
+    for (const stopId of ["stop-osa", null]) {
+      expect(previewEdit(writeFor({ op: "add_leg", routeId: "route-main", stopId, leg: ticket }, view)!, unknown)).toBeNull();
+    }
+    expect(previewEdit({ kind: "patchLeg", legId: "leg-1", body: { to: ref("stn-tokyo") } }, unknown)).toBeNull();
   });
 });
 

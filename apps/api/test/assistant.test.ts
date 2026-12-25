@@ -332,5 +332,8 @@ describe("trip assistant switched off", () => {
     expect(res.body.error.code).toBe("unavailable");
     const thread = (await member.api.get<AssistantThread>(`/trips/${TRIP}/assistant`)).body;
     expect(thread).toMatchObject({ enabled: false, reason: "off" });
+    // Someone not on the Trip isn't told about it either way.
+    const stranger = await signIn(off.app, "Off Stranger");
+    expect((await stranger.api.post(`/trips/${TRIP}/assistant`, { message: "Hi" })).status).toBe(404);
   });
 });

@@ -43,7 +43,7 @@ export interface ChatRouteOptions {
  */
 export function chatRoutes(app: FastifyInstance, ctx: AppContext, options: ChatRouteOptions) {
   // @gadaboo is the trip assistant, answering in the group.
-  const { guards, assistant } = ctx;
+  const { assistant } = ctx;
   const { chat } = options;
   const agent = createChatAgent(ctx, { assistant, chat, groupTaste: options.groupTaste ?? defaultGroupTaste });
   // @gadaboo's answers mirror lines through chat, so wait for the agent first, then for chat's own work.
@@ -57,19 +57,18 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext, options: ChatR
     if (!chat.enabled) throw notFound("Trip chat");
   };
 
-  app.get("/trips/:id/chat/unread", async (req): Promise<ChatUnread> => {
+  app.get("/trips/:id/chat/unread", { config: { access: { trip: "viewer" } } }, async (req): Promise<ChatUnread> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "viewer");
     return chat.unread(user, id);
   });
 
-  app.get("/trips/:id/chat", async (req): Promise<ChatPage> => {
+  app.get("/trips/:id/chat", { config: { access: { trip: "viewer" } } }, async (req): Promise<ChatPage> => {
     const user = ctx.user(req);
     need();
     const { id } = ctx.parse(idParams, req.params);
     const query = ctx.parse(chatPageQuery, req.query);
-    const { role } = await guards.trip(user, id, "viewer");
+    const { role } = ctx.granted(req);
     return chat.list(user, id, role, query, assistant.enabled);
   });
 
@@ -81,6 +80,7 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext, options: ChatR
     scope.post(
       "/trips/:id/chat",
       {
+        config: { access: { trip: "viewer" } },
         bodyLimit: uploadBodyLimit(UPLOAD_RULES.chat),
         onRequest: async (req) => {
           const multipart = String(req.headers["content-type"] ?? "").toLowerCase().startsWith("multipart/");
@@ -91,7 +91,7 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext, options: ChatR
         const user = ctx.user(req);
         need();
         const { id } = ctx.parse(idParams, req.params);
-        const { role } = await guards.trip(user, id, "viewer");
+        const { role } = ctx.granted(req);
         let body: z.output<typeof chatPostBody>;
         let images: Buffer[] = [];
         if (req.isMultipart()) {
@@ -118,11 +118,9 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext, options: ChatR
     );
 
     /** A voice clip, written out for the member to check before sending it as a message (feature 15 in chat). */
-    scope.post("/trips/:id/chat/transcribe", { bodyLimit: uploadBodyLimit(UPLOAD_RULES.chatVoice) }, async (req): Promise<ChatTranscript> => {
+    scope.post("/trips/:id/chat/transcribe", { bodyLimit: uploadBodyLimit(UPLOAD_RULES.chatVoice), config: { access: { trip: "viewer" } } }, async (req): Promise<ChatTranscript> => {
       const user = ctx.user(req);
       need();
-      const { id } = ctx.parse(idParams, req.params);
-      await guards.trip(user, id, "viewer");
       if (!assistant.enabled) throw new AppError(503, "unavailable", "Voice messages need the trip assistant, which is turned off here.");
       if (!req.isMultipart()) throw badRequest("Send the voice clip as a file.");
       const { files } = await readUploads(req, UPLOAD_RULES.chatVoice);
@@ -137,7 +135,7 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext, options: ChatR
     });
   });
 
-  app.patch("/messages/:id", async (req): Promise<ChatMessage> => {
+  app.patch("/messages/:id", { config: { access: { own: "the author of the message" } } }, async (req): Promise<ChatMessage> => {
     const user = ctx.user(req);
     need();
     const { id } = ctx.parse(idParams, req.params);
@@ -145,23 +143,22 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext, options: ChatR
     return chat.edit(user, id, text);
   });
 
-  app.delete("/messages/:id", async (req): Promise<ChatMessage> => {
+  app.delete("/messages/:id", { config: { access: { own: "the author of the message, or an owner" } } }, async (req): Promise<ChatMessage> => {
     const user = ctx.user(req);
     need();
     const { id } = ctx.parse(idParams, req.params);
     return chat.remove(user, id);
   });
 
-  app.put("/trips/:id/chat/read", async (req): Promise<ChatReadResult> => {
+  app.put("/trips/:id/chat/read", { config: { access: { trip: "viewer" } } }, async (req): Promise<ChatReadResult> => {
     const user = ctx.user(req);
     need();
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "viewer");
     return chat.markRead(user, id);
   });
 
   /** An editor applies a suggestion card in the chat; it's made as them, marked as from trip chat. */
-  app.post("/messages/:id/proposals/:proposalId/apply", async (req): Promise<ChatProposalResult> => {
+  app.post("/messages/:id/proposals/:proposalId/apply", { config: { access: { own: "an editor of the Trip the message is on" } } }, async (req): Promise<ChatProposalResult> => {
     const user = ctx.user(req);
     need();
     const { id, proposalId } = ctx.parse(proposalParams, req.params);
@@ -169,7 +166,7 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext, options: ChatR
     return { message };
   });
 
-  app.post("/messages/:id/proposals/:proposalId/dismiss", async (req): Promise<ChatProposalResult> => {
+  app.post("/messages/:id/proposals/:proposalId/dismiss", { config: { access: { own: "an editor of the Trip the message is on" } } }, async (req): Promise<ChatProposalResult> => {
     const user = ctx.user(req);
     need();
     const { id, proposalId } = ctx.parse(proposalParams, req.params);
@@ -178,12 +175,12 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext, options: ChatR
   });
 
   /** "Ask the editors in chat": a viewer posts suggestions from their private agent panel as a card. */
-  app.post("/trips/:id/chat/suggestions", async (req, reply): Promise<ChatMessage> => {
+  app.post("/trips/:id/chat/suggestions", { config: { access: { trip: "viewer" } } }, async (req, reply): Promise<ChatMessage> => {
     const user = ctx.user(req);
     need();
     const { id } = ctx.parse(idParams, req.params);
     const { proposalIds } = ctx.parse(chatSuggestBody, req.body);
-    const { role } = await guards.trip(user, id, "viewer");
+    const { role } = ctx.granted(req);
     if (hasRole(role, "editor")) throw forbidden("Editors can apply changes themselves.");
     const members = await ctx.repos.trips.members(id);
     const name = members.find((m) => m.id === user.id)?.name ?? user.name ?? "A member";
@@ -215,12 +212,11 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext, options: ChatR
   });
 
   /** "Mirror chat" for a linked Telegram group: trip chat goes there, and messages that mention the bot come back. */
-  app.put("/trips/:id/telegram/chats/:chatId/mirror", async (req): Promise<{ chatId: string; mirror: boolean }> => {
+  app.put("/trips/:id/telegram/chats/:chatId/mirror", { config: { access: { trip: "editor" } } }, async (req): Promise<{ chatId: string; mirror: boolean }> => {
     const user = ctx.user(req);
     need();
     const { id, chatId } = ctx.parse(chatParams, req.params);
     const { on } = ctx.parse(mirrorBody, req.body);
-    await guards.trip(user, id, "editor");
     if (!(await ctx.repos.telegram.setMirror(id, chatId, on))) throw notFound("Linked group");
     ctx.notify(id, { kind: "inbox" }, user.id);
     return { chatId, mirror: on };

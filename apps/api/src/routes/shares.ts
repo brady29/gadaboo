@@ -75,7 +75,7 @@ export function galleryItems(rows: GalleryRow[], filter: { country?: string; len
  * trip of their own. SHARES=on turns it on.
  */
 export function shareRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { repos, guards, config } = ctx;
+  const { repos, config } = ctx;
   const enabled = config.SHARES === "on";
   const web = config.PUBLIC_WEB_URL.replace(/\/+$/, "");
   const off = () => new AppError(503, "unavailable", "Sharing trips is turned off on this server.");
@@ -102,19 +102,18 @@ export function shareRoutes(app: FastifyInstance, ctx: AppContext) {
   }
 
   /** The route's public link, for anyone on the trip. Only owners can change it. */
-  app.get("/routes/:id/share", async (req): Promise<ShareState> => {
+  app.get("/routes/:id/share", { config: { access: { route: "viewer" } } }, async (req): Promise<ShareState> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.route(user, id, "viewer");
+    const { role } = ctx.granted(req);
     const share = enabled ? await repos.shares.forRoute(id) : null;
     return { share: share ? status(share) : null, canManage: hasRole(role, "owner") && !user.isDemo, enabled };
   });
 
   /** Make the public link (201), or change whether it shows names and is listed in the gallery. */
-  app.post("/routes/:id/share", { config: { needsAccount: true } }, async (req, reply): Promise<ShareStatus> => {
+  app.post("/routes/:id/share", { config: { needsAccount: true, access: { route: "owner" } } }, async (req, reply): Promise<ShareStatus> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.route(user, id, "owner");
     if (!enabled) throw off();
     const body = ctx.parse(shareSettingsBody, req.body);
     const existing = await repos.shares.forRoute(id);
@@ -137,17 +136,15 @@ export function shareRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Revoke the link: the page then says the trip isn't shared any more. Sharing again makes a new link. */
-  app.delete("/routes/:id/share", { config: { needsAccount: true } }, async (req, reply) => {
-    const user = ctx.user(req);
+  app.delete("/routes/:id/share", { config: { needsAccount: true, access: { route: "owner" } } }, async (req, reply) => {
     const { id } = ctx.parse(idParams, req.params);
-    await guards.route(user, id, "owner");
     if (!enabled) throw off();
     await repos.shares.revoke(id);
     reply.status(204);
   });
 
   /** The gallery of listed trips (no sign-in): most copied in the last 90 days first, by country and length. */
-  app.get("/shares/popular", async (req, reply): Promise<GalleryPage> => {
+  app.get("/shares/popular", { config: { access: "public" } }, async (req, reply): Promise<GalleryPage> => {
     const query = ctx.parse(galleryQuery, req.query);
     reply.header("cache-control", "public, max-age=60");
     if (!enabled) return { items: [], countries: [] };
@@ -158,7 +155,7 @@ export function shareRoutes(app: FastifyInstance, ctx: AppContext) {
    * The demo's listed share (no sign-in), so the welcome page's "Look around a sample trip" can open its server-drawn
    * page instead of signing in to the demo. 404 when sharing is off or the demo share wasn't made.
    */
-  app.get("/shares/demo", async (_req, reply): Promise<{ slug: string }> => {
+  app.get("/shares/demo", { config: { access: "public" } }, async (_req, reply): Promise<{ slug: string }> => {
     const demo = enabled ? await repos.shares.demo() : null;
     if (!demo) throw notFound("Demo share");
     reply.header("cache-control", "public, max-age=300");
@@ -169,7 +166,7 @@ export function shareRoutes(app: FastifyInstance, ctx: AppContext) {
    * A shared trip's public page (no sign-in). Built from its own allow-listed model, never the members' route view.
    * Each fetch counts as a view, except ?count=0 (the link preview image).
    */
-  app.get("/shares/:slug", async (req, reply): Promise<PublicShare> => {
+  app.get("/shares/:slug", { config: { access: "public" } }, async (req, reply): Promise<PublicShare> => {
     const { slug } = ctx.parse(slugParams, req.params);
     const { count } = ctx.parse(z.object({ count: z.enum(["0", "1"]).optional() }), req.query);
     const { share, stored } = await live(slug);
@@ -188,7 +185,7 @@ export function shareRoutes(app: FastifyInstance, ctx: AppContext) {
   /** Copy a shared trip into a new trip of my own, starting on my date. */
   app.post(
     "/shares/:slug/copy",
-    { config: { demoMessage: "The demo is read-only. Sign in to copy this trip into your own." } },
+    { config: { demoMessage: "The demo is read-only. Sign in to copy this trip into your own.", access: { own: "the share link" } } },
     async (req, reply): Promise<CopyShareResult> => {
       const user = ctx.user(req);
       const { slug } = ctx.parse(slugParams, req.params);

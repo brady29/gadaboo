@@ -9,15 +9,14 @@ const DEMO_UNDO_MESSAGE = "The demo account is read-only, so it can't undo chang
 
 /** Change sets: what the agent changed on each route, and Undo (P2). */
 export function changeSetRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { guards } = ctx;
   const changeSets = createChangeSets(ctx);
 
   /** Recent changes on the trip, newest first, for the route page's History sheet. Every member can see them. */
-  app.get("/trips/:id/changesets", async (req): Promise<ChangeSetList> => {
+  app.get("/trips/:id/changesets", { config: { access: { trip: "viewer" } } }, async (req): Promise<ChangeSetList> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const { limit } = ctx.parse(changeSetListQuery, req.query);
-    const { role } = await guards.trip(user, id, "viewer");
+    const { role } = ctx.granted(req);
     return { changeSets: await changeSets.list(user, id, role, limit) };
   });
 
@@ -26,7 +25,7 @@ export function changeSetRoutes(app: FastifyInstance, ctx: AppContext) {
    * route changed after it, when it would remove something booked, or when
    * it was already undone.
    */
-  app.post("/changesets/:id/undo", { config: { demoMessage: DEMO_UNDO_MESSAGE } }, async (req): Promise<ChangeSetUndoResult> => {
+  app.post("/changesets/:id/undo", { config: { demoMessage: DEMO_UNDO_MESSAGE, access: { own: "an editor of the Trip the change is on" } } }, async (req): Promise<ChangeSetUndoResult> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     return changeSets.undo(user, id);

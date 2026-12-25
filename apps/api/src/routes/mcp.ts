@@ -25,7 +25,8 @@ export function mcpRoutes(app: FastifyInstance, ctx: AppContext) {
     return user;
   }
 
-  app.post("/mcp", async (req, reply) => {
+  // Public, as `caller` checks the token itself: someone with none is told how to sign in, in the header AI apps read.
+  app.post("/mcp", { config: { access: "public" } }, async (req, reply) => {
     const user = await caller(req, reply);
     const name = user.mcp?.app ?? "An AI app";
     const server = createMcpServer(
@@ -46,11 +47,11 @@ export function mcpRoutes(app: FastifyInstance, ctx: AppContext) {
   // Stateless: no stream to open and no session to end.
   const notHere = async (_req: FastifyRequest, reply: FastifyReply) =>
     reply.code(405).header("allow", "POST").send({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed." }, id: null });
-  app.get("/mcp", notHere);
-  app.delete("/mcp", notHere);
+  app.get("/mcp", { config: { access: "public" } }, notHere);
+  app.delete("/mcp", { config: { access: "public" } }, notHere);
 
   /** A token for one AI app. Members only (not guests or the demo account). */
-  app.post("/me/ai-apps", async (req) => {
+  app.post("/me/ai-apps", { config: { access: "user" } }, async (req) => {
     const user = ctx.user(req);
     if (user.guest || user.isDemo) throw forbidden("Sign in with your own account to connect an AI app.");
     if (user.mcp) throw forbidden("An AI app can't make tokens.");
@@ -62,7 +63,7 @@ export function mcpRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Ends every AI app's token. */
-  app.delete("/me/ai-apps", async (req, reply) => {
+  app.delete("/me/ai-apps", { config: { access: "user" } }, async (req, reply) => {
     const user = ctx.user(req);
     if (user.mcp) throw forbidden("An AI app can't disconnect AI apps.");
     await ctx.repos.users.revokeMcp(user.id);

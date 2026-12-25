@@ -16,12 +16,24 @@ const TRIP = "asia-2027";
 const MAIN = "route-main";
 
 /** Routes still to declare. Each later task lowers it, and it goes once every route declares its access. */
-const NOT_YET = 134;
+const NOT_YET = 67;
 /** Routes that check by their own rule, and the test file that proves each refuses. */
 const OWN: Record<string, string> = {
   "POST /invites/:token/accept": "api.test.ts",
   "DELETE /activities/:id/save": "map.test.ts",
   "PUT /activities/:id/save": "map.test.ts",
+  "DELETE /messages/:id": "chat.test.ts",
+  "GET /files/:id": "uploads.test.ts",
+  "PATCH /messages/:id": "chat.test.ts",
+  "POST /changesets/:id/undo": "assistant-changes.test.ts",
+  "POST /inbox/:id/accept": "inbox.test.ts",
+  "POST /inbox/:id/dismiss": "inbox.test.ts",
+  "POST /inbox/:id/lookup": "inbox.test.ts",
+  "POST /inbox/:id/undo": "inbox.test.ts",
+  "POST /me/inbox/:id/dismiss": "personal-inbox.test.ts",
+  "POST /messages/:id/proposals/:proposalId/apply": "chat.test.ts",
+  "POST /messages/:id/proposals/:proposalId/dismiss": "chat.test.ts",
+  "POST /shares/:slug/copy": "shares.test.ts",
   // The Route edits module checks the role on these.
   "GET /routes/:id": "route-edits.test.ts",
   "GET /routes/:id/export.ics": "route-edits.test.ts",

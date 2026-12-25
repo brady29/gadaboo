@@ -425,7 +425,7 @@ describe("cards", () => {
     expect(turn.proposals!.map((p) => p.detail)).toEqual([null, null]);
   });
 
-  it("says which card comes first, and why one applied too early failed", async () => {
+  it("says which card comes first, and keeps one applied too early until then", async () => {
     const t = await makeTrip("First");
     await askFirst(t);
     const { turn } = await ask(t, [{ kind: "set_nights", stopId: t.tyo, nights: 6 }, { kind: "schedule_activity", stopId: t.tyo, activityId: t.sky, day: 6 }], "propose_changes");
@@ -435,6 +435,14 @@ describe("cards", () => {
     const early = await apply(t, plan!.id);
     expect(early.text).toContain("Tokyo has only 4 days on this route.");
     expect(early.text).not.toContain(PROPOSAL_STALE_MESSAGE);
+    expect(early.body.proposal).toMatchObject({ status: "open", waits: true });
     expect((await t.get()).stops[0]!.planned).toEqual([]);
+
+    // Once the first one is applied, the same card works, and no longer says why it didn't.
+    expect((await apply(t, longer!.id)).body.proposal.status).toBe("applied");
+    const thread = (await me.api.get<{ turns: AssistantTurn[] }>(`/trips/${t.id}/assistant`)).body.turns;
+    expect(thread.flatMap((turn) => turn.proposals ?? []).find((p) => p.id === plan!.id)).toMatchObject({ status: "open", note: null });
+    expect((await apply(t, plan!.id)).body.proposal.status).toBe("applied");
+    expect((await t.get()).stops[0]!.planned.map((p) => [p.activity.id, p.day])).toEqual([[t.sky, 6]]);
   });
 });

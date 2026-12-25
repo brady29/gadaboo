@@ -232,7 +232,7 @@ function ProposalCard({ proposal, tripId, onNavigate, split }: { proposal: Assis
           </button>
         )
       ) : null}
-      {proposal.note && proposal.status !== "open" ? (
+      {proposal.note ? (
         <p className={`mt-1 text-xs ${proposal.status === "applied" ? "text-ink-soft" : proposal.status === "dismissed" ? "text-ink-faint" : "text-err"}`}>{proposal.note}</p>
       ) : null}
       {proposal.status === "open" ? (

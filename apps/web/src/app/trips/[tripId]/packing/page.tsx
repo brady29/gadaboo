@@ -21,7 +21,7 @@ function ItemRow({ item, view, me, ops }: { item: PackingItemView; view: Packing
   const [pending, setPending] = useState<boolean | null>(null);
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2" data-testid="packing-item" data-packed={item.packed}>
-      <label className={`flex min-h-8 min-w-0 flex-1 items-center gap-3 text-sm ${canTick ? "cursor-pointer" : ""}`}>
+      <label className={`flex min-h-8 min-w-0 flex-[1_1_12rem] items-center gap-3 text-sm ${canTick ? "cursor-pointer" : ""}`}>
         <input
           type="checkbox"
           className="h-4 w-4 shrink-0"
@@ -41,7 +41,7 @@ function ItemRow({ item, view, me, ops }: { item: PackingItemView; view: Packing
       {shared && view.canEdit ? (
         <Select
           aria-label={`Who brings it: ${item.label}`}
-          className="h-8 max-w-36 text-xs"
+          className="ml-7 h-8 max-w-40 flex-1 text-xs sm:ml-0 sm:flex-none"
           value={item.bringer ?? ""}
           onChange={(e) => ops.patch.mutate({ id: item.id, body: { bringer: e.target.value || null } })}
         >
@@ -53,7 +53,7 @@ function ItemRow({ item, view, me, ops }: { item: PackingItemView; view: Packing
           ))}
         </Select>
       ) : shared ? (
-        <span className="text-xs text-ink-soft">{bringer ? (bringer.id === me ? "You bring it" : bringer.name) : "Nobody yet"}</span>
+        <span className="ml-7 text-xs text-ink-soft sm:ml-0">{bringer ? (bringer.id === me ? "You bring it" : bringer.name) : "Nobody yet"}</span>
       ) : null}
       {canEdit ? (
         <Button size="sm" variant="ghost" onClick={() => ops.remove.mutate(item.id)} aria-label={`Delete ${item.label}`}>

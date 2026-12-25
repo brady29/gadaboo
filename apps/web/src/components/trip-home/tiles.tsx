@@ -15,7 +15,7 @@ export function TripTiles({ tripId, now }: { tripId: string; now: TripNow }) {
     stage === "planning" || stage === "booking"
       ? ["to-book", "To book", count(now.leftToBook, "left", "All booked")]
       : ["bookings", "Booked", "Tickets and hotels"],
-    ["packing", "Packing", "The group's list and yours"],
+    ["packing", "Packing", "What to bring"],
     ["documents", "Documents", "Tickets and visas"],
     ["expenses", "Expenses", balance ? `${balance.iOwe ? "You owe" : "You're owed"} ${balance.amount}` : now.ledgerKnown ? (now.spent ? "Settled up" : "Nothing yet") : ""],
     ["guides", "Guides", "To your cities"],

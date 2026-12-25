@@ -21,7 +21,7 @@ function Country({ c, open }: { c: GoodToKnowCountry; open: boolean }) {
   const power = c.volts ? `${c.volts} V` : "";
   return (
     <details className="border-t border-line py-2" open={open} data-testid="good-to-know-country" data-country={c.iso}>
-      <summary className="flex min-h-8 cursor-pointer items-center text-sm font-medium">{c.name}</summary>
+      <summary className="cursor-pointer py-1.5 text-sm font-medium">{c.name}</summary>
       <dl className="pb-1">
         <Fact label="Money">{money}</Fact>
         <Fact label="Time">{c.fromHome.length ? c.fromHome.map(timeDifferenceText).join(", then ") : CHECK}</Fact>
@@ -64,7 +64,7 @@ export function GoodToKnow({ routeId, version }: { routeId: string; version: num
         <Country key={c.iso} c={c} open={view.countries.length === 1} />
       ))}
       <details className="border-t border-line pt-2 text-xs text-ink-soft">
-        <summary className="flex min-h-8 cursor-pointer items-center">Where this comes from{view.checkedOn ? ` · copied ${shortDate(view.checkedOn)}, ${view.checkedOn.slice(0, 4)}` : ""}</summary>
+        <summary className="cursor-pointer py-1.5">Where this comes from{view.checkedOn ? ` · copied ${shortDate(view.checkedOn)}, ${view.checkedOn.slice(0, 4)}` : ""}</summary>
         <ul className="space-y-1 pb-1">
           {view.sources.map((s) => (
             <li key={s.name + s.covers}>

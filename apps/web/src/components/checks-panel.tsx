@@ -94,9 +94,9 @@ export function ChecksPanel({ view, estimate = view.estimate }: { view: RouteVie
                           </span>
                         </div>
                         {country.daysUnknown ? null : (
-                        <div className="h-2 overflow-hidden rounded-full bg-paper-2" role="meter" aria-valuenow={used} aria-valuemin={0} aria-valuemax={country.limitDays} aria-label={`${country.countryName} entry ${i + 1} days`}>
-                          <div className={`h-full rounded-full ${e.overLimit ? "bg-err" : pct > 85 ? "bg-warn" : "bg-ok"}`} style={{ width: `${pct}%` }} />
-                        </div>
+                          <div className="h-2 overflow-hidden rounded-full bg-paper-2" role="meter" aria-valuenow={used} aria-valuemin={0} aria-valuemax={country.limitDays} aria-label={`${country.countryName} entry ${i + 1} days`}>
+                            <div className={`h-full rounded-full ${e.overLimit ? "bg-err" : pct > 85 ? "bg-warn" : "bg-ok"}`} style={{ width: `${pct}%` }} />
+                          </div>
                         )}
                       </li>
                     );

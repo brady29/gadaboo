@@ -101,7 +101,7 @@ function PeoplePicks({ legend, people, value, onChange }: { legend: string; peop
               type="button"
               aria-pressed={on}
               onClick={() => onChange(on ? value.filter((x) => x !== p.id) : [...value, p.id])}
-              className={`h-8 rounded-full border px-3 text-xs font-medium ${on ? "border-board bg-board text-amber" : "border-line bg-card text-ink-soft hover:border-ink-faint"}`}
+              className={`h-8 rounded-full border px-3 text-xs font-medium ${on ? "border-accent bg-accent text-on-accent" : "border-line bg-card text-ink-soft hover:border-ink-faint"}`}
             >
               {p.name}
             </button>

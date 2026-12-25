@@ -148,10 +148,7 @@ export interface EditRequest {
   body?: unknown;
 }
 
-/**
- * How a Route edit's Route write becomes an HTTP request. `version` is the Route's, as the last answer gave it. The
- * list of Routes sends a rename by itself, as `endpoints.routes.update`.
- */
+/** The one place a Route write becomes an HTTP request. `version` is the Route's, as the last answer gave it. */
 export function requestFor(version: number, write: RouteWrite): EditRequest {
   switch (write.kind) {
     case "reorder":

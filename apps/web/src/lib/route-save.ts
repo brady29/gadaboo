@@ -1,6 +1,6 @@
 "use client";
 
-import { applyEdit, isPendingId, requestFor, toWrite, type PlanBody, type RouteView, type SavedEdit, type StopLibrary } from "@gadaboo/contracts";
+import { applyEdit, isPendingId, requestFor, toWrite, type PlanBody, type RouteView, type RouteWrite, type SavedEdit, type StopLibrary } from "@gadaboo/contracts";
 import { useMutation, useQueryClient, type QueryClient, type UseMutationOptions } from "@tanstack/react-query";
 import { useToast } from "@/components/toast";
 import { api, isConflict } from "./api";
@@ -84,6 +84,12 @@ function previewLibrary(library: StopLibrary[], edit: SavedEdit): StopLibrary[] 
   return library.map((l) => (l.stopId === edit.stopId ? { ...l, activities: l.activities.map((a) => (a.id === id ? { ...a, planned } : a)) } : l));
 }
 
+/** Sends a Route write with the Route's version, and answers the Route view after it. Every Route write goes through here. */
+export async function sendRouteWrite(version: number, write: RouteWrite): Promise<RouteView> {
+  const request = requestFor(version, write);
+  return api<RouteView>(request.path, { method: request.method, body: request.body });
+}
+
 /**
  * How a Route edit is saved, as mutation options (so it can be tested with a QueryClient and no browser).
  * `toast` says what went wrong.
@@ -102,8 +108,7 @@ export function routeEditOptions(
       const current = qc.getQueryData<RouteView>(routeKey);
       if (!current && !isPlan(edit)) throw new Error(NOT_LOADED);
       const names = namesFor(qc);
-      const request = requestFor(current?.route.version ?? 0, toWrite(routeId, withRealIds(edit, names)));
-      const view = await api<RouteView>(request.path, { method: request.method, body: request.body });
+      const view = await sendRouteWrite(current?.route.version ?? 0, toWrite(routeId, withRealIds(edit, names)));
       const pending = addedAs.get(edit);
       if (pending && current) {
         // The version matched, so the one id the answer has that we didn't is what this edit added.

@@ -21,7 +21,7 @@ import type { NearbyResponse } from "./nearby";
 import type { NotificationSettingsBody, NotificationsView, PushPublicKey, PushRegisterBody, PushUnsubscribeBody } from "./notify";
 import type { SuggestionsRequest, SuggestionsResponse } from "./recommend";
 import type { ReminderSettingsBody, RemindersView } from "./reminders";
-import type { CommentBody, CreateActivityBody, CreateInviteBody, CreateRouteBody, CreateTownBody, CreateTripInput, DevLoginBody, PatchActivityBody, PatchRouteBody, PatchTripBody, PlaceBody, Role, UpdateMeBody, VoteBody } from "./schemas";
+import type { CommentBody, CreateActivityBody, CreateInviteBody, CreateRouteBody, CreateTownBody, CreateTripInput, DevLoginBody, PatchActivityBody, PatchTripBody, PlaceBody, Role, UpdateMeBody, VoteBody } from "./schemas";
 import type { SearchRequest, SearchResponse } from "./search";
 import type { SeedBody, SeedIdeasBody, SeedIdeasResult, SeedResult } from "./seed";
 import type { TripSetupInput, TripSetupResult, TripSetupStatus } from "./setup";
@@ -129,7 +129,6 @@ export const endpoints = {
   routes: {
     get: endpoint<{ answer: RouteView }>()("GET", "/routes/:id"),
     library: endpoint<{ answer: StopLibrary[] }>()("GET", "/routes/:id/library"),
-    update: endpoint<{ body: PatchRouteBody; answer: RouteView }>()("PATCH", "/routes/:id"),
     remove: endpoint<{ answer: void }>()("DELETE", "/routes/:id"),
     exportText: endpoint<{ answer: Blob }>()("GET", "/routes/:id/export.txt"),
     exportCalendar: endpoint<{ answer: Blob }>()("GET", "/routes/:id/export.ics"),

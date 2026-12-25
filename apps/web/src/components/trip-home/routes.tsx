@@ -14,6 +14,7 @@ import { ActionMenu, Button, ChecksBadge, Input, Tag, type MenuAction } from "@/
 import { call } from "@/lib/call";
 import { keys, useCreateRoute } from "@/lib/queries";
 import { refreshAfter } from "@/lib/query-keys";
+import { sendRouteWrite } from "@/lib/route-save";
 import { routeHref } from "@/lib/routes";
 
 function RouteTags({ route }: { route: RouteSummary }) {
@@ -69,7 +70,7 @@ function RouteRow({
 
   const patch = useMutation({
     mutationFn: (body: { name?: string; tags?: string[]; isCurrent?: true }) =>
-      call(endpoints.routes.update, { params: { id: route.id }, body: { ...body, version: route.version } }),
+      sendRouteWrite(route.version, { kind: "patchRoute", routeId: route.id, body }),
     onSuccess: (view) => {
       qc.setQueryData(keys.route(route.id), view);
       setEditing(false);

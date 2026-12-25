@@ -12,7 +12,7 @@ export default function ChatPage() {
   const { tripId } = useParams<{ tripId: string }>();
   return (
     <RequireAuth>
-      <div className="fixed inset-x-0 bottom-[var(--phone-bar,0px)] top-0 z-20 md:left-14 flex flex-col lg:static lg:mx-auto lg:my-4 lg:h-[calc(100dvh-2rem)] lg:max-w-2xl lg:overflow-hidden lg:rounded-xl lg:border lg:border-line">
+      <div className="fixed inset-x-0 bottom-[var(--phone-bar,0px)] top-0 z-20 flex flex-col md:left-14 lg:static lg:mx-auto lg:my-4 lg:h-[calc(100dvh-2rem)] lg:max-w-2xl lg:overflow-hidden lg:rounded-xl lg:border lg:border-line">
         <ChatPanel tripId={tripId} />
       </div>
     </RequireAuth>

@@ -6,9 +6,10 @@ import { useConfirm } from "./confirm";
 import { SignInLink } from "./join";
 import type { RouteSummary } from "@gadaboo/contracts";
 import dynamic from "next/dynamic";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode, type SVGProps } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode, type RefObject, type SVGProps } from "react";
 import { navActive } from "@/lib/hubs";
 import { useAuth } from "@/lib/auth";
 import { useChatUnread } from "@/lib/chat";
@@ -487,10 +488,12 @@ function ChatLink({ tripId, active, open }: { tripId: string; active: boolean; o
   );
 }
 
+type Live = ReturnType<typeof useTripLive>;
+
 /** Who else has this trip open right now. */
-function Presence({ tripId, open }: { tripId: string; open: boolean }) {
+function Presence({ live, open }: { live: Live; open: boolean }) {
   const { me } = useAuth();
-  const { present, connected } = useTripLive(tripId);
+  const { present, connected } = live;
   if (!connected) return null;
   const others = present.filter((p) => p.id !== me?.id);
   const names = others.map((p) => p.name).join(", ");
@@ -554,7 +557,8 @@ function AskButton({ tripId, open, bar = false }: { tripId: string; open: boolea
           {open ? <span className="truncate">Gadaboo agent</span> : null}
         </button>
       )}
-      {show ? <AssistantPanel tripId={tripId} onClose={close} /> : null}
+      {/* On the body: inside the menu or the phone's bar it could only draw as high as they do, under a banner. */}
+      {show ? createPortal(<AssistantPanel tripId={tripId} onClose={close} />, document.body) : null}
     </>
   );
 }
@@ -686,20 +690,29 @@ function Sidebar({
   phone,
   onFold,
   path,
+  tripId,
+  routeId,
+  live,
 }: {
   open: boolean;
   phone: boolean;
   onFold: () => void;
   path: string;
+  tripId?: string;
+  routeId?: string;
+  live: Live;
 }) {
-  const { tripId, routeId } = useMenuTrip(path);
   const { me } = useAuth();
   const ref = useRef<HTMLElement>(null);
   // On a phone the menu slides out over the page: the keyboard goes into it, and Escape puts it away.
   useEffect(() => {
     if (!phone || !open) return;
     ref.current?.querySelector<HTMLElement>("a[href], button")?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onFold();
+    const onKey = (e: KeyboardEvent) => {
+      // A dropdown open in the menu, or a dialog over it, takes Escape for itself first.
+      if (e.key !== "Escape" || ref.current?.querySelector('[aria-haspopup="menu"][aria-expanded="true"]') || document.querySelector('[aria-modal="true"]')) return;
+      onFold();
+    };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [phone, open, onFold]);
@@ -751,7 +764,7 @@ function Sidebar({
       <div className="mt-auto grid gap-2 pt-2">
         {tripId ? (
           <>
-            <Presence tripId={tripId} open={open} />
+            <Presence live={live} open={open} />
             {/* On a phone, Ask is on the bottom bar. */}
             {phone ? null : <AskButton tripId={tripId} open={open} />}
           </>
@@ -783,8 +796,21 @@ function BarLink({ href, icon: I, label, name, active }: { href: string; icon: I
  * On a phone, the most used pages along the bottom, where a thumb reaches, and Menu for the rest. It replaces the
  * icon rail, which took the left 56 px of every screen and had only icons to go by.
  */
-function PhoneBar({ path, menuOpen, onMenu }: { path: string; menuOpen: boolean; onMenu: () => void }) {
-  const { tripId, routeId } = useMenuTrip(path);
+function PhoneBar({
+  path,
+  tripId,
+  routeId,
+  menuOpen,
+  onMenu,
+  menuButton,
+}: {
+  path: string;
+  tripId?: string;
+  routeId?: string;
+  menuOpen: boolean;
+  onMenu: () => void;
+  menuButton: RefObject<HTMLButtonElement | null>;
+}) {
   const trip = useTrip(tripId ?? "");
   const base = `/trips/${tripId}`;
   const route = selectedRoute(trip.data?.routes, routeId);
@@ -821,6 +847,7 @@ function PhoneBar({ path, menuOpen, onMenu }: { path: string; menuOpen: boolean;
         </>
       )}
       <button
+        ref={menuButton}
         onClick={onMenu}
         aria-expanded={menuOpen}
         aria-label={`Menu: every page, and your account${unread ? `. ${unread} unread in chat` : ""}`}
@@ -834,6 +861,28 @@ function PhoneBar({ path, menuOpen, onMenu }: { path: string; menuOpen: boolean;
         <span>Menu</span>
       </button>
     </nav>
+  );
+}
+
+/**
+ * The left menu, and on a phone the bar that stands in for it. The trip's live updates are listened to here, not in
+ * the menu: on a phone the menu is only drawn while it is slid out, and changes and chat have to arrive without it.
+ */
+function Menus({ open, phone, set, path }: { open: boolean; phone: boolean; set: (open: boolean) => void; path: string }) {
+  const { tripId, routeId } = useMenuTrip(path);
+  const live = useTripLive(tripId);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const toggle = useCallback(() => {
+    set(!open);
+    // The slid-out menu goes when it closes: the keyboard goes back to the button that opened it.
+    if (phone && open) requestAnimationFrame(() => menuButton.current?.focus());
+  }, [set, open, phone]);
+  return (
+    <>
+      <Sidebar open={open} phone={phone} onFold={toggle} path={path} tripId={tripId} routeId={routeId} live={live} />
+      {phone ? <PhoneBar path={path} tripId={tripId} routeId={routeId} menuOpen={open} onMenu={toggle} menuButton={menuButton} /> : null}
+      {phone && open ? <button aria-label="Close menu" tabIndex={-1} className="stage-backdrop fixed inset-0 z-30 bg-board/50" onClick={toggle} /> : null}
+    </>
   );
 }
 
@@ -879,8 +928,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [router]);
   const fold = useFold();
   const { phone, set } = fold;
-  const open = fold.open;
-  const toggle = useCallback(() => set(!open), [set, open]);
 
   // On a phone, following a link closes the menu.
   useEffect(() => {
@@ -916,11 +963,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         Skip to the page
       </a>
-      <Sidebar open={fold.open} phone={phone} onFold={toggle} path={path} />
-      {phone ? <PhoneBar path={path} menuOpen={fold.open} onMenu={toggle} /> : null}
-      {phone && fold.open ? (
-        <button aria-label="Close menu" tabIndex={-1} className="stage-backdrop fixed inset-0 z-30 bg-board/50" onClick={() => set(false)} />
-      ) : null}
+      <Menus open={fold.open} phone={phone} set={set} path={path} />
       {/* On a phone the page keeps clear of the bar along the bottom. */}
       <div className={`min-w-0 flex-1 ${phone ? "pb-[var(--phone-bar)] print:pb-0" : ""}`}>
         <OfflineBanner />

@@ -131,7 +131,10 @@ test("with reduced motion the trip page's line view shows the route and nothing 
 
 test("on a phone, a bar along the bottom has the main pages, and Menu slides out the rest @phone", async ({ page, isMobile }) => {
   test.skip(!isMobile, "On a laptop the menu is down the left");
+  // The trip's live updates (other people's changes, chat) arrive with the menu put away.
+  const live = page.waitForRequest(/\/trips\/asia-2027\/live/);
   await page.goto("/trips/asia-2027");
+  await live;
   const bar = page.getByTestId("phone-bar");
   const menu = page.getByTestId("sidebar");
   // No rail down the left: the page has the whole width, and the bar the bottom.
@@ -153,11 +156,16 @@ test("on a phone, a bar along the bottom has the main pages, and Menu slides out
   await expect(page).toHaveURL(/\/trips\/asia-2027\/expenses/);
   await expect(menu).toHaveCount(0);
 
-  // Escape puts it away too.
+  // Escape puts it away too, after any dropdown open in it, and the keyboard goes back to the Menu button.
   await page.getByTestId("phone-menu").click();
+  await menu.getByTestId("account-menu").click();
+  await expect(page.getByRole("menu", { name: "Account" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu", { name: "Account" })).toHaveCount(0);
   await expect(menu).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
+  await expect(page.getByTestId("phone-menu")).toBeFocused();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
@@ -320,6 +328,15 @@ test("The Gadaboo agent button opens its panel, which says when asking is off @p
   await expect(panel.getByTestId("assistant-off")).toContainText("switched on here");
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+  // A banner across the top of the page stays under the panel: Close can still be pressed.
+  await page.context().setOffline(true);
+  await expect(page.getByTestId("offline-banner")).toBeVisible();
+  await panel.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(panel).toHaveCount(0);
+  await page.context().setOffline(false);
+  await expect(page.getByTestId("offline-banner")).toHaveCount(0, { timeout: 20_000 });
+  await page.getByTestId("ask-button").click();
+  await expect(panel).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
 });

@@ -915,6 +915,8 @@ main[tabindex="-1"]:focus {
    keeps this far up, so the bar never covers it. */
 :root:has([data-phone-bar]) {
   --phone-bar: calc(3.5rem + env(safe-area-inset-bottom, 0px));
+  /* Anything scrolled to, or tabbed to, stops above it too. */
+  scroll-padding-bottom: calc(var(--phone-bar) + 0.5rem);
 }
 
 /* Cover photos (components/photo.tsx): a blurred dark grey until the photo arrives, then a 200 ms fade. At night the

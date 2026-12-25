@@ -1,4 +1,4 @@
-import { addDays, shortDate } from "./dates";
+import { addDays, daysBetween, shortDate } from "./dates";
 import { eventFits } from "./events";
 import { computeSchedule } from "./schedule";
 import type { RuleLeg, RuleStop, Schedule, When } from "./types";
@@ -276,6 +276,36 @@ export function planInsert<S extends RuleStop>(startDate: string, stops: readonl
   });
   trades.sort((a, b) => a.impact.softBreaks.length - b.impact.softBreaks.length || a.distance - b.distance);
   return { impact, trades: trades.slice(0, 3).map(({ distance: _d, ...t }) => t) };
+}
+
+/**
+ * After an edit that moved bookings: the one other stop whose nights could change to put them all back on their
+ * dates, best first (fewest soft breaks, then the nearest to `nearStopId`). Stops in `except` are left alone.
+ */
+export function keepBookings<S extends RuleStop>(
+  startDate: string,
+  before: readonly S[],
+  after: readonly S[],
+  { nearStopId, except = [] }: { nearStopId?: string; except?: readonly string[] } = {},
+  home: readonly RuleLeg[] = [],
+): NightsChange[] {
+  const measure = impactFrom(startDate, before, home);
+  const { breaks } = measure(after);
+  const was = new Map(anchorStates(computeSchedule(startDate, before), breaks).map((a) => [a.id, a.planDate]));
+  // How far each booking has to come back.
+  const shifts = new Set(breaks.map((a) => daysBetween(a.planDate, was.get(a.id)!)));
+  const near = after.findIndex((s) => s.id === nearStopId);
+  const found: { change: NightsChange; soft: number; distance: number }[] = [];
+  after.forEach((stop, j) => {
+    if (except.includes(stop.id)) return;
+    for (const shift of shifts) {
+      if (stop.nights + shift < 0) continue;
+      const change = { stopId: stop.id, nights: stop.nights + shift };
+      const impact = measure(withNights(after, [change]));
+      if (!impact.breaks.length) found.push({ change, soft: impact.softBreaks.length, distance: near < 0 ? 0 : Math.abs(j - near) });
+    }
+  });
+  return found.sort((a, b) => a.soft - b.soft || a.distance - b.distance).map((f) => f.change);
 }
 
 export interface SearchOptions {

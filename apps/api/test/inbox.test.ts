@@ -1,5 +1,5 @@
 import type { BookingsResult, InboxItem, InboxMessage, InboxResult, LedgerView, LegPrivate, LibraryActivity, RouteView } from "@gadaboo/contracts";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { inboxRepository } from "../src/repositories/inbox";
 import { cypher } from "../src/repositories/queries";
 import type { Extracted, InboxReader } from "../src/services/inbox/reader";
@@ -77,6 +77,27 @@ beforeAll(async () => {
 afterAll(async () => {
   await h?.close();
 });
+
+/**
+ * Lands `other` right after the first query `when` picks, as another Member's save at that moment would. It is started
+ * outside the request it interrupts, so it runs as a request of its own. `landed()` says whether it did.
+ */
+function landAfter(when: (query: string, params: Record<string, unknown>) => boolean, other: () => Promise<unknown>) {
+  const real = h.db.query.bind(h.db);
+  let open = () => {};
+  const landing = new Promise<void>((resolve) => (open = resolve)).then(other);
+  let landed = false;
+  const spy = vi.spyOn(h.db, "query").mockImplementation(async (query, params, options) => {
+    const rows = await real(query, params, options);
+    if (!landed && when(query, params ?? {})) {
+      landed = true;
+      open();
+      await landing;
+    }
+    return rows as never[];
+  });
+  return { landed: () => landed, stop: () => spy.mockRestore() };
+}
 
 describe("trip inbox", () => {
   it("adds a pasted ticket, hotel and idea to the matching stop", async () => {
@@ -258,6 +279,63 @@ describe("trip inbox", () => {
     const rotated = await owner.api.post<{ address: string }>(`/trips/${TRIP}/inbox/address`);
     expect(rotated.body.address).not.toContain(token);
     expect((await viewer.api.post(`/trips/${TRIP}/inbox/address`)).status).toBe(403);
+  });
+});
+
+describe("undo while someone else edits", () => {
+  let jo: Awaited<ReturnType<typeof signIn>>;
+  const stop = async () => (await owner.api.get<RouteView>(`/routes/${MAIN}`)).body.stops.find((s) => s.id === wuh.id)!;
+  const version = async () => (await owner.api.get<RouteView>(`/routes/${MAIN}`)).body.route.version;
+
+  beforeAll(async () => {
+    jo = await signIn(h.app, "Inbox Jo");
+    const invite = await owner.api.post(`/trips/${TRIP}/invites`, { role: "editor" });
+    await jo.api.post(`/invites/${invite.body.token}/accept`);
+  });
+
+  it("takes off its own ticket, not one another member added while it was being applied", async () => {
+    const joAdds = async () => {
+      const res = await jo.api.post(`/stops/${wuh.id}/legs`, {
+        mode: "hsr",
+        from: { kind: "station", id: "stn-guangzhou-south" },
+        to: { kind: "station", id: "stn-changsha-south" },
+        number: "JO1",
+        status: "booked",
+        version: await version(),
+      });
+      expect(res.status).toBe(201);
+    };
+    // A station Gadaboo doesn't know is saved first, which is when Jo's ticket lands.
+    next = { items: [leg({ number: "MINE1", fromName: "Zhuhai Request Halt" })] };
+    const race = landAfter((_query, params) => params.hubId !== undefined, joAdds);
+    const [item] = (await owner.api.post<InboxItem[]>(`/trips/${TRIP}/inbox`, { text: "Train MINE1" })).body;
+    race.stop();
+    expect(race.landed()).toBe(true);
+    const legs = (await stop()).legs;
+    expect(item).toMatchObject({ status: "applied", suggestion: { legId: legs.find((l) => l.number === "MINE1")!.id } });
+
+    expect((await owner.api.post<InboxItem>(`/inbox/${item!.id}/undo`)).body.status).toBe("undone");
+    const left = (await stop()).legs.map((l) => l.number);
+    expect(left).toContain("JO1");
+    expect(left).not.toContain("MINE1");
+  });
+
+  it("puts a hotel back on the shortlist when another member shortlisted it while it was being applied", async () => {
+    const hotel = (await owner.api.post<{ id: string }>("/hotels", { tripId: TRIP, areaId: (await stop()).stays[0]!.hotel.areaId, name: "Race Inn Wuhan", priceCadPerNight: 70 })).body;
+    const joShortlists = async () => {
+      const res = await jo.api.put(`/stops/${wuh.id}/stays/${hotel.id}`, { status: "shortlist", version: await version() });
+      expect(res.status).toBe(200);
+    };
+    const stay = { status: "chosen" as const, hotelName: "Race Inn Wuhan", cityCode: "WUH", areaName: null, checkIn: null, checkOut: null, rooms: null, perNightCad: 70, url: null, bookingRef: null };
+    next = { items: [{ kind: "stay", summary: "Race Inn", expense: null, leg: null, activity: null, stay }] };
+    const race = landAfter((query) => query === cypher("hotels/list", h.db.dialect), joShortlists);
+    const [item] = (await owner.api.post<InboxItem[]>(`/trips/${TRIP}/inbox`, { text: "Race Inn" })).body;
+    race.stop();
+    expect(race.landed()).toBe(true);
+    expect(item).toMatchObject({ status: "applied", suggestion: { hotelId: hotel.id, previousStatus: "shortlist" } });
+
+    expect((await owner.api.post<InboxItem>(`/inbox/${item!.id}/undo`)).body.status).toBe("undone");
+    expect((await stop()).stays.find((s) => s.hotel.id === hotel.id)?.status).toBe("shortlist");
   });
 });
 

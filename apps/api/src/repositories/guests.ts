@@ -32,6 +32,23 @@ export function guestsRepository(db: GraphClient) {
     moveTodos: (guestId: string, userId: string) =>
       count("guests/todos", { guestId, userId, guestQuoted: JSON.stringify(guestId), userQuoted: JSON.stringify(userId) }),
     moveShown: (guestId: string, userId: string) => count("guests/shown", { guestId, userId }),
+    moveSaved: (guestId: string, userId: string) => count("guests/move-saved", { guestId, userId }),
+    moveWatches: (guestId: string, userId: string) => count("guests/move-watches", { guestId, userId }),
+    moveRead: (guestId: string, userId: string) => count("guests/move-read", { guestId, userId }),
+    moveMemberSettings: (guestId: string, userId: string) => count("guests/move-member-settings", { guestId, userId }),
+    /** Bookings, reports on guides, calendar links, held mail and linked chats. */
+    moveOwn: (guestId: string, userId: string) => count("guests/move-own", { guestId, userId }),
+    moveMessages: (guestId: string, userId: string) =>
+      count("guests/messages", { guestId, userId, guestQuoted: JSON.stringify(guestId), userQuoted: JSON.stringify(userId) }),
+    moveNotices: (guestId: string, userId: string) => count("guests/notices", { guestId, userId }),
+    /** Where the guest's id is kept besides who made what: changes they undid, towns they added, links they shared. */
+    async moveNamed(guestId: string, userId: string): Promise<number> {
+      let moved = 0;
+      for (const name of ["guests/undone", "guests/towns", "guests/shares"]) moved += await count(name, { guestId, userId });
+      return moved;
+    },
+    /** Username, notification settings and "Ask me first", where the account has none of its own. */
+    moveSettings: (guestId: string, userId: string) => count("guests/settings", { guestId, userId }),
     async threads(guestId: string): Promise<{ id: string; tripId: string }[]> {
       const rows = await db.query<{ id: string; tripId: string }>(q("guests/threads"), { guestId }, read);
       return rows.map((r) => ({ id: String(r.id), tripId: String(r.tripId) }));
@@ -47,7 +64,7 @@ export function guestsRepository(db: GraphClient) {
       const [row] = await db.query<{ moved: unknown }>(q("guests/taste"), { guestId, userId });
       return row?.moved === true;
     },
-    /** Deletes the guest node with its agent threads and browsers. Only ever a guest. */
+    /** Deletes the guest node with what only they had (agent threads, browsers, calendar links, held mail). Only ever a guest. */
     async remove(guestId: string): Promise<void> {
       await db.query(q("guests/delete"), { guestId });
     },

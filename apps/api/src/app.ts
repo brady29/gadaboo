@@ -60,7 +60,7 @@ import type { CameraModel } from "./services/camera/model";
 import type { Chat } from "./services/chat/service";
 import { groupTasteSection } from "./services/taste/prompt";
 import type { GuideOrderer } from "./services/guides/write-up";
-import { guestMayCall, signUpNeeded } from "./services/guests/access";
+import { signUpNeeded } from "./services/guests/access";
 import { notifierFromConfig, type Notifier } from "./services/notify/service";
 import type { NativePushSender } from "./services/notify/native";
 import type { PushSender } from "./services/notify/push";
@@ -97,6 +97,8 @@ declare module "fastify" {
   interface FastifyContextConfig {
     /** What the read-only demo account sees when it calls this (non-GET) route. */
     demoMessage?: string;
+    /** A guest can't call this route (any method): it answers `sign_up_needed`, and the web opens the sign-up sheet. */
+    needsAccount?: boolean;
   }
 }
 
@@ -298,8 +300,8 @@ export async function buildApp({
     if (user.isDemo && req.method !== "GET" && req.method !== "HEAD") {
       throw forbidden(req.routeOptions.config.demoMessage ?? "The demo account is read-only");
     }
-    // Guests (spec feature 2) can plan their own trips; inviting, calendars, the inbox address and Telegram need an account.
-    if (user.guest && !guestMayCall(req.method, req.routeOptions.url)) throw signUpNeeded();
+    // Guests (spec feature 2) can plan their own trips; inviting, sharing and linking other apps need an account.
+    if (user.guest && req.routeOptions.config.needsAccount) throw signUpNeeded();
   });
 
   const ai = await openAiBudget(config, db, app.log);

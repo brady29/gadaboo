@@ -1,7 +1,8 @@
 import type { LibraryActivity, RouteView } from "@gadaboo/contracts";
 import { addDays } from "@gadaboo/rules";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { DEMO_USER_ID } from "../src/demo";
+import { cypher } from "../src/repositories/queries";
 import { isSameIdea, MemberActionError, type MemberSession } from "../src/services/members";
 import { client, signIn, startHarness, type Harness } from "./harness";
 
@@ -32,6 +33,27 @@ function listen(tripId: string) {
     end() {},
   }, { silent: true });
   return { changes, stop };
+}
+
+/**
+ * Lands `other` right after the first query `when` picks, as another Member's save at that moment would. It is started
+ * outside the request it interrupts, so it runs as a request of its own. `landed()` says whether it did.
+ */
+function landAfter(when: (query: string, params: Record<string, unknown>) => boolean, other: () => Promise<unknown>) {
+  const real = h.db.query.bind(h.db);
+  let open = () => {};
+  const landing = new Promise<void>((resolve) => (open = resolve)).then(other);
+  let landed = false;
+  const spy = vi.spyOn(h.db, "query").mockImplementation(async (query, params, options) => {
+    const rows = await real(query, params, options);
+    if (!landed && when(query, params ?? {})) {
+      landed = true;
+      open();
+      await landing;
+    }
+    return rows as never[];
+  });
+  return { landed: () => landed, stop: () => spy.mockRestore() };
 }
 
 beforeAll(async () => {
@@ -410,6 +432,93 @@ describe("member actions: route edits for change sets", () => {
 
     await asOwner.removeStop(restored.stopId, "latest");
     await asOwner.removeIdea(kept.activityId);
+  });
+});
+
+describe("member actions: the id of what they made", () => {
+  const leg = (number: string) => ({
+    mode: "hsr" as const,
+    from: { kind: "station" as const, id: "stn-guangzhou-south" },
+    to: { kind: "station" as const, id: "stn-changsha-south" },
+    number,
+  });
+  /** Runs `mine` with the editor's own save landing between its write and the route it reads back. */
+  async function interrupted<T>(write: string, routeId: string, other: (version: number) => Promise<{ status: number }>, mine: () => Promise<T>): Promise<T> {
+    const race = landAfter(
+      (query) => query === cypher(write, h.db.dialect),
+      async () => {
+        const { version } = (await editor.api.get<RouteView>(`/routes/${routeId}`)).body.route;
+        expect((await other(version)).status).toBe(201);
+      },
+    );
+    try {
+      return await mine();
+    } finally {
+      race.stop();
+      expect(race.landed()).toBe(true);
+    }
+  }
+
+  it("is its own leg, on a stop or going home, when someone else adds one before the route is read back", async () => {
+    const stop = (await route()).stops.find((s) => s.city.code === "CSX")!;
+    const added = await interrupted(
+      "legs/add",
+      MAIN,
+      (version) => editor.api.post(`/stops/${stop.id}/legs`, { ...leg("THEIRS1"), seq: 0, version }),
+      () => asOwner.addLeg(stop.id, leg("OURS1"), "latest"),
+    );
+    const legs = added.view.stops.find((s) => s.id === stop.id)!.legs;
+    expect(legs.map((l) => l.number)).toEqual(expect.arrayContaining(["THEIRS1", "OURS1"]));
+    expect(legs.find((l) => l.id === added.legId)?.number).toBe("OURS1");
+    // One that is already there is named too, as an idea is.
+    expect(await asOwner.addLeg(stop.id, leg("OURS1"), "latest")).toMatchObject({ existed: true, legId: added.legId });
+
+    const home = await interrupted(
+      "legs/add-home",
+      MAIN,
+      (version) => editor.api.post(`/routes/${MAIN}/home-legs`, { ...leg("THEIRS2"), version }),
+      () => asOwner.addLeg({ home: MAIN }, leg("OURS2"), "latest"),
+    );
+    expect(home.view.homeLegs!.map((l) => l.number)).toEqual(expect.arrayContaining(["THEIRS2", "OURS2"]));
+    expect(home.view.homeLegs!.find((l) => l.id === home.legId)?.number).toBe("OURS2");
+    for (const l of legs.filter((x) => ["THEIRS1", "OURS1"].includes(x.number ?? ""))) await asOwner.removeLeg(stop.id, l.id, "latest");
+    for (const l of home.view.homeLegs!.filter((x) => ["THEIRS2", "OURS2"].includes(x.number ?? ""))) await asOwner.removeLeg({ home: MAIN }, l.id, "latest");
+  });
+
+  it("is the hotel it put on the stop", async () => {
+    const stop = (await route()).stops.find((s) => s.city.code === "CAN")!;
+    const hotel = { name: "Named Stay Inn", areaName: "Named Stay Area" };
+    const added = await asOwner.setStay(stop.id, hotel, { status: "shortlist" }, "latest");
+    expect(added).toMatchObject({ existed: false, previousStatus: null });
+    expect(added.view.stops.find((s) => s.id === stop.id)!.stays.find((s) => s.hotel.id === added.hotelId)?.hotel.name).toBe("Named Stay Inn");
+    expect(await asOwner.setStay(stop.id, hotel, { status: "shortlist" }, "latest")).toMatchObject({ existed: true, hotelId: added.hotelId, previousStatus: "shortlist" });
+    expect(await asOwner.setStay(stop.id, hotel, { status: "chosen" }, "latest")).toMatchObject({ existed: false, hotelId: added.hotelId, previousStatus: "shortlist" });
+    await asOwner.removeStay(stop.id, added.hotelId, "latest");
+  });
+
+  it("is its own stop when someone else adds one before the route is read back", async () => {
+    const routeId = (await asOwner.createRoute(TRIP, { name: "Own stops" })).route.id;
+    /** The editor's stop goes in first, ahead of the one just added. */
+    const theirs = (version: number) => editor.api.post(`/routes/${routeId}/stops`, { cityCode: "SEL", nights: 1, position: 0, version });
+    const added = await interrupted("stops/add", routeId, theirs, () => asOwner.addStop(routeId, { cityCode: "OSA", nights: 2 }, "latest"));
+    expect(added.view.stops.map((s) => s.city.code)).toEqual(["SEL", "OSA"]);
+    expect(added.stop.city.code).toBe("OSA");
+
+    const restored = await interrupted("stops/add", routeId, theirs, () =>
+      asOwner.restoreStop(routeId, 2, { cityCode: "TYO", nights: 3, legs: [], stays: [], plans: [] }, "latest").catch((e: unknown) => e as MemberActionError),
+    );
+    const now = (await editor.api.get<RouteView>(`/routes/${routeId}`)).body.stops;
+    expect(restored).not.toBeInstanceOf(Error);
+    expect(now.find((s) => s.id === (restored as { stopId: string }).stopId)).toMatchObject({ city: { code: "TYO" }, nights: 3 });
+
+    const empty = (await asOwner.createRoute(TRIP, { name: "Own layout" })).route.id;
+    const laid = await interrupted(
+      "stops/add",
+      empty,
+      (version) => editor.api.post(`/routes/${empty}/stops`, { cityCode: "SEL", nights: 1, position: 0, version }),
+      async () => asOwner.layOut(empty, { startDate: (await route()).trip.startDate, stops: [{ cityCode: "TYO", nights: 3 }] }, "latest"),
+    );
+    expect(laid.view.stops.find((s) => s.id === laid.stopIds[0])?.city.code).toBe("TYO");
   });
 });
 

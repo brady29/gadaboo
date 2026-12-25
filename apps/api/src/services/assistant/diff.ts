@@ -1,6 +1,7 @@
 import type { ActivityRef, AssistantChange, AssistantDiff, AssistantDiffRow, Hub, Leg, RouteView } from "@gadaboo/contracts";
 import { computeSchedule, shortDate } from "@gadaboo/rules";
-import { findLeg, joinNote, MODE_LABEL } from "./proposals";
+import { joinNote } from "../changesets/ops";
+import { findLeg, MODE_LABEL } from "./proposals";
 
 /**
  * Before/after views for suggested changes, the pure part. Each view shows the

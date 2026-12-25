@@ -103,7 +103,7 @@ export function seedRoutes(app: FastifyInstance, ctx: AppContext) {
         found: seedItems(all, url),
         maxLookups: SEED_MAX_PLACES,
         autoLimit: body.places.length,
-        sender: { id: user.id, name: user.name ?? null, role },
+        sender: { id: user.id, name: user.name ?? null, role, guest: Boolean(user.guest) },
         trusted: true,
       });
     // Each place is looked up with Gemini (one read for the lot); without the lookup it costs nothing.

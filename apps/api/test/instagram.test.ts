@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import type { InboxResult, InstagramStatus, LedgerView } from "@gadaboo/contracts";
+import type { AuthToken, InboxResult, InstagramStatus, LedgerView } from "@gadaboo/contracts";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { instagramRepository, newLinkCode } from "../src/repositories/instagram";
 import { validSignature } from "../src/routes/instagram";
@@ -171,6 +171,17 @@ describe("the Instagram bot", () => {
     const fresh = (await owner.api.post<InstagramStatus>(`/trips/${TRIP}/instagram/code`)).body;
     expect(fresh.code).not.toBe(status.code);
     expect((await viewer.api.get(`/trips/${TRIP}/instagram`)).status).toBe(403);
+  });
+
+  it("gives a guest no link code, even on their own trip", async () => {
+    const started = await h.app.inject({ method: "POST", url: "/auth/guest", payload: {} });
+    const guest = client(h.app, (started.json() as AuthToken).token);
+    const trip = (await guest.post<{ id: string }>("/trips", { name: "Guest trip", startDate: "2027-08-01" })).body.id;
+    for (const res of [await guest.get(`/trips/${trip}/instagram`), await guest.post(`/trips/${trip}/instagram/code`), await guest.del(`/trips/${trip}/instagram/accounts/700`)]) {
+      expect(res.status).toBe(403);
+      expect(res.body.error.code).toBe("sign_up_needed");
+    }
+    expect(await h.db.query("MATCH (:User)-[c:INSTAGRAM_CODE]->(:Trip {id: $trip}) RETURN c.at AS at", { trip })).toEqual([]);
   });
 
   it("tells someone who isn't linked how to link once a day, and rejects a bad code", async () => {

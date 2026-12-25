@@ -23,7 +23,7 @@
 import type { GraphJSON, GraphNode } from "@gadaboo/contracts";
 import maplibregl, { type GeoJSONSource, type LngLatBoundsLike } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { GraphIndex, JourneyStep } from "@/lib/graph";
 import { placeNode } from "@/lib/graph";
 import {
@@ -35,9 +35,15 @@ import {
   NODE_LABEL,
   STATUS_OPACITY,
 } from "@/lib/graph-palette";
+import { useMapLibre, type MapTrouble } from "../map/use-maplibre";
 
 const STYLE = process.env.NEXT_PUBLIC_GLOBE_STYLE ?? "https://tiles.openfreemap.org/styles/dark";
 const CLUSTER_BELOW = 4;
+const NO_GLOBE: Record<MapTrouble, string> = {
+  "no-webgl": "This browser can't draw the 3D view (no WebGL).",
+  failed: "I couldn't load the 3D view.",
+  stopped: "The 3D view stopped drawing in this browser.",
+};
 const ALWAYS: GraphNode["type"][] = ["city", "airport", "station"];
 
 const reducedMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -183,139 +189,121 @@ function placeOwn(n: GraphNode | undefined): [number, number] | null {
   return n && typeof n.lon === "number" && typeof n.lat === "number" ? [n.lon, n.lat] : null;
 }
 
-function webglAvailable(): boolean {
-  try {
-    const c = document.createElement("canvas");
-    return Boolean(c.getContext("webgl2") ?? c.getContext("webgl"));
-  } catch {
-    return false;
-  }
-}
-
 const empty: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
 export default function GlobeView({ graph, index, selected, step, camera, onSelect, onUnavailable }: GlobeProps) {
-  const container = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<maplibregl.Map | null>(null);
   const builtRef = useRef<Built | null>(null);
-  const [loaded, setLoaded] = useState(false);
-  const handlers = useRef({ onSelect, onUnavailable });
-  handlers.current = { onSelect, onUnavailable };
+  const handlers = useRef({ onSelect });
+  handlers.current = { onSelect };
 
-  useEffect(() => {
-    if (!container.current) return;
-    if (!webglAvailable()) {
-      handlers.current.onUnavailable("This browser can't draw the 3D view (no WebGL).");
-      return;
-    }
-    const map = new maplibregl.Map({
-      container: container.current,
-      style: STYLE,
-      center: [112, 18],
-      zoom: 1.7,
-      attributionControl: { compact: true },
+  /** The empty sources and their layers, and what a click does; the effects below fill them. */
+  const draw = (map: maplibregl.Map) => {
+    map.setProjection({ type: "globe" });
+    map.addSource("g-tethers", { type: "geojson", data: empty });
+    map.addSource("g-lines", { type: "geojson", data: empty });
+    map.addSource("g-points", { type: "geojson", data: empty });
+    map.addSource("g-bubbles", { type: "geojson", data: empty });
+    map.addSource("g-selected", { type: "geojson", data: empty });
+    map.addSource("g-step", { type: "geojson", data: empty });
+    map.addLayer({ id: "g-tethers", type: "line", source: "g-tethers", minzoom: CLUSTER_BELOW, paint: { "line-color": "#C9CED6", "line-opacity": 0.25, "line-width": 1 } });
+    map.addLayer({
+      id: "g-lines-solid",
+      type: "line",
+      source: "g-lines",
+      filter: ["==", ["get", "kind"], "solid"],
+      layout: { "line-cap": "round" },
+      paint: { "line-color": ["get", "color"], "line-opacity": ["get", "opacity"], "line-width": 3 },
     });
-    mapRef.current = map;
-    map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), "top-right");
-    map.on("webglcontextlost", () => handlers.current.onUnavailable("The 3D view stopped drawing in this browser."));
-    map.on("style.load", () => {
-      map.setProjection({ type: "globe" });
-      map.addSource("g-tethers", { type: "geojson", data: empty });
-      map.addSource("g-lines", { type: "geojson", data: empty });
-      map.addSource("g-points", { type: "geojson", data: empty });
-      map.addSource("g-bubbles", { type: "geojson", data: empty });
-      map.addSource("g-selected", { type: "geojson", data: empty });
-      map.addSource("g-step", { type: "geojson", data: empty });
-      map.addLayer({ id: "g-tethers", type: "line", source: "g-tethers", minzoom: CLUSTER_BELOW, paint: { "line-color": "#C9CED6", "line-opacity": 0.25, "line-width": 1 } });
-      map.addLayer({
-        id: "g-lines-solid",
-        type: "line",
-        source: "g-lines",
-        filter: ["==", ["get", "kind"], "solid"],
-        layout: { "line-cap": "round" },
-        paint: { "line-color": ["get", "color"], "line-opacity": ["get", "opacity"], "line-width": 3 },
-      });
-      map.addLayer({
-        id: "g-lines-dotted",
-        type: "line",
-        source: "g-lines",
-        filter: ["==", ["get", "kind"], "dotted"],
-        layout: { "line-cap": "round" },
-        paint: { "line-color": ["get", "color"], "line-opacity": ["get", "opacity"], "line-width": 2.5, "line-dasharray": [0.3, 1.8] },
-      });
-      map.addLayer({
-        id: "g-lines-flight",
-        type: "line",
-        source: "g-lines",
-        filter: ["==", ["get", "kind"], "arc"],
-        paint: { "line-color": ["get", "color"], "line-opacity": ["get", "opacity"], "line-width": 2.2, "line-dasharray": [2, 1.5] },
-      });
-      map.addLayer({ id: "g-step", type: "line", source: "g-step", paint: { "line-color": "#F2C94C", "line-width": 6, "line-opacity": 0.55, "line-blur": 1 } });
-      // Cities and hubs always show; everything else appears from zoom 4 (below that, count bubbles).
-      const pointPaint = {
-        "circle-radius": ["get", "radius"],
-        "circle-color": ["case", ["==", ["get", "hollow"], 1], "#1B1C1F", ["get", "color"]],
-        "circle-stroke-color": ["case", ["==", ["get", "fixed"], 1], FIXED_DATE.globe, ["==", ["get", "hollow"], 1], ["get", "color"], "#1B1C1F"],
-        "circle-stroke-width": ["case", ["==", ["get", "fixed"], 1], 3, ["==", ["get", "hollow"], 1], 2.5, 1.5],
-      } as maplibregl.CircleLayerSpecification["paint"];
-      map.addLayer({ id: "g-points-items", type: "circle", source: "g-points", minzoom: CLUSTER_BELOW, filter: ["==", ["get", "always"], 0], paint: pointPaint });
-      map.addLayer({ id: "g-points", type: "circle", source: "g-points", filter: ["==", ["get", "always"], 1], paint: pointPaint });
-      const labelLayout = { "text-field": ["get", "label"], "text-font": ["Noto Sans Regular"], "text-size": 11, "text-offset": [0, 1.1], "text-anchor": "top", "text-optional": true, "text-max-width": 10 } as maplibregl.SymbolLayerSpecification["layout"];
-      const labelPaint = { "text-color": "#F1F2F4", "text-halo-color": "#1B1C1F", "text-halo-width": 1.5 };
-      map.addLayer({ id: "g-labels", type: "symbol", source: "g-points", filter: ["==", ["get", "type"], "city"], layout: labelLayout, paint: labelPaint });
-      map.addLayer({ id: "g-labels-items", type: "symbol", source: "g-points", minzoom: 5, filter: ["!=", ["get", "type"], "city"], layout: labelLayout, paint: labelPaint });
-      map.addLayer({
-        id: "g-bubbles",
-        type: "circle",
-        source: "g-bubbles",
-        maxzoom: CLUSTER_BELOW,
-        paint: { "circle-radius": 9, "circle-color": ["get", "color"], "circle-stroke-color": "#1B1C1F", "circle-stroke-width": 1.5, "circle-opacity": 0.9 },
-      });
-      map.addLayer({
-        id: "g-bubble-count",
-        type: "symbol",
-        source: "g-bubbles",
-        maxzoom: CLUSTER_BELOW,
-        layout: { "text-field": ["get", "count"], "text-font": ["Noto Sans Regular"], "text-size": 10, "text-allow-overlap": true },
-        paint: { "text-color": "#1B1C1F" },
-      });
-      map.addLayer({ id: "g-selected", type: "circle", source: "g-selected", paint: { "circle-radius": 13, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": "#F2C94C", "circle-stroke-width": 3 } });
-
-      const pick = (e: maplibregl.MapLayerMouseEvent) => {
-        const id = e.features?.[0]?.properties?.id;
-        if (id) handlers.current.onSelect(String(id));
-      };
-      const clickable = ["g-points", "g-points-items", "g-lines-solid", "g-lines-dotted", "g-lines-flight"];
-      for (const layer of clickable) map.on("click", layer, pick);
-      for (const layer of clickable) {
-        map.on("mouseenter", layer, () => (map.getCanvas().style.cursor = "pointer"));
-        map.on("mouseleave", layer, () => (map.getCanvas().style.cursor = ""));
-      }
-
-      setLoaded(true);
+    map.addLayer({
+      id: "g-lines-dotted",
+      type: "line",
+      source: "g-lines",
+      filter: ["==", ["get", "kind"], "dotted"],
+      layout: { "line-cap": "round" },
+      paint: { "line-color": ["get", "color"], "line-opacity": ["get", "opacity"], "line-width": 2.5, "line-dasharray": [0.3, 1.8] },
     });
-    return () => {
-      map.remove();
-      mapRef.current = null;
+    map.addLayer({
+      id: "g-lines-flight",
+      type: "line",
+      source: "g-lines",
+      filter: ["==", ["get", "kind"], "arc"],
+      paint: { "line-color": ["get", "color"], "line-opacity": ["get", "opacity"], "line-width": 2.2, "line-dasharray": [2, 1.5] },
+    });
+    map.addLayer({ id: "g-step", type: "line", source: "g-step", paint: { "line-color": "#F2C94C", "line-width": 6, "line-opacity": 0.55, "line-blur": 1 } });
+    // Cities and hubs always show; everything else appears from zoom 4 (below that, count bubbles).
+    const pointPaint = {
+      "circle-radius": ["get", "radius"],
+      "circle-color": ["case", ["==", ["get", "hollow"], 1], "#1B1C1F", ["get", "color"]],
+      "circle-stroke-color": ["case", ["==", ["get", "fixed"], 1], FIXED_DATE.globe, ["==", ["get", "hollow"], 1], ["get", "color"], "#1B1C1F"],
+      "circle-stroke-width": ["case", ["==", ["get", "fixed"], 1], 3, ["==", ["get", "hollow"], 1], 2.5, 1.5],
+    } as maplibregl.CircleLayerSpecification["paint"];
+    map.addLayer({ id: "g-points-items", type: "circle", source: "g-points", minzoom: CLUSTER_BELOW, filter: ["==", ["get", "always"], 0], paint: pointPaint });
+    map.addLayer({ id: "g-points", type: "circle", source: "g-points", filter: ["==", ["get", "always"], 1], paint: pointPaint });
+    const labelLayout = { "text-field": ["get", "label"], "text-font": ["Noto Sans Regular"], "text-size": 11, "text-offset": [0, 1.1], "text-anchor": "top", "text-optional": true, "text-max-width": 10 } as maplibregl.SymbolLayerSpecification["layout"];
+    const labelPaint = { "text-color": "#F1F2F4", "text-halo-color": "#1B1C1F", "text-halo-width": 1.5 };
+    map.addLayer({ id: "g-labels", type: "symbol", source: "g-points", filter: ["==", ["get", "type"], "city"], layout: labelLayout, paint: labelPaint });
+    map.addLayer({ id: "g-labels-items", type: "symbol", source: "g-points", minzoom: 5, filter: ["!=", ["get", "type"], "city"], layout: labelLayout, paint: labelPaint });
+    map.addLayer({
+      id: "g-bubbles",
+      type: "circle",
+      source: "g-bubbles",
+      maxzoom: CLUSTER_BELOW,
+      paint: { "circle-radius": 9, "circle-color": ["get", "color"], "circle-stroke-color": "#1B1C1F", "circle-stroke-width": 1.5, "circle-opacity": 0.9 },
+    });
+    map.addLayer({
+      id: "g-bubble-count",
+      type: "symbol",
+      source: "g-bubbles",
+      maxzoom: CLUSTER_BELOW,
+      layout: { "text-field": ["get", "count"], "text-font": ["Noto Sans Regular"], "text-size": 10, "text-allow-overlap": true },
+      paint: { "text-color": "#1B1C1F" },
+    });
+    map.addLayer({ id: "g-selected", type: "circle", source: "g-selected", paint: { "circle-radius": 13, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": "#F2C94C", "circle-stroke-width": 3 } });
+
+    const pick = (e: maplibregl.MapLayerMouseEvent) => {
+      const id = e.features?.[0]?.properties?.id;
+      if (id) handlers.current.onSelect(String(id));
     };
-  }, []);
+    const clickable = ["g-points", "g-points-items", "g-lines-solid", "g-lines-dotted", "g-lines-flight"];
+    for (const layer of clickable) map.on("click", layer, pick);
+    for (const layer of clickable) {
+      map.on("mouseenter", layer, () => (map.getCanvas().style.cursor = "pointer"));
+      map.on("mouseleave", layer, () => (map.getCanvas().style.cursor = ""));
+    }
+  };
+  const { container, map: mapRef, drawn } = useMapLibre({
+    make: (el) => {
+      const map = new maplibregl.Map({
+        container: el,
+        style: STYLE,
+        center: [112, 18],
+        zoom: 1.7,
+        attributionControl: { compact: true },
+      });
+      map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), "top-right");
+      return map;
+    },
+    drawOn: "style.load",
+    draw,
+    onUnavailable: (trouble) => onUnavailable(NO_GLOBE[trouble]),
+  });
 
   // Data.
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !loaded) return;
+    if (!map || !drawn) return;
     const built = build(graph, index);
     builtRef.current = built;
     (map.getSource("g-points") as GeoJSONSource | undefined)?.setData(built.points);
     (map.getSource("g-bubbles") as GeoJSONSource | undefined)?.setData(built.bubbles);
     (map.getSource("g-lines") as GeoJSONSource | undefined)?.setData(built.lines);
     (map.getSource("g-tethers") as GeoJSONSource | undefined)?.setData(built.tethers);
-  }, [graph, index, loaded]);
+  }, [graph, index, mapRef, drawn]);
 
   // Selection: ring and fly-to.
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !loaded) return;
+    if (!map || !drawn) return;
     const pos = selected ? builtRef.current?.where.get(selected) : undefined;
     (map.getSource("g-selected") as GeoJSONSource | undefined)?.setData(
       pos ? { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: pos }, properties: {} }] } : empty,
@@ -325,12 +313,12 @@ export default function GlobeView({ graph, index, selected, step, camera, onSele
       if (reducedMotion()) map.jumpTo({ center: pos, zoom });
       else map.flyTo({ center: pos, zoom, speed: 1.2 });
     }
-  }, [selected, loaded, graph]);
+  }, [selected, mapRef, drawn, graph]);
 
   // Journey step: highlight the leg and follow with the camera.
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !loaded) return;
+    if (!map || !drawn) return;
     const built = builtRef.current;
     const legLine = step?.leg ? built?.lines.features.find((f) => f.properties?.id === step.leg!.id) : undefined;
     (map.getSource("g-step") as GeoJSONSource | undefined)?.setData(legLine ? { type: "FeatureCollection", features: [legLine] } : empty);
@@ -339,14 +327,14 @@ export default function GlobeView({ graph, index, selected, step, camera, onSele
       if (reducedMotion()) map.jumpTo({ center: target, zoom: 4.2 });
       else map.flyTo({ center: target, zoom: 4.2, speed: 0.9, curve: 1.4 });
     }
-  }, [step, loaded]);
+  }, [step, mapRef, drawn]);
 
   // Camera presets.
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !loaded || !camera) return;
+    if (!map || !drawn || !camera) return;
     map.fitBounds(camera.bounds as LngLatBoundsLike, { padding: 60, duration: reducedMotion() ? 0 : 900, maxZoom: 6 });
-  }, [camera, loaded]);
+  }, [camera, mapRef, drawn]);
 
   return (
     <div className="relative h-full w-full bg-board">

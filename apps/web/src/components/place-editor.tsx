@@ -34,6 +34,8 @@ export function PlaceEditor({ activity, onClose }: { activity: Activity; onClose
   const setPlace = useSetPlace();
   const toast = useToast();
   const [link, setLink] = useState("");
+  // No map here: the box below still moves the pin.
+  const [noMap, setNoMap] = useState(false);
   const status = activity.placeStatus ?? "unplaced";
   const pinned = activity.lat != null && activity.lon != null;
   const error = lookup.error ?? setPlace.error;
@@ -46,12 +48,17 @@ export function PlaceEditor({ activity, onClose }: { activity: Activity; onClose
         </span>
         {activity.address ? <span className="truncate text-xs text-ink-faint">{activity.address}</span> : null}
       </div>
-      {pinned ? (
+      {pinned && noMap ? (
+        <p className="rounded-lg border border-line bg-paper-2 px-3 py-2 text-xs text-ink-soft" role="status" data-testid="place-map-unavailable">
+          I can&apos;t show the map in this browser. To move the pin, paste a Google Maps link or coordinates below.
+        </p>
+      ) : pinned ? (
         <PlaceMap
           lat={activity.lat!}
           lon={activity.lon!}
           label={activity.title}
           onMove={(point) => setPlace.mutate({ id: activity.id, body: point }, { onSuccess: () => toast("Pin moved") })}
+          onUnavailable={() => setNoMap(true)}
         />
       ) : null}
       <form
@@ -95,7 +102,7 @@ export function PlaceEditor({ activity, onClose }: { activity: Activity; onClose
           </Button>
         ) : null}
       </div>
-      {pinned ? <p className="text-xs text-ink-faint">Drag the pin to move it. Map data © OpenStreetMap contributors.</p> : null}
+      {pinned ? <p className="text-xs text-ink-faint">{noMap ? "" : "Drag the pin to move it. "}Map data © OpenStreetMap contributors.</p> : null}
       {error ? <ErrorNote error={error} /> : null}
     </div>
   );

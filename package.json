@@ -24,6 +24,7 @@
     "db:export": "tsx scripts/export.ts",
     "map:gaps": "tsx --env-file-if-exists=.env scripts/map-gaps.ts",
     "db:backup": "pnpm --filter @gadaboo/api backup",
+    "db:leftovers": "pnpm --filter @gadaboo/api leftovers",
     "reminders": "pnpm --filter @gadaboo/api reminders",
     "db:restore": "tsx --env-file-if-exists=.env scripts/restore.ts",
     "flights:snapshot": "pnpm --filter @gadaboo/api flights:snapshot",

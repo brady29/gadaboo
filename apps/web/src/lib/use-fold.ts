@@ -46,5 +46,14 @@ export function useFold(storageKey: string, narrow: string) {
 }
 export type Fold = ReturnType<typeof useFold>;
 
-/** Moves the keyboard to an element that is only drawn, or only shown, once this click has been handled. */
-export const focusSoon = (id: string) => void requestAnimationFrame(() => document.getElementById(id)?.focus());
+/**
+ * Moves the keyboard to an element that is only drawn, or only shown, once this click has been handled. A panel sliding
+ * in can't take it on its first frame, so this tries for a few.
+ */
+export function focusSoon(id: string, frames = 20) {
+  requestAnimationFrame(() => {
+    const el = document.getElementById(id);
+    el?.focus();
+    if (frames > 1 && (!el || document.activeElement !== el)) focusSoon(id, frames - 1);
+  });
+}

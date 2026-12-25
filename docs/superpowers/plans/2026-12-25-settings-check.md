@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - No setting changes its default or its meaning.
-- A setting passed by deploy is unset until its repository variable or secret is set: deploy sends `""`, and that must load as the setting's default.
+- A setting passed by deploy is unset until its repository variable or secret is set: deploy sends `""`, and that must load as the setting's default. The exception is a setting whose default is a local development address (`WEB_ORIGIN`, `PUBLIC_WEB_URL`): production can't run without it, an empty value stays empty, and it is listed in `ALWAYS_SET`.
 - Secrets reach the API through Secret Manager, the way `TURNSTILE_SECRET` does (a repository variable names the secret, and it is added to `SECRETS` only when that variable is set). Never through `--set-env-vars`.
 - `README.md`, `.env.example` and `docs/operations.md` change in the same commit as the behaviour.
 
@@ -38,7 +38,7 @@
 How the files are read, so two people write the same test:
 - `.env.example` names: every line matching `^#? ?([A-Z][A-Z0-9_]+)=`.
 - Passed by deploy: the name is followed by `=` on a line that is not a YAML comment (`^\s*#`), in the `api` job of `deploy.yml`.
-- `ALWAYS_SET` in the test lists the names deploy gives a fixed value or a secret that always exists (`NODE_ENV`, `APP_JWT_SECRET`, `FALKORDB_URL`, `SENTRY_RELEASE`, `DB_AUTO_MIGRATE`, `DB_AUTO_SEED`). The empty-value test skips them.
+- `ALWAYS_SET` in the test lists the names deploy gives a fixed value, a secret that always exists, or a variable production can't run without (`NODE_ENV`, `APP_JWT_SECRET`, `FALKORDB_URL`, `SENTRY_RELEASE`, `DB_AUTO_MIGRATE`, `DB_AUTO_SEED`, `WEB_ORIGIN`, `PUBLIC_WEB_URL`). The empty-value test skips them.
 
 - [ ] **Step 1: Write the failing tests**
 

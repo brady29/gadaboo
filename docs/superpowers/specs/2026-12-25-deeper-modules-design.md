@@ -29,7 +29,7 @@ One test compares the three lists (`apps/api/test/settings-unit.test.ts`, no dat
 
 So a new setting can't be added without deciding how production gets it. The 90 settings deploy doesn't pass today are sorted once: passed through (unset until a repository variable or secret is set, as 046abf2 did), or listed with a reason.
 
-Deploy passes an unset variable as an empty string. So a fourth rule: every passed setting, given `""`, loads as its default. Today some would not. `INBOX_UNVERIFIED_DAILY_LIMIT` and `DB_QUERY_TIMEOUT_MS` would become 0, and `GEOCODER` and `SEARCH_VECTOR_PATH` would stop the API starting. None of those is passed yet.
+Deploy passes an unset variable as an empty string. So a fourth rule: every passed setting, given `""`, loads as its default, unless its default is a local development address that production must replace (`WEB_ORIGIN`, `PUBLIC_WEB_URL`). Today some would not. `INBOX_UNVERIFIED_DAILY_LIMIT` and `DB_QUERY_TIMEOUT_MS` would become 0, and `GEOCODER` and `SEARCH_VECTOR_PATH` would stop the API starting. None of those is passed yet.
 
 Approaches:
 1. **A test over the three files (picked).** Small, and it fails in CI where the mistake is made.

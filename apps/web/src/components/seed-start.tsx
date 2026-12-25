@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { readSeed, saveSeed, seedBodyFor, type SeedSource } from "@/lib/seed";
+import { GuestAgreement } from "./agreement";
 import { useStartGuest } from "./guest";
 import { Button, ButtonLink } from "./ui";
 
@@ -157,8 +158,9 @@ export function SeedStartForm({ initial, auto = false, onCancel, onRead }: { ini
       </div>
       <p className="text-xs text-ink-faint">
         Gadaboo picks out the cities and places, then you check the trip before it&apos;s planned. Up to 10 places become ideas.
-        {status !== "signedIn" ? " No account needed." : ""}
+        {status !== "signedIn" ? " No account needed." : ""} Gadaboo&apos;s AI provider reads what you send.
       </p>
+      {status === "signedOut" ? <GuestAgreement /> : null}
     </form>
   );
 }

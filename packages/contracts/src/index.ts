@@ -36,3 +36,4 @@ export * from "./seed";
 export * from "./checkout";
 export * from "./username";
 export * from "./votes";
+export * from "./consent";

@@ -9,6 +9,7 @@ import { ClerkSignUp } from "@/lib/clerk";
 import { useDialogFocus } from "@/lib/focus";
 import { localToday } from "@/lib/local-date";
 import { turnstileToken } from "@/lib/turnstile";
+import { GuestAgreement, SignUpNotice } from "./agreement";
 import { Button, Input } from "./ui";
 
 /**
@@ -37,12 +38,14 @@ export function PlanATripButton({
   className = "",
   variant = "primary",
   label = "Plan a trip",
+  agreementClass = "text-center text-xs text-ink-faint",
   note = <p className="text-center text-xs text-ink-soft">No account needed. Sign up later to keep it.</p>,
 }: {
   className?: string;
   variant?: "primary" | "secondary";
   label?: string;
   note?: ReactNode;
+  agreementClass?: string;
 }) {
   const { config, startAsGuest } = useAuth();
   const [busy, setBusy] = useState(false);
@@ -71,6 +74,7 @@ export function PlanATripButton({
         {busy ? "Starting…" : label}
       </Button>
       {note}
+      <GuestAgreement className={agreementClass} />
       {error ? <p className="text-sm text-err">{error}</p> : null}
     </div>
   );
@@ -82,6 +86,7 @@ export function GuestFinish() {
     <PlanATripButton
       label="Start planning"
       className="[&>button]:h-12 [&>button]:!text-base"
+      agreementClass="text-xs leading-relaxed text-[#d4d4d4]"
       note={
         <p className="text-sm leading-relaxed text-[#d4d4d4]">
           No account needed. The trip stays on this device, and is deleted after {GUEST_LIFETIME_DAYS} days without a visit. Sign up free whenever you like to keep it and invite your group.
@@ -135,6 +140,7 @@ export function SignUpOptions({ onDone }: { onDone?: () => void }) {
           </div>
         </form>
       ) : null}
+      <SignUpNotice />
       {error ? <p className="text-sm text-err">{error}</p> : null}
     </div>
   );

@@ -15,7 +15,7 @@ const PAGES = [
   ["/changelog", "What's new"],
   ["/about", "About"],
   ["/support", "Support"],
-  ["/privacy", "Privacy"],
+  ["/privacy", "Privacy policy"],
   ["/terms", "Terms"],
 ] as const;
 

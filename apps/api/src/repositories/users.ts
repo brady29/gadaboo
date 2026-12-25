@@ -3,13 +3,14 @@ import type { GraphClient } from "../db/graph";
 import { nowIso } from "../ids";
 import { cypher } from "./queries";
 
-type UserRow = { id: string; name: string; email: string | null; username?: string | null; guest?: boolean | null; createdAt?: string | null };
+type UserRow = { id: string; name: string; email: string | null; username?: string | null; guest?: boolean | null; createdAt?: string | null; agreedVersion?: string | null };
 
 const toMe = (row: UserRow): Me => ({
   id: row.id,
   name: row.name,
   email: row.email,
   username: row.username ?? null,
+  agreedVersion: row.agreedVersion ?? null,
   ...(row.guest === true ? { guest: true, guestSince: row.createdAt ?? null } : {}),
 });
 type RoleRow = { tripId: string; routeId?: string; role: Role | null };
@@ -33,6 +34,11 @@ export function usersRepository(db: GraphClient) {
         name: patch.name ?? null,
         email: patch.email ?? null,
       });
+      return row ? toMe(row) : null;
+    },
+    /** Records that they agreed to a version of the terms and privacy pages. */
+    async agree(id: string, version: string): Promise<Me | null> {
+      const [row] = await db.query<UserRow>(q("users/agree"), { id, version, now: nowIso() });
       return row ? toMe(row) : null;
     },
     /** Which generation of AI-app (MCP) tokens is valid for this user; revoking moves it on. */

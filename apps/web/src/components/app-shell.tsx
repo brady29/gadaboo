@@ -1,6 +1,7 @@
 "use client";
 
 import { OfflineBanner, OfflineManager } from "./offline";
+import { AgreementGate, needsAgreement, readableBeforeAgreeing } from "./agreement";
 import { GuestBanner, SignUpSheet, openSignUp } from "./guest";
 import { useConfirm } from "./confirm";
 import { SignInLink } from "./join";
@@ -731,7 +732,7 @@ function PublicBar({ guess = false }: { guess?: boolean }) {
  * phones the rail stays and the full menu slides out over the page.
  */
 export function AppShell({ children }: { children: ReactNode }) {
-  const { status } = useAuth();
+  const { status, me, offline } = useAuth();
   const path = usePathname();
   const router = useRouter();
   // In the native app (feature 8): a tapped notification, or something shared into the app, opens its page here.
@@ -757,6 +758,17 @@ export function AppShell({ children }: { children: ReactNode }) {
         <PublicBar guess={status === "loading"} />
         {children}
       </>
+    );
+  }
+  // Signed in but not agreed yet: nothing of the app is drawn, so no trip is made or read behind the question.
+  if (needsAgreement(me, offline)) {
+    return readableBeforeAgreeing(path) ? (
+      <>
+        <PublicBar guess={false} />
+        {children}
+      </>
+    ) : (
+      <AgreementGate />
     );
   }
   return (

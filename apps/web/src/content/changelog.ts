@@ -20,6 +20,7 @@ export const CHANGELOG: readonly ChangelogEntry[] = [
       "Plan our days turns the group's votes into days with times, and says why an idea was left out.",
       "See who has voted, set a 24-hour deadline, and use one veto each. Polls for dates and places, and a private spending limit.",
       "Vote from an invite before making an account, or in the group's Telegram chat.",
+      "A full privacy policy, a box to tick before your food notes are kept, and a question before clips from other sites play.",
       "Sample trips by Gadaboo under Popular trips, to copy and change.",
     ],
   },

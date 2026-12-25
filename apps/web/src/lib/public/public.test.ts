@@ -24,7 +24,7 @@ describe("the public pages", () => {
   });
 
   it("only link to pages that exist", () => {
-    const known = new Set([...paths, "/sample"]);
+    const known = new Set([...paths, "/sample", "/me"]);
     for (const p of pages) {
       for (const [, href] of (p.markdown?.() ?? "").matchAll(/\]\((\/[^)\s]*)\)/g)) expect(known.has(href!.split("#")[0]!), `${p.path} links to ${href}`).toBe(true);
     }

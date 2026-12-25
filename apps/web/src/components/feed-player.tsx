@@ -2,6 +2,7 @@
 
 import type { MediaItem } from "@gadaboo/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useClipsAllowed } from "@/lib/clip-consent";
 import { hasEnded, listenMessages, loadMessage, pauseMessages, playMessages, playerSrc, readClipState, soundMessage, youtubeId, type ClipState } from "@/lib/clip-player";
 import { Photo, PLAY_RETRIES_MS, SOUND_TRIAL_MS, STUCK_AFTER_MS, TAP_WAIT_MS, type ClipSound } from "./swipe-media";
 
@@ -57,12 +58,14 @@ export function FeedPlayer({ clip, index, sound, stuck, onStuck }: { clip: FeedC
     if (win) for (const m of messages) win.postMessage(m, "*");
   }, []);
 
+  // Nothing is asked of YouTube until the person has said clips may play (the card asks).
+  const allowed = useClipsAllowed();
   const embedUrl = clip?.item.embedUrl;
   useEffect(() => {
-    if (src || !embedUrl) return;
+    if (src || !embedUrl || !allowed) return;
     fresh.current = youtubeId(embedUrl);
     setSrc(playerSrc("youtube", embedUrl, window.location.origin));
-  }, [src, embedUrl]);
+  }, [src, embedUrl, allowed]);
 
   useEffect(() => {
     if (!loaded) return;

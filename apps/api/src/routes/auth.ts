@@ -1,4 +1,6 @@
 import {
+  TERMS_VERSION,
+  agreementBody,
   claimBody,
   devLoginBody,
   guestSignInBody,
@@ -59,7 +61,9 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext, options: { tur
     if (!config.AUTH_DEV_LOGIN) throw notFound("Dev sign-in");
     const body = ctx.parse(devLoginBody, req.body);
     const id = `dev_${slug(body.email ?? body.name)}`;
-    const user = await repos.users.upsert({ id, name: body.name, email: body.email ?? null });
+    const made = await repos.users.upsert({ id, name: body.name, email: body.email ?? null });
+    // Nobody real signs in this way, so there is nobody to ask.
+    const user = (await repos.users.agree(id, TERMS_VERSION)) ?? made;
     return { token: await auth.issue({ id, name: user.name, email: user.email }), user };
   });
 
@@ -94,7 +98,8 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext, options: { tur
     }
     // At most AI_GUESTS_PER_IP new guests per address per day (429 after that).
     await ctx.ai.chargeGuestCreation(req.ip);
-    const user = await repos.guests.create(newId("guest"), "Guest", nowIso());
+    const made = await repos.guests.create(newId("guest"), "Guest", nowIso());
+    const user = body.agreed ? ((await repos.users.agree(made.id, body.agreed)) ?? made) : made;
     const token = await auth.issue({ id: user.id, name: user.name, guest: true }, "30d");
     return { token, user };
   });
@@ -125,6 +130,15 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext, options: { tur
     const user = ctx.user(req);
     const me = await repos.users.upsert({ id: user.id, guest: user.guest });
     return withAddress({ ...me, isDemo: user.isDemo });
+  });
+
+  /** They are old enough and agree to the terms: asked once in the app, and again when TERMS_VERSION moves on. */
+  app.post("/me/agreement", { config: { demoMessage: "The demo account has nothing to agree to" } }, async (req): Promise<Me> => {
+    const user = ctx.user(req);
+    const { version } = ctx.parse(agreementBody, req.body);
+    const me = await repos.users.agree(user.id, version);
+    if (!me) throw notFound("Account");
+    return withAddress(me);
   });
 
   /**

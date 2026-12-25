@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { draftFromWords } from "@/lib/describe-trip";
 import { loadAirportBook } from "@/lib/home-airports";
 import { EMPTY_DRAFT, hasAnswers, loadDraft, saveDraft } from "@/lib/signup-draft";
+import { GuestAgreement } from "../agreement";
 import { Button } from "../ui";
 
 /** "Describe your trip": hands the words to `onRead` where Gadaboo can read them, else fills in the questions and opens them. */
@@ -51,6 +52,7 @@ export function DescribeTrip({ onRead, onStart }: { onRead?: (text: string) => v
               placeholder="Ten days in Portugal for 6 friends: Lisbon, Porto and a beach"
               className="block w-full resize-y rounded-lg border border-line bg-card px-3 py-2.5 text-base text-ink placeholder:text-ink-faint focus:border-ink-soft"
             />
+            {onRead ? <GuestAgreement className="mt-2 text-xs text-ink-soft" /> : null}
           </div>
           <Button type="submit" variant="primary" className="h-12 shrink-0 px-6 !text-base" disabled={busy}>
             {busy ? "Reading it…" : "Plan this"}

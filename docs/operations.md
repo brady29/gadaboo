@@ -901,3 +901,30 @@ Everything a visitor or a search engine can read without signing in: the homepag
   sent to or how long it is kept. Check the prices on `/compare/agoroam` again when you change its date.
 - **Private areas** are disallowed in `robots.ts`. That only asks crawlers to stay away: access is still checked in
   the API.
+
+## 21. Privacy and consent
+
+`/privacy` and `/terms` are written in `apps/web/src/content/site-pages.ts`. They were written by an AI from what the
+code does, so have a lawyer read them before relying on them. Set `NEXT_PUBLIC_OPERATOR_NAME` (who is responsible) and
+`NEXT_PUBLIC_SUPPORT_EMAIL` (a private way to write) on a public site: Quebec's and the EU's laws expect both. The policy
+promises an answer to a request about someone's information within 30 days.
+
+What is asked, and where the answer is kept:
+
+| Asked | When | Kept |
+|---|---|---|
+| Being 16 or over and agreeing to the terms | Once after signing in, before the app opens. A guest agrees with the button that starts them, which says so | `User.agreedVersion`, `User.agreedAt` |
+| Keeping food notes (diet, allergies) | In the taste quiz, when there are any. The API refuses them without it | `foodConsent` in `User.tasteJson` |
+| Playing YouTube, TikTok and Instagram clips | Before the first one on a device. Nothing is loaded from them until then | The device (`gadaboo.clips`) |
+| Location, camera, microphone, push | By the browser or phone, when the feature is used | The browser or phone |
+
+People change their answers under **Privacy choices** on their account page. There is no cookie banner because nothing
+optional is stored without asking; adding an analytics or advertising script changes that, and the policy.
+
+- **Asking everyone again.** When the terms or the policy change in a way people should know about, move
+  `TERMS_VERSION` (`packages/contracts/src/consent.ts`) to the new date. It is the date on both pages, and everyone is
+  asked on their next visit. Deploy the API and the web app together. Until the API has `agreedVersion`, nobody is asked.
+- **What the API checks.** Agreement is asked for by the web app; the API records it but doesn't refuse someone without
+  it, so AI apps and the Telegram bot keep working. Food notes are checked by the API itself.
+- **Food notes from before the box existed** are kept, with `foodConsent` false, and their owner is asked the next time
+  they save the quiz.

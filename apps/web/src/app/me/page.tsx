@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { AiApps } from "@/components/ai-apps";
+import { PrivacyChoices } from "@/components/agreement";
 import { NotificationSettings } from "@/components/notification-settings";
 import { SavedPlaces } from "@/components/saved-places";
 import { TasteSummary } from "@/components/taste-quiz";
@@ -24,6 +25,7 @@ export default function MePage() {
             <NotificationSettings />
             {me?.isDemo ? null : <SavedPlaces />}
             {me?.isDemo || me?.guest ? null : <AiApps />}
+            {me?.isDemo ? null : <PrivacyChoices />}
           </>
         ) : (
           <p className="text-sm text-ink-soft">

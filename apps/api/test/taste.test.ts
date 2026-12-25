@@ -78,6 +78,7 @@ describe("GET and PUT /me/taste", () => {
       dislikes: ["cat-temple"],
       diet: ["no_pork"],
       allergies: "peanuts",
+      foodConsent: true,
       adventurousEating: "anything",
       splurge: ["food"],
       save: ["stays", "food"],
@@ -103,7 +104,7 @@ describe("GET and PUT /me/taste", () => {
     const own = await friend.api.put<TasteView>("/me/taste", { tags: ["art"], persona: "Gallery goblin" });
     expect(own.body.taste).toMatchObject({ persona: "Gallery goblin", personaBy: "you" });
     personaFails = true;
-    const plain = await friend.api.put<TasteView>("/me/taste", { tags: ["art", "culture"], pace: "relaxed", diet: ["vegetarian"], allergies: "shellfish" });
+    const plain = await friend.api.put<TasteView>("/me/taste", { tags: ["art", "culture"], pace: "relaxed", diet: ["vegetarian"], allergies: "shellfish", foodConsent: true });
     personaFails = false;
     expect(plain.body.taste?.personaBy).toBe("gadaboo");
     expect(plain.body.taste?.persona).toBeTruthy();

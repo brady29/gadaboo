@@ -49,6 +49,8 @@ export interface Me {
   guest?: boolean;
   /** When the guest account was made, for the banner's "deleted after 30 days" note. */
   guestSince?: string | null;
+  /** The version of the terms and privacy pages they agreed to (TERMS_VERSION); null when they haven't yet. */
+  agreedVersion?: string | null;
 }
 
 export interface AuthToken {

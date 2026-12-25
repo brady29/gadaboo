@@ -1,11 +1,13 @@
-import { REPO_URL, supportContact } from "@/lib/public/site";
+import { MIN_AGE, TERMS_VERSION } from "@gadaboo/contracts";
+import { REPO_URL, operatorName, supportContact } from "@/lib/public/site";
 import type { ContentPage } from "./types";
 
 /*
- * OWNER: please review /privacy and /terms before relying on them. They were written from what the code does on
- * 2026-12-25, in plain language, by an AI, not by a lawyer. They deliberately name no company, address, governing law
- * or certification, because the repository has none: add those yourself if they apply. When a service or a retention
- * period changes in the code, change it here in the same commit.
+ * OWNER: have a lawyer read /privacy and /terms before relying on them. They describe what the code did on
+ * 2026-12-25, in plain language, and were written by an AI. The law expects them to name who is responsible and a
+ * private way to reach them: set NEXT_PUBLIC_OPERATOR_NAME and NEXT_PUBLIC_SUPPORT_EMAIL. When a service or a
+ * retention period changes in the code, change it here in the same commit. When people should be asked to agree
+ * again, move TERMS_VERSION (@gadaboo/contracts) on: it is the date on both pages.
  */
 
 const contact = supportContact();
@@ -14,49 +16,123 @@ const PRIVATELY = contact.email ? `Write to ${WRITE_TO_US}.` : `Open an issue on
 
 const page = (path: string, title: string, description: string, markdown: string, updated = "2026-12-25"): ContentPage => ({ path, title, description, published: "2026-12-25", updated, markdown: markdown.trim() });
 
-export const PRIVACY = page("/privacy", "Privacy", "What Gadaboo keeps about you and your trips, who else handles it, how long it stays, and how to delete it.", `
-Gadaboo keeps what a group needs to plan a trip together. It shows no ads, doesn't sell your information, and has no advertising or analytics trackers. This page says what is kept, where it goes and how to remove it.
+const OPERATOR = operatorName();
+
+export const PRIVACY = page("/privacy", "Privacy policy", "What Gadaboo keeps about you and your trips, why, who else handles it, how long it stays, and how to see, correct or delete it.", `
+Gadaboo keeps what a group needs to plan a trip together. It shows no ads and doesn't sell your information. This policy says what is kept, why, who else handles it, and what you can do about it.
+
+## The short version
+
+- **What**: your name, your email address, and what you add to your trips.
+- **Why**: so you and your group can plan the trip, and so the site stays up and safe.
+- **Who else**: the people on your trips, and the companies that run parts of the site, listed below. AI features send what they need to Google or Anthropic.
+- **Risks**: a friend on your trip can copy or pass on what they can see. The companies that run the site are mostly in the United States, where the authorities can ask for information under their laws. No online service can promise that nothing will ever leak.
+- **Your choice**: you can say no to clips, food notes, location and notifications and still use the rest, and you can delete your account at any time.
+
+## Who is responsible
+
+${OPERATOR ? `${OPERATOR} runs Gadaboo and is the person or company responsible for your information, including for questions under Canadian, Quebec, UK and EU privacy law.` : `Gadaboo is run by the owner of [its project on GitHub](${REPO_URL}), who is responsible for your information.`} ${PRIVATELY}
 
 ## What Gadaboo keeps
 
-- **Your account**: your name, your email address, when you joined and when you were last here. If you set them, also your travel tastes, diet and allergies from the taste quiz, and your notification choices.
-- **Your trips**: routes, dates, ideas, votes, comments, chat messages, to-dos, guides, expenses, poll answers, the spending limit you give, hotels, tickets and booking references.
-- **What you send to a trip**: emails forwarded to the trip's address are kept on the trip, up to the newest 300. So are links and text you paste, and what was read from files you upload.
+- **Your account**: your name, your email address, a username if you choose one, when you joined, when you were last here, and which version of the terms you agreed to and when.
+- **Your tastes**, if you take the quiz: pace, interests and what you like to spend on.
+- **Your food notes**, only if you tick the box that asks: what you don't eat, and your allergies.
+- **Your trips**: routes, dates, passports chosen for visa checks (the country, not the number), ideas, votes, poll answers, comments, chat, to-dos, guides, packing lists, hotels, tickets and booking references.
+- **Money**: expenses, who owes whom, the spending limit you give, and how you'd like to be paid back if you add it. Gadaboo doesn't ask for card numbers.
+- **Documents** you upload to a trip, such as tickets, insurance, or a photo of a passport. You choose who on the trip can open each one.
+- **What you send to a trip**: emails forwarded to its address, up to the newest 300, links and text you paste, and what was read from files you upload.
 - **Photos in trip chat**, with the location and camera details removed first.
-- **Notification addresses**: your browser's push address if you turn on push, and the link to your Telegram chat if you connect it.
+- **Notification addresses**: your browser's or phone's push address if you turn on push, and the link to your Telegram or Instagram account if you connect it.
+- **Technical records**: requests to the site with your IP address, and how much you use the AI features, to keep limits fair.
 
-If you plan without an account, the trip belongs to a guest account that has no name or email on it.
+A guest account has no name or email address on it.
+
+Some of this can be sensitive, such as allergies, a diet that follows a religion, or a passport. Add only what you want kept.
+
+## Where it comes from
+
+Mostly from you. Some comes from other people on your trip, who may add your name, a booking or an expense you're part of. Your name and email address come from the sign-in service. If a friend added something about you that you don't want there, ask them to remove it, or ask us.
+
+## Why it's used, and what allows it
+
+| What for | What it uses | What allows it |
+|---|---|---|
+| Running your account and trips | Account, trips, money, documents, messages | It's what you signed up for (our contract with you) |
+| Answering and planning with AI | Your question and the trip details, file or photo it needs | You asked for it (our contract with you) |
+| Food warnings and suggestions | Food notes | Your consent, from the box you ticked |
+| Playing clips from YouTube, TikTok and Instagram | What those sites collect when their player loads | Your consent, asked before the first clip on each device |
+| Places near you | Your location, rounded to about 100 metres | Your consent, through your browser or phone |
+| Push notifications | Your device's push address | Your consent, through your browser or phone |
+| Emails about your trips | Email address, trip details | It's part of planning the trip; turn each kind off in your account |
+| Keeping the site safe, finding faults and limiting abuse | IP address, error reports, use of AI features | Our legitimate interest in a site that works and isn't abused |
+| Seeing how many people get through each step | A count for each day and step, with nothing about who | It isn't personal information |
+
+Gadaboo doesn't make decisions about you by computer alone that affect your rights, and your information isn't used to build advertising profiles.
 
 ## Who on a trip sees what
 
-Everyone on a trip can see its route, ideas, comments, chat, expenses and inbox. Votes on ideas are shown as counts, with who has voted but not how; answers to a poll on dates show who can't come. The most you say you can spend is shown to nobody else: the group sees one rounded number, once at least three people have answered. In a small group, people may still guess who voted for what. Booking references and seats are shown to owners and editors, not viewers. A route shared by link can be opened by anyone who has the link; it leaves out tickets, hotels, bookings, expenses, comments and chat, and shows names only if the person sharing turns that on. Trips listed under Popular trips are public.
+Everyone on a trip can see its route, ideas, comments, chat, expenses and inbox.
+
+- **Votes** on ideas are shown as counts, with who has voted but not how. In a small group, people may still guess. Answers to a poll on dates show who can't come.
+- **Your spending limit** is shown to nobody else. The group sees one rounded number, once at least three people have answered.
+- **Food notes** aren't shown to the group. The agent uses them when it suggests food to everyone, so a suggestion could hint at them.
+- **Booking references and seats** are shown to owners and editors, not viewers.
+- **Documents and packing lists** marked for you, or for some people, are shown only to them.
+
+A route shared by link can be opened by anyone who has the link. It leaves out tickets, hotels, bookings, expenses, comments and chat, and shows names only if the person sharing turns that on. Trips listed under Popular trips are public.
+
+If you connect Gadaboo to an AI app such as Claude or ChatGPT, that app can read the trips you can read, under its own policy.
 
 ## What the AI features send
 
-When you ask the Gadaboo agent something, set up a trip, start from a link, upload a file, use the camera or forward an email, the text or file goes to an AI provider to be read. That is Google (Gemini) or Anthropic (Claude), depending on how this site is set up; the [data page](/data) says which is in use. For questions about your trip, details of the trip go with it.
+When you ask the Gadaboo agent something, set up a trip, start from a link, upload a file to be read, use the camera or forward an email, the text or file goes to an AI provider. That is Google (Gemini) or Anthropic (Claude), depending on how this site is set up; the [data page](/data) says which is in use. For questions about your trip, details of the trip and of the people on it go too.
 
-Photos taken with the camera page, voice clips and files sent to the inbox are passed on to be read and aren't kept as files by Gadaboo.
+Photos taken with the camera page, voice clips and files sent to the inbox are passed on to be read and aren't kept as files by Gadaboo. AI can be wrong, so check what matters.
 
-## Other services involved
+## Who else handles it
 
-- **Clerk** handles sign-up and sign-in, and holds your email address and sign-in details.
-- **Vercel** serves the website, and **Google Cloud** runs the API, the database, file storage and backups.
-- **Cloudflare Turnstile** may check that a new guest is a person.
-- **Postmark** carries email to and from Gadaboo.
-- **Telegram** and **Instagram** pass on messages, only if you connect them or write to Gadaboo there.
-- **Sentry** may receive error reports. They are set up to leave out who you are, page contents and form data.
-- **Map, photo and video services** (OpenFreeMap, Wikimedia, Flickr, YouTube, TikTok and Instagram) are contacted by your browser when it shows a map, a photo or a clip, so they see your IP address like any website you visit.
-- **Place and flight price services** receive the city, place or route being looked up, not your name.
+These companies do work for Gadaboo or are used by a feature. They get what that work needs.
 
-These companies have privacy policies of their own.
+| Company | What for |
+|---|---|
+| Clerk | Sign-up and sign-in: your email address and sign-in details |
+| Vercel | Serving the website |
+| Google Cloud | The API, database, files and backups |
+| Google or Anthropic | Reading and answering with AI |
+| Cloudflare | Checking that a new guest is a person (Turnstile), and matching searches by meaning |
+| Postmark | Email to and from Gadaboo |
+| Telegram, Instagram | Messages, only if you connect them or write to Gadaboo there |
+| Google, Apple and your browser's maker | Delivering push notifications, if you turn them on |
+| Sentry, Grafana | Error reports and performance records, set up to leave out who you are, page contents and form data |
+| OpenFreeMap, Wikimedia, Flickr | Maps and photos. Your browser asks them directly, so they see your IP address |
+| YouTube, TikTok, Instagram | Clips, after you say they may play |
+| Weather, place and flight price services | The city, place or route being looked up, not your name |
+
+Not every one is switched on all the time. They have privacy policies of their own. Gadaboo may also give information to the authorities when the law requires it, or to protect someone from serious harm. If Gadaboo passes to someone else, your information would go with it under this policy, and you would be told first.
+
+## Where it's kept
+
+The API, database and files run on Google Cloud, in the United States by default. Most of the other companies above are there too, and some handle data in other countries. That means your information is kept outside Canada, Quebec, the UK and the European Union, where privacy laws differ.
+
+## Cookies and what stays on your device
+
+There are no advertising or analytics cookies, so there is no cookie banner. What is stored:
+
+| What | Why | For how long |
+|---|---|---|
+| Clerk's cookies, or a sign-in token | Keeping you signed in | Until you sign out or it runs out |
+| Display choices, such as light or dark | Showing the site the way you left it | Until you clear them |
+| A trip you started on the homepage, and votes on an invite | So nothing is lost when you sign up | Up to seven days for the trip |
+| Copies of your trips | Reading them offline | Until you sign out |
+| Your answer about clips | So you're asked once | Until you change it |
+| Cookies from YouTube, TikTok or Instagram | Set by them when a clip plays | They decide |
+
+Cloudflare may use a cookie for its check when you start as a guest.
 
 ## Your location
 
-Gadaboo asks for it only when you use something nearby, and your browser asks you first. It is rounded to about 100 metres before it is sent, and the app's own request log leaves it out.
-
-## What stays on your device
-
-Gadaboo uses your browser's storage to keep you signed in, remember display choices, hold a trip you started on the homepage for up to seven days, and save a trip for offline use if you ask. If this site uses Clerk, Clerk sets the cookies it needs to keep you signed in. There are no advertising cookies. Signing out clears the sign-in, and clearing the site's data in your browser clears the rest.
+Gadaboo asks for it only when you use something nearby, and your browser or phone asks you first. It is rounded to about 100 metres before it is sent, and the app's own request log leaves it out.
 
 ## Booking links
 
@@ -64,26 +140,45 @@ Links to booking sites open on those sites, with the search filled in: cities, d
 
 ## How long things are kept
 
-- **Trips** stay until an owner deletes them. That removes the trip for everyone on it, along with its chat photos.
+- **Your account** stays until you delete it.
+- **Trips** stay until an owner deletes them. That removes the trip for everyone on it, along with its files.
 - **Guest accounts** are deleted after 30 days without a visit, with the trips only they are on.
 - **Request logs** include IP addresses and are kept for as long as the hosting service's log settings say.
-- **Backups** of the database are made daily and thinned out over time. A deleted trip can remain in one for up to about 12 months.
+- **Backups** of the database are made daily and thinned out over time. Something you deleted can remain in one for up to about 12 months.
 
-## Deleting your information
+## Your rights and choices
 
-You can delete your account from your account settings.
+You can:
 
-You can also delete an idea, a message, an expense or a whole trip you own at any time, or leave a trip you are on. Things you added to someone else's trip can stay on it after you leave.
+- **See and correct** most of it yourself, on your trips and your [account page](/me).
+- **Take back a yes** under Privacy choices on your [account page](/me): stop clips playing and delete your food notes. Location, camera, microphone and push are switched off in your browser's or phone's settings.
+- **Turn off emails** on the same page, one kind at a time.
+- **Delete your account** from your account settings. Trips only you are on go with it. On other trips, what you added for the group can stay, and your part of the expenses stays under "Former member" so the sums still work.
+- **Ask for a copy** of your information in a form you can take elsewhere, ask what is kept, ask for a mistake to be fixed, or object to a use.
 
-## Questions
+${PRIVATELY} We'll answer within 30 days. We may first need to check that it's you. Asking is free, and nothing gets worse for you because you asked.
 
-${PRIVATELY}
+If you aren't happy with the answer, you can complain to the [Privacy Commissioner of Canada](https://www.priv.gc.ca/en/), in Quebec to the [Commission d'accès à l'information](https://www.cai.gouv.qc.ca/), or where you live to your own [EU](https://www.edpb.europa.eu/about-edpb/about-edpb/members_en) or [UK](https://ico.org.uk/make-a-complaint/) authority.
 
-If this page changes in a way that matters, the change will be on the [changelog](/changelog).
-`);
+## Age
+
+Gadaboo is for people ${MIN_AGE} and over, and asks for that when you start. If you think someone younger has an account, tell us and it will be deleted. A parent can be on a trip and add a child as a traveller by first name; please don't add more about them than the trip needs.
+
+## Keeping it safe
+
+Connections are encrypted, access to a trip is checked on every request, uploaded files open only through links that run out, and backups are private. If something goes wrong that could seriously harm you, we'll tell you and the authorities as the law requires.
+
+## Changes
+
+The date on this page is the date of the version in force. If it changes in a way that matters, you'll be asked to read it again before you carry on, and it will be on the [changelog](/changelog).
+`, TERMS_VERSION);
 
 export const TERMS = page("/terms", "Terms", "The plain-language terms for using Gadaboo: what it is for, what to check yourself, and what isn't allowed.", `
-Gadaboo is a free tool for planning trips with other people. By using it you agree to what is on this page.
+Gadaboo is a free tool for planning trips with other people. You agree to this page when you start as a guest or make an account.${OPERATOR ? ` It is an agreement between you and ${OPERATOR}, who runs Gadaboo.` : ""}
+
+## Who can use it
+
+You have to be ${MIN_AGE} or over. If the law where you live asks for a parent's permission at your age, you need that too.
 
 ## What Gadaboo is, and isn't
 
@@ -106,7 +201,7 @@ Keep your sign-in to yourself, and give an email address you can be reached at. 
 
 What you write and upload stays yours. You let Gadaboo store it, show it to the people on your trip, and send it to the services listed under [privacy](/privacy), so that the features you use can work. If you list a trip under Popular trips, anyone can see it and copy it.
 
-Only add things you have the right to share. That includes other people's details: ask before you put a friend's booking on a trip.
+Only add things you have the right to share. That includes other people's details: ask before you put a friend's booking, passport or phone number on a trip.
 
 ## What isn't allowed
 
@@ -131,8 +226,8 @@ Gadaboo's source code is [public](${REPO_URL}), under the licence in that reposi
 
 ## Changes and contact
 
-If these terms change, the date on this page changes with them. For questions, see [support](/support).
-`);
+If these terms change in a way that matters, you'll be asked to agree again before you carry on. The date on this page is the date of the version in force. You can stop using Gadaboo and delete your account at any time. For questions, see [support](/support).
+`, TERMS_VERSION);
 
 export const SUPPORT = page("/support", "Support", "How to get help with Gadaboo, report a problem, or ask for your data to be removed.", `
 ## Get in touch
@@ -156,6 +251,10 @@ Look at the trip's **Inbox**. An email from an address that isn't on a member's 
 ### A place, price or visa rule is wrong
 
 Tell us which one, with a link to a page that has it right if you can.
+
+### I want to delete my account, or get a copy of my data
+
+Delete your account from your [account page](/me). For a copy of your data, write to us as above; the [privacy policy](/privacy) says how it works.
 
 ### I want to delete a trip
 

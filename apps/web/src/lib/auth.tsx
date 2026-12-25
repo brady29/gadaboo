@@ -1,6 +1,6 @@
 "use client";
 
-import { PLACEHOLDER_NAME, type AuthToken, type BookingProviderInfo, type ClaimResult, type Me, type TripListItem } from "@gadaboo/contracts";
+import { PLACEHOLDER_NAME, TERMS_VERSION, type AuthToken, type BookingProviderInfo, type ClaimResult, type Me, type TripListItem } from "@gadaboo/contracts";
 import { keys } from "./query-keys";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -64,7 +64,9 @@ interface AuthContextValue {
   canCreateAccount: boolean;
   signInDev(name: string, email?: string): Promise<void>;
   signInDemo(): Promise<void>;
-  /** Start as a guest on this device (with Turnstile's token when the API asks for one). */
+  /** Records that they agree to the terms and are old enough. */
+  agree(): Promise<void>;
+  /** Start as a guest on this device; the button that calls this says that starting is agreeing (with Turnstile's token when the API asks for one). */
   startAsGuest(turnstileToken?: string): Promise<void>;
   /** Signed in as a guest: nothing is kept until they sign up. */
   isGuest: boolean;
@@ -276,8 +278,13 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
         if (me?.guest && localToken) await api<ClaimResult>("/auth/claim", { method: "POST", token: next.token, body: { guestToken: localToken } });
         adoptToken(next);
       },
+      async agree() {
+        const user = await api<Me>("/me/agreement", { method: "POST", body: { version: TERMS_VERSION, oldEnough: true } });
+        storage.set(ME_KEY, JSON.stringify(user));
+        setMe(user);
+      },
       async startAsGuest(turnstileToken) {
-        adoptToken(await api<AuthToken>("/auth/guest", { method: "POST", body: turnstileToken ? { turnstileToken } : {} }));
+        adoptToken(await api<AuthToken>("/auth/guest", { method: "POST", body: { agreed: TERMS_VERSION, ...(turnstileToken ? { turnstileToken } : {}) } }));
       },
       isGuest,
       claimError,

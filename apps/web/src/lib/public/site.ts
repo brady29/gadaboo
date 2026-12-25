@@ -12,6 +12,9 @@ export const SITE_DESCRIPTION =
 /** The project's public repository: its issues are the contact of last resort when no support address is set. */
 export const REPO_URL = "https://github.com/brady29/gadaboo";
 
+/** Who runs this site, for the privacy and terms pages: a person's or company's name in NEXT_PUBLIC_OPERATOR_NAME. */
+export const operatorName = (name = process.env.NEXT_PUBLIC_OPERATOR_NAME): string | null => name?.trim() || null;
+
 /** Where someone writes for help: NEXT_PUBLIC_SUPPORT_EMAIL when the owner set one, otherwise the repository's issues. */
 export function supportContact(email = process.env.NEXT_PUBLIC_SUPPORT_EMAIL): { href: string; label: string; email: boolean } {
   const address = email?.trim();

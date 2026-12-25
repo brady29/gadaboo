@@ -83,6 +83,22 @@ describe("starting as a guest", () => {
 });
 
 describe("signing up keeps everything", () => {
+  it("doesn't give an account a second veto on a trip both were on", async () => {
+    const g = await newGuest();
+    const trip = (await g.api.post<{ id: string }>("/trips", { name: "Both on it", startDate: "2027-08-01" })).body.id;
+    const add = async (title: string) => (await g.api.post<LibraryActivity>("/activities", { tripId: trip, cityCode: "TYO", title })).body.id;
+    const [a, b, c] = [await add("First idea"), await add("Second idea"), await add("Third idea")];
+    const ben = await signIn(h.app, "Claiming Ben");
+    await h.db.query("MATCH (u:User {id: $id}), (t:Trip {id: $trip}) CREATE (u)-[:MEMBER_OF {role: 'editor'}]->(t)", { id: ben.id, trip });
+    expect((await ben.api.put(`/activities/${a}/vote`, { value: -1, strong: true })).status).toBe(200);
+    expect((await g.api.put(`/activities/${b}/vote`, { value: -1, strong: true })).status).toBe(200);
+    expect((await g.api.put(`/activities/${c}/vote`, { value: 1, strong: true })).status).toBe(200);
+    expect((await ben.api.post<ClaimResult>("/auth/claim", { guestToken: g.token })).body.votes).toBe(2);
+    const mine = (await ben.api.get<LibraryActivity[]>(`/trips/${trip}/activities`)).body;
+    const vote = (id: string) => { const x = mine.find((i) => i.id === id)!; return [x.myVote, x.myStrong ?? false]; };
+    expect([vote(a), vote(b), vote(c)]).toEqual([[-1, true], [-1, false], [1, true]]);
+  });
+
   it("moves the guest's trips, ideas, votes, comments, expenses, to-dos and taste to the account", async () => {
     const g = await newGuest();
     const trip = (await g.api.post<{ id: string }>("/trips", { name: "Guest trip", startDate: "2027-08-01" })).body.id;

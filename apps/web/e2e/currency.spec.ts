@@ -21,7 +21,7 @@ test.beforeAll(async ({ request }) => {
   tripId = trip.id;
   view = await api<RouteView>(request, "get", `/routes/${trip.routeId}`);
   view = await api<RouteView>(request, "patch", `/stops/${view.stops[0]!.id}`, { stayCadPerNight: 200, version: view.route.version });
-  await api<LibraryActivity>(request, "post", `/trips/${tripId}/activities`, { cityCode: "TYO", title: "Last breakfast", costCad: 90 });
+  await api<LibraryActivity>(request, "post", "/activities", { tripId, cityCode: "TYO", title: "Last breakfast", costCad: 90 });
 });
 
 async function open(browser: Browser, locale: string, timezoneId: string) {

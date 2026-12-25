@@ -399,6 +399,7 @@ function TripLinks({ tripId, routeId, path, open }: { tripId: string; routeId?: 
         ],
   };
   const itinerary: NavEntry = { href: `${base}/itinerary${route ? `?route=${encodeURIComponent(route.id)}` : ""}`, label: "Itinerary", active: at("itinerary") || at("print") };
+  const onTrip = tripIsOn(trip.data?.trip.startDate, route?.returnDate, localToday());
   // The pages for the days themselves. They were only reachable from Home's "More for this trip", so on the road
   // (where Today is the page you want) it took a trip to Home first.
   const days: NavSection = {
@@ -408,7 +409,8 @@ function TripLinks({ tripId, routeId, path, open }: { tripId: string; routeId?: 
     items: [
       // A stay or a day trip has its itinerary up in Overview already.
       ...(tour ? [itinerary] : []),
-      page("today", "Today"),
+      // While the trip is on, Today is pinned at the top of the menu instead.
+      ...(onTrip ? [] : [page("today", "Today")]),
       page("todos", "To-dos"),
     ],
   };
@@ -434,12 +436,11 @@ function TripLinks({ tripId, routeId, path, open }: { tripId: string; routeId?: 
   };
   const sections = [overview, days, bookings, ready, explore];
   // The camera (feature 8) sits in the menu while the trip is on: from its start to the current route's return.
-  const today = localToday();
-  const onTrip = tripIsOn(trip.data?.trip.startDate, route?.returnDate, today);
   const { shown, toggle } = useSections(sections.find((s) => s.items.some((i) => i.active))?.id);
   const group = (s: NavSection) => <NavGroup section={s} open={open} shown={Boolean(shown[s.id])} onToggle={() => toggle(s.id)} />;
   return (
     <nav aria-label="Trip" className="grid gap-1">
+      {onTrip ? <NavItem {...page("today", "Today")} icon={SunIcon} open={open} /> : null}
       {group(overview)}
       <NavItem {...page("swipe", "Gadaboo Taste")} icon={CardsIcon} open={open} />
       <ChatLink tripId={tripId} active={at("chat")} open={open} />

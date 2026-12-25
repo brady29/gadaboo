@@ -180,10 +180,10 @@ test("the menu sorts the pages into dropdowns and remembers which are open", asy
   await expect(menu.getByRole("link", { name: "Map", exact: true })).toBeVisible();
   await expect(menu.getByRole("link", { name: "Gadaboo Taste", exact: true })).toBeVisible();
   await expect(menu.getByRole("link", { name: "Booked", exact: true })).toHaveCount(0);
-  // Today is there only while the trip is on (pinned in on-the-road.spec.ts); to-dos sit under Getting ready.
+  // Today is there only while the trip is on (pinned in on-the-road.spec.ts); to-dos sit with the days.
   for (const gone of ["Today", "Itinerary", "To-dos", "Swipe ideas"]) await expect(menu.getByRole("link", { name: gone, exact: true })).toHaveCount(0);
   await menu.getByRole("button", { name: "Getting ready", exact: true }).click();
-  for (const there of ["To-dos", "Packing", "Documents"]) await expect(menu.getByRole("link", { name: there, exact: true })).toBeVisible();
+  for (const there of ["Packing", "Documents"]) await expect(menu.getByRole("link", { name: there, exact: true })).toBeVisible();
   await menu.getByRole("button", { name: "Getting ready", exact: true }).click();
 
   // The days' own pages have a dropdown of their own (they used to be reachable only from Home).

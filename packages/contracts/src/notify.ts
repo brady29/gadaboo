@@ -125,6 +125,7 @@ export type NativePushBody = z.infer<typeof nativePushBody>;
 
 /** POST /me/push-subscriptions: a browser's subscription, or the native app's device token. */
 export const pushRegisterBody = z.union([nativePushBody, pushSubscriptionBody]);
+export type PushRegisterBody = z.input<typeof pushRegisterBody>;
 
 /** How a native device token is stored, in the place a browser's endpoint goes ("fcm:<token>"). */
 export const nativeEndpoint = (kind: NativePushKind, token: string) => `${kind}:${token}`;

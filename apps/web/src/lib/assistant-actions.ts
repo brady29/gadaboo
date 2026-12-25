@@ -14,7 +14,7 @@ import { keys, refreshAfter } from "./query-keys";
  * changes, so whoever makes one refreshes what it touched.)
  */
 
-type Cache = Pick<QueryClient, "setQueryData" | "invalidateQueries">;
+type Cache = Pick<QueryClient, "setQueriesData" | "invalidateQueries">;
 
 /**
  * Where a Proposal is shown: in my conversation with the Assistant, or on a card in trip chat. That decides which
@@ -41,7 +41,7 @@ const threadIsOutOfDate = (qc: Cache, tripId: string) => void qc.invalidateQueri
 export async function decideProposal(qc: Cache, place: ProposalPlace, proposal: AssistantProposal, action: "apply" | "dismiss"): Promise<AssistantProposal> {
   const tripId = place.in === "chat" ? place.message.tripId : place.tripId;
   const id = encodeURIComponent(proposal.id);
-  const inThread = (p: AssistantProposal) => qc.setQueryData<AssistantThread>(keys.assistantThread(tripId), (old) => withProposal(old, p));
+  const inThread = (p: AssistantProposal) => qc.setQueriesData<AssistantThread>({ queryKey: keys.assistantThread(tripId) }, (old) => withProposal(old, p));
   let next: AssistantProposal;
   try {
     if (place.in === "assistant") {
@@ -88,7 +88,7 @@ export async function undoChangeSet(qc: Cache, tripId: string, changeSetId: stri
     threadIsOutOfDate(qc, tripId);
     throw e;
   }
-  qc.setQueryData<AssistantThread>(keys.assistantThread(tripId), (old) => withChangeUndone(old, changeSetId, res.changeSet.undoneAt ?? new Date().toISOString()));
+  qc.setQueriesData<AssistantThread>({ queryKey: keys.assistantThread(tripId) }, (old) => withChangeUndone(old, changeSetId, res.changeSet.undoneAt ?? new Date().toISOString()));
   refreshAfter(qc, { kind: "changeSet", tripId });
   return res;
 }

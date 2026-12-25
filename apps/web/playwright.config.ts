@@ -7,7 +7,10 @@ import { defineConfig, devices } from "@playwright/test";
  */
 const API_PORT = 8081;
 const WEB_PORT = 3100;
+const AGENT_API_PORT = 8082;
 export const E2E_API_URL = `http://localhost:${API_PORT}`;
+/** The same API and graph with the agent on, answering from a script (apps/api/test/agent-server.ts). */
+export const E2E_AGENT_API_URL = `http://localhost:${AGENT_API_PORT}`;
 export const E2E_OWNER_INVITE = "e2e-owner-invite-token";
 /** The data pipeline's golden bundle (Tokyo and Osaka places), put in the graph by the real load job. */
 export const E2E_BUNDLES = fileURLToPath(new URL("../../pipelines/tests/fixtures/expected/bundle", import.meta.url));
@@ -77,6 +80,14 @@ export default defineConfig({
       env: apiEnv,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
+    },
+    // Started after the one above has made the graph ready.
+    {
+      command: "pnpm --dir ../api exec tsx test/agent-server.ts",
+      url: `${E2E_AGENT_API_URL}/health`,
+      env: { ...apiEnv, PORT: String(AGENT_API_PORT), ASSISTANT_ENABLED: "true" },
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
     },
     {
       command: process.env.CI ? `pnpm build && pnpm exec next start --port ${WEB_PORT}` : `pnpm exec next dev --port ${WEB_PORT}`,

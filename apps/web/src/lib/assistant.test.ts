@@ -14,6 +14,8 @@ describe("diffKind", () => {
 describe("agent changes", () => {
   const card = { changeSetId: "cs_1", routeId: "r", summary: "Added Chengdu for 2 nights after Chongqing.", lines: [], diffs: [], status: "applied" as const, via: "agent" as const };
   const thread = {
+    chatId: "main",
+    title: null,
     enabled: true,
     reason: null,
     dailyLimit: 30,

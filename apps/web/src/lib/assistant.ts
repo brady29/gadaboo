@@ -90,6 +90,3 @@ export function diffKind(row: AssistantDiffRow): DiffKind {
   if (row.after === null) return "removed";
   return row.before === row.after ? "same" : "changed";
 }
-
-/** Where the panel remembers whether it was opened full screen. */
-export const EXPANDED_KEY = "trippr-agent-expanded";

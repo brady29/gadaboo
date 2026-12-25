@@ -20,6 +20,11 @@ import { useTrip, useTrips } from "@/lib/queries";
 import { routeHref, tripContext, tripTile } from "@/lib/routes";
 import { applyTheme, readTheme, type ThemeChoice } from "@/lib/theme";
 import { Wordmark } from "./brand";
+import { Popover } from "./popover";
+import { ChatMenu } from "./agent/chat-menu";
+import { ChatMenuContext } from "./agent/menu-context";
+import { agentPath } from "@/lib/agent-chats";
+import { useFold } from "@/lib/use-fold";
 import { cameraHref, tripIsOn } from "@/lib/camera";
 import { onAppLink, onNativeNotificationTap } from "@/lib/native";
 import { BellIcon, CameraIcon, CardsIcon, ChatIcon, CheckIcon, CompassIcon, DatabaseIcon, DownIcon, HomeIcon, InboxIcon, InfoIcon, LogOutIcon, MonitorIcon, MoonIcon, PanelIcon, SuitcaseIcon, SunIcon, TicketIcon } from "./icons";
@@ -31,6 +36,7 @@ const ChatPanel = dynamic(() => import("./chat-panel").then((m) => m.ChatPanel),
 type Icon = ComponentType<SVGProps<SVGSVGElement>>;
 
 const FOLD_KEY = "trippr.nav";
+const CHATS_FOLD_KEY = "trippr.agent.chats";
 const SECTIONS_KEY = "trippr.nav.sections";
 const PHONE = "(max-width: 767px)";
 
@@ -41,97 +47,6 @@ const initials = (name: string) =>
     .slice(0, 2)
     .map((w) => w[0]!.toUpperCase())
     .join("");
-
-/**
- * Open (icons and labels) or folded (icons only). On a laptop the choice is
- * remembered; on a phone the menu starts folded and slides out over the page.
- */
-function useFold() {
-  const [phone, setPhone] = useState(false);
-  const [open, setOpen] = useState(true);
-  useEffect(() => {
-    const mq = window.matchMedia(PHONE);
-    const sync = () => {
-      setPhone(mq.matches);
-      if (mq.matches) {
-        setOpen(false);
-        return;
-      }
-      let saved: string | null = null;
-      try {
-        saved = localStorage.getItem(FOLD_KEY);
-      } catch {
-        // Storage can be blocked; fall back to open.
-      }
-      setOpen(saved !== "in");
-    };
-    sync();
-    mq.addEventListener("change", sync);
-    return () => mq.removeEventListener("change", sync);
-  }, []);
-  const set = useCallback((next: boolean) => {
-    setOpen(next);
-    if (window.matchMedia(PHONE).matches) return;
-    try {
-      localStorage.setItem(FOLD_KEY, next ? "out" : "in");
-    } catch {
-      // Not remembered this time.
-    }
-  }, []);
-  return { phone, open, set };
-}
-
-/** A small menu that opens beside its button; fixed so the scrolling sidebar can't clip it. */
-function Popover({
-  anchor,
-  onClose,
-  label,
-  children,
-  align = "top",
-}: {
-  anchor: HTMLElement | null;
-  onClose: () => void;
-  label: string;
-  children: ReactNode;
-  align?: "top" | "bottom";
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
-  useEffect(() => {
-    if (!anchor) return;
-    const r = anchor.getBoundingClientRect();
-    const left = Math.min(r.right + 8, window.innerWidth - 272);
-    setPos(align === "top" ? { left, top: Math.max(8, r.top) } : { left, bottom: Math.max(8, window.innerHeight - r.bottom) });
-    const onDown = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node) && !anchor.contains(e.target as Node)) onClose();
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onClose();
-        anchor.focus();
-      }
-    };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [anchor, align, onClose]);
-  if (!pos) return null;
-  return (
-    <div
-      ref={ref}
-      role="menu"
-      aria-label={label}
-      // It opens to the right of its button, so it grows out of that side.
-      style={{ ...pos, ["--grow-from" as string]: align === "top" ? "top left" : "bottom left" }}
-      className="grow-in fixed z-50 max-h-[80dvh] w-64 overflow-y-auto rounded-xl border border-board-3 bg-board-2 p-1.5 text-sm text-amber-soft shadow-2xl"
-    >
-      {children}
-    </div>
-  );
-}
 
 function MenuHeading({ children }: { children: ReactNode }) {
   return <div className="px-2.5 pb-1 pt-3 text-xs text-amber-soft">{children}</div>;
@@ -740,7 +655,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     const stops = [onAppLink(go), onNativeNotificationTap(go)];
     return () => stops.forEach((stop) => stop());
   }, [router]);
-  const fold = useFold();
+  // The agent's full page has the chat list in place of this menu, folded on its own.
+  const onAgent = agentPath(path);
+  const mainFold = useFold(FOLD_KEY, PHONE);
+  const chatsFold = useFold(CHATS_FOLD_KEY, PHONE);
+  const fold = onAgent ? chatsFold : mainFold;
   const { phone, set } = fold;
 
   // On a phone, following a link closes the menu.
@@ -760,7 +679,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     );
   }
   return (
-    <div className="flex min-h-dvh">
+    <div className={onAgent ? "flex h-dvh overflow-hidden" : "flex min-h-dvh"}>
       {/* First in the tab order: without it, a keyboard goes through the whole menu before reaching any page. */}
       <a
         href="#page"
@@ -777,16 +696,20 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         Skip to the page
       </a>
-      <Sidebar open={fold.open} phone={phone} onFold={() => set(!fold.open)} path={path} />
+      {onAgent ? (
+        <ChatMenu fold={fold} path={path} account={<AccountMenu open />} />
+      ) : (
+        <Sidebar open={fold.open} phone={phone} onFold={() => set(!fold.open)} path={path} />
+      )}
       {phone && fold.open ? (
         <button aria-label="Close menu" className="stage-backdrop fixed inset-0 z-30 bg-board/50" onClick={() => set(false)} />
       ) : null}
-      <div className={`min-w-0 flex-1 ${phone ? "pl-14 print:pl-0" : ""}`}>
+      <div className={onAgent ? "flex min-w-0 flex-1 flex-col" : `min-w-0 flex-1 ${phone ? "pl-14 print:pl-0" : ""}`}>
         <OfflineBanner />
         <GuestBanner />
         <SignUpSheet />
         <OfflineManager />
-        {children}
+        {onAgent ? <ChatMenuContext.Provider value={fold}>{children}</ChatMenuContext.Provider> : children}
       </div>
     </div>
   );

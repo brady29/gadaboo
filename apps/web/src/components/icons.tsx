@@ -309,3 +309,28 @@ export const MicIcon = (p: P) => (
     <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
   </svg>
 );
+export const MoreIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth={3} />
+  </svg>
+);
+export const SendIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M12 19V5M6 11l6-6 6 6" />
+  </svg>
+);
+export const StopIcon = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" />
+  </svg>
+);
+export const RetryIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6" />
+  </svg>
+);
+export const BackIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M19 12H5M11 6l-6 6 6 6" />
+  </svg>
+);

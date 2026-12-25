@@ -11,7 +11,7 @@ import { MicIcon, XIcon } from "./icons";
  * to start and tap again to send, for people who can't hold. Clips stop by themselves at 30 seconds. The browser asks
  * for the microphone only on the first press; if it was refused, the button says how to turn it back on.
  */
-export function VoiceButton({ onClip, disabled = false, label = "Hold to talk" }: { onClip: (clip: Clip) => void; disabled?: boolean; label?: string }) {
+export function VoiceButton({ onClip, disabled = false, label = "Hold to talk", quiet = false }: { onClip: (clip: Clip) => void; disabled?: boolean; label?: string; /** Without a frame, for inside a message box. */ quiet?: boolean }) {
   const [state, setState] = useState<"idle" | "starting" | "recording">("idle");
   const [problem, setProblem] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
@@ -115,7 +115,7 @@ export function VoiceButton({ onClip, disabled = false, label = "Hold to talk" }
         data-testid="voice-button"
         data-state={state}
         className={`grid h-11 min-w-11 touch-none select-none place-items-center rounded-lg border px-2 transition-colors disabled:opacity-50 ${
-          busy ? "border-err bg-err text-white" : "border-line bg-paper text-ink hover:border-ink-faint"
+          busy ? "border-err bg-err text-white" : quiet ? "border-transparent text-ink-soft hover:bg-paper-2 hover:text-ink" : "border-line bg-paper text-ink hover:border-ink-faint"
         }`}
         onContextMenu={(e) => e.preventDefault()}
         onPointerDown={(e) => {

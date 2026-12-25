@@ -12,11 +12,26 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("the pending answer", () => {
   it("starts with the typed question and nothing back yet", () => {
-    expect(pendingAnswer("Which days are free?")).toEqual({ question: "Which days are free?", listening: false, photo: null, text: "", tools: [], error: null, done: null });
+    expect(pendingAnswer("Which days are free?")).toEqual({ question: "Which days are free?", listening: false, files: [], retry: false, text: "", tools: [], error: null, done: null });
   });
 
-  it("shows the photo sent with a question", () => {
-    expect(pendingAnswer("What is this?", { photo: "blob:1" })).toMatchObject({ question: "What is this?", input: "photo", photo: "blob:1", listening: false });
+  it("shows the files sent with a question, then keeps them as the server stored them", () => {
+    const files = [{ name: "sign.jpg", kind: "image" as const, bytes: 9, url: "blob:1" }];
+    const asked = pendingAnswer("What is this?", { files });
+    expect(asked).toMatchObject({ question: "What is this?", input: "photo", files, listening: false });
+    expect(pendingAnswer("This?", { files: [{ name: "t.pdf", kind: "pdf", bytes: 9, url: null }] }).input).toBeUndefined();
+    const question: AssistantTurn = { role: "user", text: "What is this?", at: "", input: "photo", attachments: [{ fileId: "f1", name: "sign.jpg", kind: "image", bytes: 9 }] };
+    const done = afterEvent(asked, { type: "done", turn: answerTurn(), question, usedToday: 2 });
+    expect(withAnswer(thread(), done)!.turns[0]).toBe(question);
+  });
+
+  it("puts a second try in place of the last answer, unless nothing came of it", () => {
+    const before = thread([{ role: "user", text: "One", at: "" }, answerTurn({ text: "First go." })]);
+    const again = pendingAnswer("One", { retry: true });
+    const done = afterEvent(again, { type: "done", turn: answerTurn({ text: "Second go." }), usedToday: 2 });
+    expect(withAnswer(before, done)!.turns.map((t) => t.text)).toEqual(["One", "Second go."]);
+    const failed = afterEvent(again, { type: "done", turn: answerTurn({ text: "", error: "Busy." }), usedToday: 2 });
+    expect(withAnswer(before, failed)!.turns.map((t) => t.text)).toEqual(["One", "First go."]);
   });
 
   it("builds up from the transcript, then the text, then the finished turn", () => {

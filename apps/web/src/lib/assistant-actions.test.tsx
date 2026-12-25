@@ -241,3 +241,15 @@ describe("a card's busy and error state", () => {
     expect(result.current.error).toBeNull();
   });
 });
+
+describe("a Proposal held in one of several chats", () => {
+  it("shows its new state in every cached copy of that chat", async () => {
+    const { qc } = seeded();
+    const copy = qc.getQueryData<AssistantThread>(keys.assistantThread(T))!;
+    qc.setQueryData(keys.agentChat(T, "latest"), copy);
+    qc.setQueryData(keys.agentChat(T, "abc"), copy);
+    answers(json({ proposal: { ...open, status: "dismissed" } }));
+    await decideProposal(qc, { in: "assistant", tripId: T }, open, "dismiss");
+    for (const id of ["latest", "abc"]) expect(qc.getQueryData<AssistantThread>(keys.agentChat(T, id))!.turns[0]!.proposals![0]!.status).toBe("dismissed");
+  });
+});

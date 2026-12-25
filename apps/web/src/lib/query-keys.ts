@@ -80,7 +80,11 @@ export const keys = {
   todos: (tripId: string) => ["todos", tripId] as const,
   chat: (tripId: string) => ["chat", tripId] as const,
   chatUnread: (tripId: string) => ["chat-unread", tripId] as const,
-  /** My conversation with the Assistant on a Trip. */
+  /** My chats with the Assistant on every Trip (the list). */
+  agentChats: ["agent-chats"] as const,
+  /** One of those chats, or "latest" for whichever that is. Under its Trip's prefix, so a change reaches them all. */
+  agentChat: (tripId: string, chatId: string) => ["assistant", tripId, chatId] as const,
+  /** All my chats with the Assistant on a Trip (a prefix). */
   assistantThread: (tripId: string) => ["assistant", tripId] as const,
   /** The Trip's history of Member actions made through the Assistant. */
   changeSets: (tripId: string) => ["changesets", tripId] as const,

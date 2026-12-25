@@ -1,15 +1,11 @@
-import { clerkMiddleware } from "@clerk/nextjs/server";
-import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 
-/**
- * The proxy (Next 16's name for middleware). Clerk's runs only when Clerk is configured. Without keys
- * (local development, CI, the demo) every request passes straight through.
- */
-const clerkEnabled = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY && process.env.CLERK_SECRET_KEY);
-const clerk = clerkEnabled ? clerkMiddleware() : null;
-
-export default function proxy(req: NextRequest, event: NextFetchEvent) {
-  return clerk ? clerk(req, event) : NextResponse.next();
+/** SAMPLE BRANCH ONLY: the sample holds the agent page, so every other page goes there. */
+export default function proxy(req: NextRequest) {
+  const { pathname } = req.nextUrl;
+  if (/^\/trips\/(japan|portugal)\/agent(\/|$)/.test(pathname)) return NextResponse.next();
+  const trip = /^\/trips\/(japan|portugal)(\/|$)/.exec(pathname)?.[1] ?? "japan";
+  return NextResponse.redirect(new URL(`/trips/${trip}/agent`, req.url));
 }
 
 export const config = {

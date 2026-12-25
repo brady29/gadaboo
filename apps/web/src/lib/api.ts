@@ -1,4 +1,5 @@
 import type { ApiError as ApiErrorBody, ErrorCode } from "@gadaboo/contracts";
+import { sampleFetch } from "./sample-api";
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080").replace(/\/$/, "");
 
@@ -40,7 +41,8 @@ export async function request(path: string, init: RequestInit = {}, explicitToke
   if (init.body !== undefined && !(typeof FormData !== "undefined" && init.body instanceof FormData)) headers.set("content-type", "application/json");
   let res: Response;
   try {
-    res = await fetch(`${API_URL}${path}`, { ...init, headers });
+    // SAMPLE BRANCH ONLY: answered in the browser, never sent anywhere.
+    res = await sampleFetch(path, { ...init, headers });
   } catch {
     throw new ApiError(0, "network", "I can't reach the server. Check your connection and try again.");
   }

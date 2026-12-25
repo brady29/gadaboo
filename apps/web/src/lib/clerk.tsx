@@ -3,7 +3,8 @@
 import dynamic from "next/dynamic";
 import type { ReactNode } from "react";
 
-export const CLERK_KEY = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ?? "";
+// SAMPLE BRANCH ONLY: no accounts, so Clerk is never loaded.
+export const CLERK_KEY: string = "";
 
 // Clerk's code (about 60 KB compressed) loads only where Clerk is set up. The key is fixed when the app is built, so
 // without one these are never loaded. With one they are drawn on the server and their code is preloaded.

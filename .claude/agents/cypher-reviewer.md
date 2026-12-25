@@ -31,7 +31,7 @@ Start from the changes you were given, or `git diff $(git merge-base origin/main
    - A map built from a missing `OPTIONAL MATCH` can be null or a map of nulls (see `present()` in `repositories/util.ts`).
    - Neo4j won't mix an aggregate with variables it isn't grouped by.
 
-3. **Access.** Most writes match by id alone. The route that calls the query says who may call it, in the `access` of its route config, and the app runs that guard before the handler. Trace each new or changed query to its route and read its `access`. For `own`, find the check in the handler or the service it calls (`ctx.guards`, or a query that returns the member's role such as `todos/get` or `cypher/access/*-role`) and confirm it runs before the write. Confirm the check asks for the right role, and is for the same trip as the id being changed. Lists must be limited to the trip or user.
+3. **Access.** Most writes match by id alone. The route that calls the query says who may call it, in the `access` of its route config, and the app runs that guard before the handler. Trace each new or changed query to its route and read its `access`. For `own`, find the check in the handler or the service it calls (`ctx.guards`, or a query that returns the member's role such as `todos/get` or `cypher/access/*-role`) and confirm it runs before the write. Confirm the check asks for the right role, and is for the same trip as the id being changed. A guarded route declares only its first check, so if the request names a second id, find the guard on that id in the handler, as `POST /bookings/checkout` has for its Stop. Lists must be limited to the trip or user.
 
 4. **Deletes.** What hangs off a deleted node goes too, and anything another trip shares stays.
 

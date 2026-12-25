@@ -411,6 +411,7 @@ describe("a route that declares nothing", () => {
     // Only the CORS plugin's own catch-all may declare nothing.
     ["another OPTIONS route", (app) => app.options("/something", async () => "x"), "OPTIONS /something"],
     ["a catch-all for another method", (app) => app.get("*", async () => "x"), "GET *"],
+    ["a catch-all for OPTIONS and another method", (app) => app.route({ method: ["OPTIONS", "GET"], url: "*", handler: async () => "x" }), "OPTIONS,GET *"],
   ])("can't be registered: %s", async (_what, extraRoutes, route) => {
     expect(await outcome(extraRoutes)).toBe(`${route} declares no access`);
   });

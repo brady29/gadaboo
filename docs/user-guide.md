@@ -68,7 +68,7 @@ Once you're spending, **Bookings → Expenses** tracks who paid what in any curr
 
 The trip's **Home** changes as the trip gets closer. **Next up** lists up to three things for you to do now: a date to fix, the next thing to book, ideas to vote on, your to-dos, money to settle. In the last week your first ticket is at the top; on the road it's today's tickets with their references, today's plans and tonight's hotel; afterwards it's who pays whom.
 
-Below that are the **Itinerary** (day by day, with a calendar feed and a printable copy), **Today** (one whole day on a page), **To-dos** (passports, passes, who still has to do what), your bookings, **Expenses** and **Guides**. **Save for offline** keeps the itinerary, bookings and expenses on your phone: owners find it in **Trip settings** on Home until the last week, when it moves out in front. **Ask about this trip** answers questions from the trip and can suggest changes for you to apply.
+Below that are the **Itinerary** (day by day, with a calendar feed and a printable copy), **Today** (one whole day on a page), **To-dos** (passports, passes, who still has to do what), your bookings, **Expenses** and **Guides**. **Save for offline** keeps the itinerary, bookings and expenses on your phone: owners find it in **Trip settings** on Home until the last week, when it moves out in front. **Gadaboo agent** answers questions about the trip and can change it for you: small changes come with an **Undo**, bigger ones wait for your OK. Open it to the full page to keep several chats per trip, add photos or PDFs (a booking in one can be saved to the trip) and see the plan beside the chat. Your chats are private to you.
 
 ## Words you'll see
 

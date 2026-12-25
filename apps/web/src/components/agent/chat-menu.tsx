@@ -95,7 +95,7 @@ export function ChatMenu({ fold, path, account }: { fold: Fold; path: string; ac
                 <DownIcon className={`h-4 w-4 shrink-0 text-amber-soft transition-transform duration-150 ${unfolded ? "" : "-rotate-90"}`} />
               </button>
               {unfolded ? (
-                <ul className="mb-2.5 grid gap-px">
+                <ul className="mb-2.5 grid grid-cols-1 gap-px">
                   {mine.map((chat) => (
                     <ChatRow key={chat.id} chat={chat} current={trip.id === tripId && chat.id === chatId} onOpen={() => phone && set(false)} />
                   ))}

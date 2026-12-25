@@ -76,7 +76,7 @@ export function Composer({ chat, autoFocus = false }: { chat: AgentChatView; aut
             e.preventDefault();
             take(e.clipboardData.files);
           }}
-          className="block max-h-[200px] w-full resize-none bg-transparent px-2.5 py-2 text-base leading-normal text-ink outline-none placeholder:text-ink-faint"
+          className="block max-h-[200px] w-full resize-none bg-transparent px-2.5 py-2 text-base leading-normal text-ink outline-none! placeholder:text-ink-faint"
         />
         <div className="flex items-center gap-0.5">
           <input

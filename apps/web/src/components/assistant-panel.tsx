@@ -67,7 +67,7 @@ export default function AssistantPanel({ tripId, onClose, initialDraft }: { trip
   return (
     <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label="Gadaboo agent">
       <button className="stage-backdrop absolute inset-0 hidden bg-board/40 sm:block" aria-label="Close the Gadaboo agent" onClick={onClose} />
-      <div ref={panel} tabIndex={-1} className="stage-drawer relative flex h-[100dvh] w-full flex-col bg-paper shadow-2xl focus:outline-none sm:max-w-md" data-testid="assistant-panel">
+      <div ref={panel} tabIndex={-1} className="stage-drawer relative flex h-[100dvh] w-full flex-col bg-paper text-ink shadow-2xl focus:outline-none sm:max-w-md" data-testid="assistant-panel">
         <div className="flex items-center gap-1 bg-board py-2 pl-4 pr-2 pt-[max(0.5rem,env(safe-area-inset-top))] text-amber-soft">
           <h2 className="title min-w-0 flex-1 truncate text-xl font-semibold text-amber">Gadaboo agent</h2>
           {canAsk && turns.length ? (
@@ -84,7 +84,7 @@ export default function AssistantPanel({ tripId, onClose, initialDraft }: { trip
         </div>
 
         <div ref={log} className="flex-1 overflow-y-auto overscroll-contain p-4 text-sm leading-relaxed" aria-live="polite" aria-busy={Boolean(pending)}>
-          <div className="grid gap-5">
+          <div className="grid grid-cols-1 gap-5">
             {chat.loading && !latestError ? <Spinner /> : null}
             {latestError || chat.loadError ? <ErrorNote error={latestError ?? chat.loadError} /> : null}
             {data?.reason ? <SwitchedOff reason={data.reason} tripId={tripId} onNavigate={onClose} /> : null}

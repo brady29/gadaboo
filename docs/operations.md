@@ -348,13 +348,13 @@ test".
 ## 8. Uploads
 
 The web can send photos and PDFs to the API as `multipart/form-data`, only on the routes that take them (today:
-`POST /trips/:id/inbox/upload`, up to 3 files of 10 MB, 15 MB together; `POST /seed`, one photo or PDF of 10 MB; `POST /trips/:id/assistant`, one photo or a
-30-second voice clip of 1 MB; `POST /trips/:id/chat`, up to 4 photos; `POST /trips/:id/chat/transcribe`, one voice clip). Everything else keeps the 64 KB JSON
+`POST /trips/:id/inbox/upload`, up to 3 files of 10 MB, 15 MB together; `POST /seed`, one photo or PDF of 10 MB; `POST /trips/:id/assistant`, up to 3 files
+of 10 MB, 15 MB together, or a 30-second voice clip of 1 MB; `POST /trips/:id/chat`, up to 4 photos; `POST /trips/:id/chat/transcribe`, one voice clip). Everything else keeps the 64 KB JSON
 limit. The API checks each file's first bytes against its declared type, refuses PDFs over 20 pages, and passes
 inbox files to Gemini as inline data without keeping them. The browser makes photos smaller first (2048 px, JPEG).
 
-Files Gadaboo keeps (trip chat photos) go to a private bucket and are read through `GET /files/:id`, which checks
-trip membership and answers with a signed URL that works for 5 minutes. Metadata (location, camera) is stripped
+Files Gadaboo keeps (trip chat photos, and the photos and PDFs sent to the agent) go to a private bucket and are
+read through `GET /files/:id`, which checks trip membership (a file sent to the agent opens only for its sender) and answers with a signed URL that works for 5 minutes. Metadata (location, camera) is stripped
 with sharp before a photo is stored.
 
 1. Create the bucket, private, in the API's region, with uniform access:
@@ -426,7 +426,7 @@ and left out). To compare the providers on the agent eval, run `pnpm eval:agent`
 Claude, ChatGPT or an editor. The tools are the agent's own (`src/mcp/server.ts` lists them from
 `services/assistant/tools.ts`), each with a `tripId`, plus `list_trips`, `get_trip` (the snapshot the agent reads) and
 `suggest_changes`. Every call runs as the member through the API's routes, so role checks and private fields behave as
-in the app. `suggest_changes` goes through the agent's checks and writes cards into the member's agent thread: an
+in the app. `suggest_changes` goes through the agent's checks and writes cards into the member's latest agent chat: an
 editor applies them there, and a viewer's become suggestions to post in trip chat. Nothing from an AI app changes the
 plan by itself. A suggestion counts as one agent turn in the AI budget.
 
@@ -611,7 +611,7 @@ other local tokens.
   `GUEST_BLOCKED_ROUTES` in `apps/api/src/services/guests/access.ts`; `requireAccount(user)` does the same inside a
   handler.
 - **Signing up.** The web sends the new account's token to `POST /auth/claim` with the guest token in the body. The
-  guest's memberships (the higher role wins), votes, comments, agent threads, change sets, who made what, to-dos,
+  guest's memberships (the higher role wins), votes, comments, agent chats and their files, change sets, who made what, to-dos,
   expenses (as the ledger merge does) and taste quiz move to the account, and the guest is deleted. Sending it
   again is harmless.
 - **Cleanup.** The daily reminders job (section 5) deletes guests not seen for 30 days, with the trips only they
@@ -637,11 +637,15 @@ editable under "Your taste" on `/me`. Stored as `User.tasteJson` (`GET` and `PUT
 
 ## 15. Trip chat and voice
 
-**Voice and photos in the agent panel** need nothing new: they use the agent's Gemini model. A voice clip (30
+**Voice, photos and PDFs for the agent** need nothing new: they use the agent's Gemini model. A voice clip (30
 seconds at most, recorded in the browser) is sent to Gemini as audio and written out first; the member sees what
 was heard, can tap it to fix and resend, and changes made from it are marked "voice" and keep their Undo. Each voice
-question is one agent turn. A photo of a ticket or hotel booking from an editor is also read the inbox's way (one
-read from `AI_MEMBER_READS`) and offered with "Save as booking"; it waits in the Inbox until saved.
+question is one agent turn. A photo or PDF of a ticket or hotel booking from an editor is also read the inbox's way
+(one read from `AI_MEMBER_READS`) and offered with "Save as booking"; it waits in the Inbox until saved.
+
+**Agent chats** are private to the member: one `AssistantThread` node each, with the turns in it. The conversation a
+member had before there were many is their first chat (id `main`). Files sent in a chat are kept as in section 8 and
+go when the chat is deleted. With kept files off, the agent still reads a file, but it can't be opened again later.
 
 **Trip chat** is off unless `CHAT=on` (a repository variable in production). With it off the Chat tab is hidden and the chat routes answer 404.
 

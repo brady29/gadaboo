@@ -176,7 +176,8 @@ const SECTIONS: Section[] = [
           Below that are the <K>Itinerary</K> (day by day, with a calendar feed and a printable copy), <K>Today</K> (one whole day on a page),{" "}
           <K>To-dos</K> (passports, passes, who still has to do what), your bookings, <K>Expenses</K> and <K>Guides</K>. <K>Save for offline</K> keeps
           the itinerary, bookings and expenses on your phone: owners find it in <K>Trip settings</K> until the last week, when it moves out in front. In <K>Gadaboo agent</K> you can ask me anything about it, and I
-          search the web and Google Flights and can suggest changes for you to approve. <K>Day by day</K> on the route opens the same itinerary.
+          search the web and Google Flights. Small changes I make come with an <K>Undo</K>; bigger ones wait for your OK. Open the full page to keep
+          several private chats per trip, add photos or PDFs, and see the plan beside the chat. <K>Day by day</K> on the route opens the same itinerary.
         </p>
         <p>
           When it&apos;s over, an owner can <K>Archive this trip</K> in <K>Trip settings</K> on the trip home. It moves to <K>Archived</K> on My trips with everything kept, and

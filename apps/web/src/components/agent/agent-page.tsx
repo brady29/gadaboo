@@ -88,7 +88,7 @@ function Chat({ tripId, chatId }: { tripId: string; chatId: string }) {
           aria-live="polite"
           aria-busy={Boolean(pending)}
         >
-          <div className="mx-auto grid max-w-[720px] gap-[26px]">
+          <div className="mx-auto grid max-w-[720px] grid-cols-1 gap-[26px]">
             {chat.loading ? <Spinner /> : null}
             {chat.loadError ? <ErrorNote error={chat.loadError} /> : null}
             {data?.reason ? <SwitchedOff reason={data.reason} tripId={tripId} /> : null}
@@ -168,7 +168,7 @@ function TripPicker({ tripId, name }: { tripId: string; name: string }) {
         aria-haspopup="menu"
         aria-expanded={open}
         data-testid="agent-trip"
-        className="relative inline-flex h-6 max-w-full items-center gap-1 rounded-lg text-[13px] text-ink-soft hover:text-ink max-md:after:absolute max-md:after:-inset-x-2 max-md:after:-bottom-2.5 max-md:after:-top-1 md:h-8 md:px-2 md:hover:bg-paper-2"
+        className="relative inline-flex h-5 max-w-full items-center gap-1 rounded-lg text-[13px] text-ink-soft hover:text-ink max-md:after:absolute max-md:after:-inset-x-2 max-md:after:-bottom-2.5 max-md:after:-top-1 md:h-8 md:px-2 md:hover:bg-paper-2"
       >
         <span className="truncate">{name || "Trip"}</span>
         <DownIcon className="h-3.5 w-3.5 shrink-0" />

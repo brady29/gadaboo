@@ -310,6 +310,8 @@ export const pathQuery = z.object({
     .transform((v) => v === "true" || v === "1"),
 });
 
+export type DevLoginBody = z.input<typeof devLoginBody>;
+export type UpdateMeBody = z.input<typeof updateMeBody>;
 export type CreateTripBody = z.infer<typeof createTripBody>;
 export type PatchTripBody = z.infer<typeof patchTripBody>;
 export type CreateInviteBody = z.input<typeof createInviteBody>;

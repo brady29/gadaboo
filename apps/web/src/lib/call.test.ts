@@ -1,15 +1,19 @@
-import { endpoints, type LibraryActivity, type TripDetail } from "@gadaboo/contracts";
+import { endpoint, endpoints, type LibraryActivity, type SeedResult, type TripDetail } from "@gadaboo/contracts";
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
-import { api, API_URL } from "./api";
-import { call } from "./call";
+import { api, API_URL, ApiError, download, upload } from "./api";
+import { call, callDownload, callUpload, ideaOrGone } from "./call";
 
-// The real api(), watched, so a test can also answer in its place as the component tests do.
+// The real api(), upload() and download(), watched, so a test can also answer in their place as the component tests do.
 vi.mock("./api", async (importOriginal) => {
   const real = await importOriginal<typeof import("./api")>();
-  return { ...real, api: vi.fn(real.api) };
+  return { ...real, api: vi.fn(real.api), upload: vi.fn(real.upload), download: vi.fn(real.download) };
 });
 
 const fetch = vi.fn<typeof globalThis.fetch>();
+
+// Endpoints of the kinds the wrappers for files are for, whatever the table holds.
+const csv = endpoint<{ query?: { from?: string }; answer: Blob }>()("GET", "/trips/:id/expenses.csv");
+const photos = endpoint<{ query?: { via?: string }; body: FormData; answer: string[] }>()("POST", "/trips/:id/inbox/upload");
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -59,6 +63,50 @@ describe("call: an endpoint from the table, called", () => {
   });
 });
 
+describe("files", () => {
+  it("callUpload sends the form through upload(), and answers what the endpoint does", async () => {
+    const form = new FormData();
+    form.append("text", "a note");
+    const seed = await callUpload(endpoints.seed.read, { body: form });
+    expectTypeOf(seed).toEqualTypeOf<SeedResult>();
+    expect(seed).toEqual({ role: "owner" });
+    expect(fetch).toHaveBeenCalledWith(`${API_URL}/seed`, expect.objectContaining({ method: "POST", body: form }));
+
+    const { signal } = new AbortController();
+    vi.mocked(upload).mockResolvedValueOnce(["i1"]);
+    expect(await callUpload(photos, { params: { id: "t/1" }, query: { via: "share sheet" }, body: form, signal })).toEqual(["i1"]);
+    expect(upload).toHaveBeenLastCalledWith("/trips/t%2F1/inbox/upload?via=share%20sheet", form, { signal });
+  });
+
+  it("callDownload fetches the file through download(), with the name to fall back on", async () => {
+    vi.mocked(download).mockResolvedValue(undefined);
+    await callDownload(csv, "expenses.csv", { params: { id: "t/1" }, query: { from: "1 May" } });
+    await callDownload(csv, "expenses.csv", { params: { id: "t1" } });
+    expect(vi.mocked(download).mock.calls).toEqual([
+      ["/trips/t%2F1/expenses.csv?from=1%20May", "expenses.csv"],
+      ["/trips/t1/expenses.csv", "expenses.csv"],
+    ]);
+  });
+});
+
+describe("ideaOrGone: an Idea read back after a write", () => {
+  it("answers the Idea as it is", () => {
+    const idea = { id: "a1" } as LibraryActivity;
+    const kept = ideaOrGone(idea as LibraryActivity | null);
+    expectTypeOf(kept).toEqualTypeOf<LibraryActivity>();
+    expect(kept).toBe(idea);
+  });
+
+  it("throws what the API answers for an Idea that is gone", () => {
+    expect(() => ideaOrGone(null)).toThrow(new ApiError(404, "not_found", "Activity not found"));
+    try {
+      ideaOrGone(null);
+    } catch (error) {
+      expect(error).toMatchObject({ name: "ApiError", status: 404, code: "not_found" });
+    }
+  });
+});
+
 describe("what won't compile", () => {
   it("a call without the parameters the path names, which is refused before anything is sent", async () => {
     // @ts-expect-error params is required
@@ -79,6 +127,22 @@ describe("what won't compile", () => {
       call(endpoints.trips.get, { params: { id: "t1" }, body: {} }),
       // @ts-expect-error the path has no parameters
       call(endpoints.trips.list, { params: { id: "t1" } }),
+      // @ts-expect-error the endpoint answers a file, which is callDownload's
+      call(csv, { params: { id: "t1" } }),
+      // @ts-expect-error a form is callUpload's
+      call(endpoints.seed.read, { body: new FormData() }),
+      // @ts-expect-error the endpoint takes only a form
+      call(photos, { params: { id: "t1" }, body: {} }),
+      // @ts-expect-error the endpoint takes no form
+      callUpload(endpoints.activities.vote, { params: { id: "a1" }, body: new FormData() }),
+      // @ts-expect-error the endpoint takes no body
+      callUpload(endpoints.trips.get, { params: { id: "t1" }, body: new FormData() }),
+      // @ts-expect-error params is required
+      callUpload(photos, { body: new FormData() }),
+      // @ts-expect-error the endpoint doesn't answer a file
+      callDownload(endpoints.trips.get, "trip.txt", { params: { id: "t1" } }),
+      // @ts-expect-error params is required
+      callDownload(csv, "expenses.csv"),
       // The query may be left out when every key in it may.
       call(endpoints.activities.page, { params: { id: "t1" } }),
     ];

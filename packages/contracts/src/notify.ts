@@ -131,6 +131,7 @@ export const nativeEndpoint = (kind: NativePushKind, token: string) => `${kind}:
 
 /** DELETE /me/push-subscriptions: forget this device (a browser by its endpoint, the native app by its token). */
 export const pushUnsubscribeBody = z.union([nativePushBody, z.object({ endpoint: z.string().url().max(1000) })]);
+export type PushUnsubscribeBody = z.input<typeof pushUnsubscribeBody>;
 
 export interface PushPublicKey {
   /** The server's VAPID public key, or null when web push isn't set up here. */

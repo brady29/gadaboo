@@ -8,11 +8,13 @@ import { z } from "zod";
 export const guestSignInBody = z.object({
   turnstileToken: z.string().max(4096).optional(),
 });
+export type GuestSignInBody = z.input<typeof guestSignInBody>;
 
 /** POST /auth/claim, sent with the new account's token: the guest token whose trips move to it. */
 export const claimBody = z.object({
   guestToken: z.string().min(20).max(4096),
 });
+export type ClaimBody = z.input<typeof claimBody>;
 
 /** What POST /auth/claim moved to the account. */
 export interface ClaimResult {

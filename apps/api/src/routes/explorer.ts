@@ -6,7 +6,6 @@ import {
   hubSearchQuery,
   patchAreaBody,
   patchHotelBody,
-  tripQuery,
   voteBody,
   type Area,
   type CreateLegBody,
@@ -34,18 +33,17 @@ export function explorerRoutes(app: FastifyInstance, ctx: AppContext) {
   // --- graph ------------------------------------------------------------------
 
   /** GraphJSON for the trip, one route or one city, with an ETag so refetches are cheap. */
-  app.get("/trips/:id/graph", async (req, reply) => {
+  app.get("/trips/:id/graph", { config: { access: { trip: "viewer" } } }, async (req, reply) => {
     const user = ctx.user(req);
-    const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "viewer");
+    const { tripId } = ctx.granted(req);
     const query = ctx.parse(graphQuery, req.query);
     if (query.scope === "city" && !query.city) throw badRequest("A city scope needs ?city=");
     if (query.routeId) {
       const route = await guards.route(user, query.routeId, "viewer");
-      if (route.tripId !== id) throw notFound("Route");
+      if (route.tripId !== tripId) throw notFound("Route");
     }
     const graph = await buildGraph(repos, {
-      tripId: id,
+      tripId,
       userId: user.id,
       scope: query.scope,
       routeId: query.routeId ?? null,
@@ -146,11 +144,10 @@ export function explorerRoutes(app: FastifyInstance, ctx: AppContext) {
 
   // --- areas ----------------------------------------------------------------
 
-  app.get("/cities/:code/areas", async (req): Promise<Area[]> => {
+  app.get("/cities/:code/areas", { config: { access: { trip: "viewer", from: "query.tripId" } } }, async (req): Promise<Area[]> => {
     const user = ctx.user(req);
+    const { tripId } = ctx.granted(req);
     const { code } = ctx.parse(z.object({ code: cityCode }), req.params);
-    const { tripId } = ctx.parse(tripQuery, req.query);
-    await guards.trip(user, tripId, "viewer");
     return repos.explorer.listAreas(tripId, user.id, { city: code });
   });
 

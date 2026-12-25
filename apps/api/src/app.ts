@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import cors from "@fastify/cors";
 import Fastify, { type FastifyBaseLogger, type FastifyInstance, type FastifyRequest, type InjectOptions } from "fastify";
 import { ZodError, type ZodTypeAny, type z } from "zod";
+import { checkAccess, type Access, type Granted, type RouteEntry } from "./access";
 import { createAuth, type Auth, type AuthUser } from "./auth";
 import type { Config } from "./config";
 import type { GraphClient } from "./db/graph";
@@ -94,12 +95,20 @@ import { parseWebOrigins } from "./origins";
 declare module "fastify" {
   interface FastifyRequest {
     authUser?: AuthUser;
+    /** What the route's declared guard found. Read it with `ctx.granted(req)`. */
+    granted?: Granted;
+  }
+  interface FastifyInstance {
+    /** Every route the app has and the access it declares, one entry for each method. HEAD and OPTIONS are left out. */
+    routeTable: RouteEntry[];
   }
   interface FastifyContextConfig {
     /** What the read-only demo account sees when it calls this (non-GET) route. */
     demoMessage?: string;
     /** A guest can't call this route (any method): it answers `sign_up_needed`, and the web opens the sign-up sheet. */
     needsAccount?: boolean;
+    /** Who may call this route (access.ts). The app checks it before the handler. */
+    access?: Access;
   }
 }
 
@@ -172,6 +181,8 @@ export interface AppContext {
   inject(opts: InjectOptions): Promise<{ statusCode: number; json(): unknown; body: string }>;
   /** The signed-in caller; throws 401 when there is none. */
   user(req: FastifyRequest): AuthUser;
+  /** What the route's declared guard found: the Trip and the caller's role. Throws when the route declares no guard. */
+  granted(req: FastifyRequest): Granted;
   parse<S extends ZodTypeAny>(schema: S, data: unknown): z.output<S>;
 }
 
@@ -229,6 +240,15 @@ export async function buildApp({
   });
   // First, so a request's span wraps every other hook, the handler, the database and the AI (off without a tracer).
   traceRequests(app);
+
+  // Before any route, so the table has them all.
+  const routeTable: RouteEntry[] = [];
+  app.decorate("routeTable", routeTable);
+  app.addHook("onRoute", ({ method, url, config: declared }) => {
+    for (const m of [method].flat()) {
+      if (m !== "HEAD" && m !== "OPTIONS") routeTable.push({ method: m, url, access: declared?.access });
+    }
+  });
 
   await app.register(cors, {
     origin: parseWebOrigins(config.WEB_ORIGIN).cors,
@@ -344,6 +364,10 @@ export async function buildApp({
       if (!req.authUser) throw unauthorized();
       return req.authUser;
     },
+    granted(req) {
+      if (!req.granted) throw new Error("This route declares no guarded access");
+      return req.granted;
+    },
     parse(schema, data) {
       const result = schema.safeParse(data ?? {});
       if (!result.success) throw badRequest("Invalid request", result.error.flatten());
@@ -352,6 +376,15 @@ export async function buildApp({
   };
   const ctx: AppContext = { ...base, ...createModules(base, moduleOptions) };
   expose?.(ctx);
+
+  // Check the access the route declares. A hook of its own, after the one that reads the token and applies the demo and
+  // guest blocks, because that one stops early when there is no token.
+  app.addHook("preHandler", async (req) => {
+    const { access } = req.routeOptions.config;
+    if (!access) return;
+    const granted = await checkAccess(access, req, ctx.guards, ctx.user);
+    if (granted) req.granted = granted;
+  });
 
   app.setErrorHandler((error, req, reply) => {
     if (error instanceof AppError) {

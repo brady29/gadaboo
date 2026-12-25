@@ -50,7 +50,7 @@ export type FetchName = "fx" | "media" | "climate" | "ideas" | "linkPreviews" | 
 /** What every module is built on: the request-independent parts of AppContext. */
 export type AppBase = Pick<
   AppContext,
-  "config" | "db" | "repos" | "auth" | "guards" | "live" | "notify" | "log" | "reportError" | "inject" | "user" | "parse" | "ai" | "files" | "notices"
+  "config" | "db" | "repos" | "auth" | "guards" | "live" | "notify" | "log" | "reportError" | "inject" | "user" | "granted" | "parse" | "ai" | "files" | "notices"
 >;
 
 /** The modules createModules builds. */

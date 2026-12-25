@@ -63,15 +63,15 @@ export function activityRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Create an activity once; it shows up in every route that stops in its city. */
-  app.post("/activities", async (req, reply) => {
+  app.post("/activities", { config: { access: { trip: "editor", from: "body.tripId" } } }, async (req, reply) => {
     const user = ctx.user(req);
+    const { tripId } = ctx.granted(req);
     const body = ctx.parse(createActivityBody, req.body);
-    await guards.trip(user, body.tripId, "editor");
     if (!(await repos.cities.get(body.cityCode))) throw notFound(`City ${body.cityCode}`);
     const id = await repos.activities.create(user.id, body);
-    ctx.notify(body.tripId, { kind: "activities" }, user.id);
+    ctx.notify(tripId, { kind: "activities" }, user.id);
     reply.status(201);
-    return repos.activities.get(body.tripId, user.id, id);
+    return repos.activities.get(tripId, user.id, id);
   });
 
   /** Edit an activity everywhere it appears. */

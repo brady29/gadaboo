@@ -35,15 +35,17 @@ import type { UsernameCheck } from "./username";
 import type { WatchBody, WatchState } from "./watch";
 
 /**
- * Every endpoint the web calls, named once with its path and types, apart from the ones listed below. The web's `call`
- * (apps/web/src/lib/call.ts) builds the request from an entry and types its answer, so a call site never spells a path.
- * An API test checks that each entry is a route.
+ * Every endpoint the web or a Member action calls, named once with its path and types, apart from the ones listed
+ * below. The web's `call` (apps/web/src/lib/call.ts) and the API's Member actions (`send` in
+ * apps/api/src/services/members) build the request from an entry and type its answer, so a call site never spells a
+ * path. An API test checks that each entry is a route.
  *
  * Not in the table:
  * - Route writes. `requestFor` (route-write.ts) turns one into a request, and `sendRouteWrite` in the web's
  *   lib/route-save.ts sends it.
  * - The event streams, which are in the web's lib/event-stream.ts.
  * - The public reads the web's server draws pages from, which are in its lib/public-api.ts and lib/share-server.ts.
+ * - What the Assistant's tools and the MCP server read. They pass paths of their own to a Member's `read`.
  */
 
 export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -76,7 +78,24 @@ type ParamNames<Path extends string> = Path extends `${string}:${infer Name}/${i
 /** A string for each `:name` in the path. */
 export type PathParams<Path extends string> = { [Name in ParamNames<Path>]: string };
 
-export type AnswerOf<E extends Endpoint> = NonNullable<E["types"]>["answer"];
+export type TypesOf<E extends Endpoint> = NonNullable<E["types"]>;
+export type AnswerOf<E extends Endpoint> = TypesOf<E>["answer"];
+
+/** `params` when the path has parameters, and nothing when it has none. */
+export type ParamsArg<Path extends string> = keyof PathParams<Path> extends never ? unknown : { params: PathParams<Path> };
+
+type JsonGiven<E extends Endpoint> = ParamsArg<E["path"]> & Omit<TypesOf<E>, "answer">;
+/**
+ * What a JSON request to an endpoint needs: `params` when the path has parameters, and `query` and `body` as the
+ * endpoint declares them. One flat object, so an error names the key. A form is left out of `body`.
+ */
+export type JsonArgs<E extends Endpoint> = { [Key in keyof JsonGiven<E>]: Key extends "body" ? Exclude<JsonGiven<E>[Key], FormData> : JsonGiven<E>[Key] };
+
+/** The arguments may be left out only when no key in them is required. */
+export type MayLeaveOut<Args> = Partial<Args> extends Args ? [args?: Args] : [args: Args];
+
+/** The endpoint, or nothing at all when it answers a file, which isn't JSON. */
+export type AnswersJson<E extends Endpoint> = [AnswerOf<E>] extends [Blob] ? never : E;
 
 /**
  * Names an endpoint: `endpoint<{ answer: TripDetail }>()("GET", "/trips/:id")`. Two calls, so the path keeps its own
@@ -149,6 +168,8 @@ export const endpoints = {
     list: endpoint<{ answer: LibraryActivity[] }>()("GET", "/trips/:id/activities"),
     page: endpoint<{ query?: ActivityPageQuery; answer: ActivityPage }>()("GET", "/trips/:id/activities/page"),
     facets: endpoint<{ answer: ActivityFacets }>()("GET", "/trips/:id/activities/facets"),
+    /** One city's Ideas. */
+    inCity: endpoint<{ query: { tripId: string }; answer: LibraryActivity[] }>()("GET", "/cities/:code/activities"),
     // These four answer the Idea read back after the write: null when it was deleted in between.
     create: endpoint<{ body: CreateActivityBody; answer: LibraryActivity | null }>()("POST", "/activities"),
     update: endpoint<{ body: PatchActivityBody; answer: LibraryActivity | null }>()("PATCH", "/activities/:id"),

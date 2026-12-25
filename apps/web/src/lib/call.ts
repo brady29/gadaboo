@@ -1,18 +1,10 @@
-import { pathOf, type AnswerOf, type Endpoint, type PathParams } from "@gadaboo/contracts";
+import { pathOf, type AnswerOf, type AnswersJson, type Endpoint, type JsonArgs, type MayLeaveOut, type ParamsArg, type TypesOf } from "@gadaboo/contracts";
 import { api, ApiError, download, upload } from "./api";
 
-type TypesOf<E extends Endpoint> = NonNullable<E["types"]>;
+type Given<E extends Endpoint> = JsonArgs<E> & { signal?: AbortSignal; token?: string };
 
-/** `params` when the path has parameters, and nothing when it has none. */
-type ParamsArg<Path extends string> = keyof PathParams<Path> extends never ? unknown : { params: PathParams<Path> };
-
-type Given<E extends Endpoint> = ParamsArg<E["path"]> & Omit<TypesOf<E>, "answer"> & { signal?: AbortSignal; token?: string };
-
-/**
- * `params` when the path has parameters, and `query` and `body` as the endpoint declares them. One flat object, so an
- * error names the key. A form is left out of `body`, since call() sends JSON: files go through callUpload().
- */
-export type CallArgs<E extends Endpoint> = { [Key in keyof Given<E>]: Key extends "body" ? Exclude<Given<E>[Key], FormData> : Given<E>[Key] };
+/** What the endpoint needs, in one flat object. call() sends JSON, so files go through callUpload(). */
+export type CallArgs<E extends Endpoint> = { [Key in keyof Given<E>]: Given<E>[Key] };
 
 /** What a file needs: its path, and how the endpoint declares its `query`. */
 type FileGiven<E extends Endpoint> = ParamsArg<E["path"]> & Omit<TypesOf<E>, "answer" | "body">;
@@ -21,11 +13,6 @@ type FileArgs<E extends Endpoint> = { [Key in keyof FileGiven<E>]: FileGiven<E>[
 type UploadGiven<E extends Endpoint> = FileGiven<E> & { body: FormData; signal?: AbortSignal };
 type UploadArgs<E extends Endpoint> = { [Key in keyof UploadGiven<E>]: UploadGiven<E>[Key] };
 
-/** The arguments may be left out only when no key in them is required. */
-type MayLeaveOut<Args> = Partial<Args> extends Args ? [args?: Args] : [args: Args];
-
-/** The endpoint, or nothing at all when it answers a file, which call() can't read. */
-type AnswersJson<E extends Endpoint> = [AnswerOf<E>] extends [Blob] ? never : E;
 /** The endpoint, or nothing at all when it doesn't take a form. */
 type TakesForm<E extends Endpoint> = TypesOf<E> extends { body: infer Body } ? ([Extract<Body, FormData>] extends [never] ? never : E) : never;
 

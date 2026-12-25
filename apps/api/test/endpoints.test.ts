@@ -2,7 +2,7 @@ import { allEndpoints } from "@gadaboo/contracts";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { startHarness, type Harness } from "./harness";
 
-/** The table of endpoints the web calls (contracts), checked against the routes the app has. */
+/** The table of endpoints the web and Member actions call (contracts), checked against the routes the app has. */
 
 let h: Harness;
 

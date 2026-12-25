@@ -13,21 +13,26 @@ import {
   createHotelBody,
   createLegBody,
   createRouteBody,
+  endpoints,
   expenseBody,
   patchActivityBody,
   patchLegBody,
   patchStopBody,
   patchTripBody,
+  pathOf,
   planBody,
   setNightsBody,
   stayBody,
+  type AnswerOf,
+  type AnswersJson,
   type Area,
+  type Endpoint,
   type ErrorCode,
   type FoundPlace,
-  type Hotel,
-  type LedgerView,
+  type JsonArgs,
   type LegPrivate,
   type LibraryActivity,
+  type MayLeaveOut,
   type RouteView,
   type RouteWrite,
   type StayStatus,
@@ -224,8 +229,8 @@ export interface MemberSession {
   /** Fills an idea's empty links, date and pin from a Found place (and the link it came from). */
   fillIdea(tripId: string, activityId: string, found: FoundPlace | null, sourceUrl?: string | null): Promise<IdeaResult>;
   addArea(tripId: string, area: AreaDraft): Promise<Area>;
-  /** Changes the Trip's own settings (the owner's). */
-  patchTrip(tripId: string, patch: TripPatchDraft): Promise<TripDetail["trip"]>;
+  /** Changes the Trip's own settings (the owner's). null when the Trip was deleted in between. */
+  patchTrip(tripId: string, patch: TripPatchDraft): Promise<TripDetail["trip"] | null>;
   /** A receipt paid by this Member, split equally between everyone on the ledger. */
   addSharedExpense(tripId: string, receipt: ReceiptDraft): Promise<{ expenseId: string }>;
   /** Takes a leg off a stop or off the legs home. A leg already gone is "not_found". */
@@ -275,8 +280,6 @@ function kindOf(status: number): MemberActionKind {
   return "invalid";
 }
 
-const enc = encodeURIComponent;
-
 /** A refusal part way through a multi-write action, which mustn't be retried from the start. */
 class Midway {
   constructor(readonly error: unknown) {}
@@ -306,7 +309,7 @@ export function createMemberActions(ctx: MemberActionsContext) {
     const token = await ctx.auth.issue({ ...editor, name: member.name }, "10m");
 
     /** One request to this API as the Member. A refusal becomes a MemberActionError with the route's message. */
-    async function send<T>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", url: string, payload?: object): Promise<T> {
+    async function request<T>(method: Endpoint["method"], url: string, payload?: object): Promise<T> {
       const res = await ctx.inject({ method, url, ...(payload !== undefined ? { payload } : {}), headers: { authorization: `Bearer ${token}` } });
       let body: { error?: { code?: ErrorCode; message?: string; details?: unknown } } | undefined;
       try {
@@ -330,7 +333,20 @@ export function createMemberActions(ctx: MemberActionsContext) {
       }
     }
 
-    const read = <T>(path: string) => send<T>("GET", path);
+    /** One request to an endpoint from the table in contracts. The parameters and the query are encoded here. */
+    async function send<E extends Endpoint>(endpoint: E & AnswersJson<E>, ...[args]: MayLeaveOut<JsonArgs<E>>): Promise<AnswerOf<E>> {
+      const { params = {}, query, body }: { params?: object; query?: object; body?: unknown } = args ?? {};
+      const { method, path }: Endpoint = endpoint;
+      return request<AnswerOf<E>>(method, pathOf(path, params, query), body as object | undefined);
+    }
+
+    /** An Idea read back after a write. null when it was deleted in between, which is refused as an Idea already gone is. */
+    function ideaOrGone(answer: LibraryActivity | null): LibraryActivity {
+      if (answer === null) throw new MemberActionError("not_found", "Activity not found");
+      return answer;
+    }
+
+    const read = <T>(path: string) => request<T>("GET", path);
     /** Every change a write publishes goes out once, when the whole action is done. */
     const act = <T>(work: () => Promise<T>) => ctx.live.hold(work);
     const conflict = (current: number) => new MemberActionError("conflict", versionConflict(current).message, { currentVersion: current });
@@ -457,7 +473,7 @@ export function createMemberActions(ctx: MemberActionsContext) {
       const result = { activityId: activity.id, title: activity.title, cityName: activity.cityName, existed: true, filled };
       if (!filled && !wantsPin(activity, found)) return { ...result, pin: null };
       // Even with nothing to fill, the pin waits for this editor-guarded write.
-      const updated = await send<LibraryActivity>("PATCH", `/activities/${enc(activity.id)}`, patch);
+      const updated = ideaOrGone(await send(endpoints.activities.update, { params: { id: activity.id }, body: patch }));
       return { ...result, pin: await pin(tripId, updated, found) };
     }
 
@@ -522,7 +538,7 @@ export function createMemberActions(ctx: MemberActionsContext) {
     const addIdea: MemberSession["addIdea"] = (tripId, idea) =>
       act(async () => {
         const { found, note, ...fields } = idea;
-        const city = await read<LibraryActivity[]>(`/cities/${enc(fields.cityCode)}/activities?tripId=${enc(tripId)}`);
+        const city = await send(endpoints.activities.inCity, { params: { code: fields.cityCode }, query: { tripId } });
         const same = city.find((a) => isSameIdea(a, fields));
         if (same) return fill(tripId, same, found, fields.url);
         const body: z.input<typeof createActivityBody> = {
@@ -533,9 +549,9 @@ export function createMemberActions(ctx: MemberActionsContext) {
           reserveUrl: fields.reserveUrl ?? found?.reserveUrl ?? null,
           when: fields.when ?? (found?.eventDate ? { on: found.eventDate } : null),
         };
-        const created = await send<LibraryActivity>("POST", "/activities", body);
+        const created = ideaOrGone(await send(endpoints.activities.create, { body }));
         const text = note?.trim().slice(0, 280);
-        if (text) await send("POST", `/activities/${enc(created.id)}/comments`, { text });
+        if (text) await send(endpoints.activities.addComment, { params: { id: created.id }, body: { text } });
         return { activityId: created.id, title: created.title, cityName: created.cityName, existed: false, filled: false, pin: await pin(tripId, created, found) };
       });
 
@@ -543,9 +559,9 @@ export function createMemberActions(ctx: MemberActionsContext) {
       member,
       read,
       route,
-      trip: (tripId) => read<TripDetail>(`/trips/${enc(tripId)}`),
-      ideas: (tripId) => read<LibraryActivity[]>(`/trips/${enc(tripId)}/activities`),
-      legPrivate: (legId) => read<LegPrivate>(`/legs/${enc(legId)}/private`),
+      trip: (tripId) => send(endpoints.trips.get, { params: { id: tripId } }),
+      ideas: (tripId) => send(endpoints.activities.list, { params: { id: tripId } }),
+      legPrivate: (legId) => send(endpoints.explorer.legPrivate, { params: { id: legId } }),
 
       async currentRoute(tripId) {
         const id = await repos.trips.currentRouteId(tripId);
@@ -554,7 +570,7 @@ export function createMemberActions(ctx: MemberActionsContext) {
 
       createRoute(tripId, draft) {
         const body: z.input<typeof createRouteBody> = { name: draft.name, tags: draft.tags };
-        return act(() => send<RouteView>("POST", `/trips/${enc(tripId)}/routes`, body));
+        return act(() => send(endpoints.trips.createRoute, { params: { id: tripId }, body }));
       },
 
       write,
@@ -701,17 +717,17 @@ export function createMemberActions(ctx: MemberActionsContext) {
           const tripId = now.route.tripId;
           const city = stop.city.code;
           const { areaName, ...fields } = hotel;
-          const hotels = await read<Hotel[]>(`/trips/${enc(tripId)}/hotels?city=${enc(city)}`);
+          const hotels = await send(endpoints.explorer.hotels, { params: { id: tripId }, query: { city } });
           let hotelId = hotels.find((h) => normalTitle(h.name) !== "" && normalTitle(h.name) === normalTitle(hotel.name))?.id;
           if (!hotelId) {
-            const areas = await read<Area[]>(`/cities/${enc(city)}/areas?tripId=${enc(tripId)}`);
+            const areas = await send(endpoints.explorer.areas, { params: { code: city }, query: { tripId } });
             let areaId = areas.find((a) => normalTitle(a.name) !== "" && normalTitle(a.name) === normalTitle(areaName))?.id;
             if (!areaId) {
               const area: z.input<typeof createAreaBody> = { tripId, cityCode: city, name: areaName };
-              areaId = (await send<Area>("POST", "/areas", area)).id;
+              areaId = (await send(endpoints.explorer.createArea, { body: area })).id;
             }
             const body: z.input<typeof createHotelBody> = { ...fields, tripId, areaId };
-            hotelId = (await send<Hotel>("POST", "/hotels", body)).id;
+            hotelId = (await send(endpoints.explorer.createHotel, { body })).id;
           }
           const id = hotelId;
           const status = stay.status ?? "shortlist";
@@ -747,19 +763,19 @@ export function createMemberActions(ctx: MemberActionsContext) {
 
       addArea(tripId, area) {
         const body: z.input<typeof createAreaBody> = { ...area, tripId };
-        return act(() => send<Area>("POST", "/areas", body));
+        return act(() => send(endpoints.explorer.createArea, { body }));
       },
 
       patchTrip(tripId, patch) {
-        return act(() => send<TripDetail["trip"]>("PATCH", `/trips/${enc(tripId)}`, patch));
+        return act(() => send(endpoints.trips.update, { params: { id: tripId }, body: patch }));
       },
 
       addSharedExpense(tripId, receipt) {
         return act(async () => {
-          const ledger = await read<LedgerView>(`/trips/${enc(tripId)}/expenses`);
+          const ledger = await send(endpoints.expenses.ledger, { params: { id: tripId } });
           if (!ledger.people.some((p) => p.id === member.id)) throw new MemberActionError("invalid", "Only someone on the trip's ledger can add an expense.");
           const body: z.input<typeof expenseBody> = { ...receipt, paidBy: member.id, split: { mode: "equal", people: ledger.people.map((p) => p.id) } };
-          const created = await send<{ id: string }>("POST", `/trips/${enc(tripId)}/expenses`, body);
+          const created = await send(endpoints.expenses.create, { params: { id: tripId }, body });
           return { expenseId: created.id };
         });
       },
@@ -779,13 +795,13 @@ export function createMemberActions(ctx: MemberActionsContext) {
 
       removeIdea(activityId) {
         return act(async () => {
-          await send("DELETE", `/activities/${enc(activityId)}`);
+          await send(endpoints.activities.remove, { params: { id: activityId } });
         });
       },
 
       removeExpense(expenseId) {
         return act(async () => {
-          await send("DELETE", `/expenses/${enc(expenseId)}`);
+          await send(endpoints.expenses.remove, { params: { id: expenseId } });
         });
       },
     };

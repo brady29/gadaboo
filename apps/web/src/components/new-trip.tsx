@@ -39,7 +39,8 @@ import {
   type Place,
 } from "@/lib/new-trip";
 import { addSeedIdeas, clearSeed, ideasFrom, savePendingIdeas, seedPlacesLine, seedPrefill } from "@/lib/seed";
-import { clearDraft, type SignupDraft } from "@/lib/signup-draft";
+import { saveLikedIdeas, voteForLiked } from "@/lib/liked-ideas";
+import { clearDraft, draftIdeas, type SignupDraft } from "@/lib/signup-draft";
 import { TasteQuizDialog } from "./taste-quiz";
 import { keys } from "@/lib/queries";
 import { routeHref } from "@/lib/routes";
@@ -350,6 +351,10 @@ export function NewTripWizard({
         else void addSeedIdeas(made.id, seedIdeas).catch(() => undefined);
       }
       if (seed) clearSeed();
+      // Ideas liked in the homepage's demo become votes, once setup has brought the city's ideas in.
+      const liked = fromDraft ? draftIdeas(signup) : [];
+      if (plan) saveLikedIdeas(made.id, liked);
+      else if (liked.length) void voteForLiked(made.id, liked, []).catch(() => undefined);
       // The welcome page's answers have done their job.
       if (signup) clearDraft();
       return made;

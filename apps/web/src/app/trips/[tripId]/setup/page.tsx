@@ -15,6 +15,7 @@ import { api } from "@/lib/api";
 import { useTrip } from "@/lib/queries";
 import { PLANNER_NAME, useTripSetup } from "@/lib/setup";
 import { routeHref } from "@/lib/routes";
+import { LikedIdeas } from "@/components/liked-ideas";
 import { addSeedIdeas, seedIdeasLine, takePendingIdeas, type PendingIdeas } from "@/lib/seed";
 import { keys, refreshAfter } from "@/lib/query-keys";
 
@@ -368,6 +369,7 @@ function Setup({ tripId }: { tripId: string }) {
         ) : null}
         {run.error && !run.isPending ? <ErrorNote error={run.error} /> : null}
         <SeedIdeas tripId={tripId} ready={!run.isPending && (state === "done" || state === "failed" || state === "none")} />
+        <LikedIdeas tripId={tripId} ready={!run.isPending && (state === "done" || state === "failed" || state === "none")} />
         {s?.state === "done" && isOwner && !run.isPending ? (
           <p className="text-xs text-ink-faint">
             Want a different take?{" "}

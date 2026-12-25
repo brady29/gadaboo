@@ -35,9 +35,15 @@ import type { UsernameCheck } from "./username";
 import type { WatchBody, WatchState } from "./watch";
 
 /**
- * Every endpoint the web calls, named once with its path and types. The web's `call` (apps/web/src/lib/call.ts) builds
- * the request from an entry and types its answer, so a call site never spells a path. An API test checks that each
- * entry is a route.
+ * Every endpoint the web calls, named once with its path and types, apart from the ones listed below. The web's `call`
+ * (apps/web/src/lib/call.ts) builds the request from an entry and types its answer, so a call site never spells a path.
+ * An API test checks that each entry is a route.
+ *
+ * Not in the table:
+ * - Route writes. `requestFor` (route-write.ts) turns one into a request, and `sendRouteWrite` in the web's
+ *   lib/route-save.ts sends it.
+ * - The event streams, which are in the web's lib/event-stream.ts.
+ * - The public reads the web's server draws pages from, which are in its lib/public-api.ts and lib/share-server.ts.
  */
 
 export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";

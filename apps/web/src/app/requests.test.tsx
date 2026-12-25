@@ -28,7 +28,7 @@ vi.mock("@/lib/auth", () => ({ useAuth: () => ({ status: "signedIn", me: { id: "
 const search = { params: "" };
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: () => undefined, replace: () => undefined }),
-  useParams: () => ({ tripId: "t1", routeId: "r1" }),
+  useParams: () => ({ tripId: "t1", routeId: "r1", token: "our%20trip%2F1" }),
   useSearchParams: () => new URLSearchParams(search.params),
   usePathname: () => "/",
 }));
@@ -67,7 +67,9 @@ vi.mock("@/components/budget-flow", () => ({
 }));
 vi.mock("@/components/line-map", () => ({ LineMap: () => null }));
 
+const { ToastProvider } = await import("@/components/toast");
 const { default: CameraPage } = await import("./camera/page");
+const { default: InvitePage } = await import("./invite/[token]/page");
 const { default: SharePage } = await import("./share/page");
 const { default: InboxPage } = await import("./trips/[tripId]/inbox/page");
 const { default: RoutePage } = await import("./trips/[tripId]/routes/[routeId]/page");
@@ -230,11 +232,15 @@ describe("a share from another app", () => {
 });
 
 describe("the camera", () => {
-  const open = async (result: object) => {
-    answer({ "/activities": { id: "a/1" }, "/activities/a%2F1/place": { id: "a/1" }, "/activities/a/1/place": { id: "a/1" } });
+  const open = async (result: object, answers: Record<string, unknown> = {}) => {
+    answer({ "/activities": { id: "a/1" }, "/activities/a%2F1/place": { id: "a/1" }, "/activities/a/1/place": { id: "a/1" }, ...answers });
     upload.mockResolvedValue({ mode: "whats_this", summary: "", ...result });
     search.params = "trip=t1";
-    show(<CameraPage />);
+    show(
+      <ToastProvider>
+        <CameraPage />
+      </ToastProvider>,
+    );
     await screen.findByText(/Today: Tokyo/);
     await press(screen.getByTestId("camera-mode-whats_this"));
     await choose(screen.getByTestId("camera-input"), "temple.png");
@@ -265,6 +271,23 @@ describe("the camera", () => {
       await waitFor(() => expect(writes()).toEqual([idea, ...more]));
       cleanup();
     }
+  });
+
+  it("says so when the Idea was deleted before its pin was read back", async () => {
+    position.mockResolvedValue({ lat: 35.6, lon: 139.7 });
+    await open({ name: "Temple", kind: "building", source: null }, { "/activities/a%2F1/place": null });
+    await press(screen.getByLabelText("Pin it where I am"));
+    await press(screen.getByRole("button", { name: "Add as idea" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Activity not found");
+    expect(screen.queryByText("Added as an idea")).toBeNull();
+  });
+});
+
+describe("the invite page", () => {
+  it("asks for the token as it is, since Next hands it over encoded", async () => {
+    answer({});
+    show(<InvitePage />);
+    await waitFor(() => expect(api.mock.calls.map(([path]) => path)).toContain("/invites/our%20trip%2F1"));
   });
 });
 

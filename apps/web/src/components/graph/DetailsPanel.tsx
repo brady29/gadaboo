@@ -5,8 +5,9 @@ import { isFixedDate, shortDate, whenLabel, type When } from "@gadaboo/rules";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { ThumbDownIcon, ThumbUpIcon, XIcon } from "@/components/icons";
+import { useToast } from "@/components/toast";
 import { Tag } from "@/components/ui";
-import { call } from "@/lib/call";
+import { call, ideaOrGone } from "@/lib/call";
 import type { GraphIndex } from "@/lib/graph";
 import { NODE_LABEL, primaryTag, TAG_LABEL } from "@/lib/graph-palette";
 import { NodeGlyph } from "./glyphs";
@@ -51,8 +52,10 @@ export function DetailsPanel({
   onCityScope(code: string): void;
 }) {
   const qc = useQueryClient();
+  const toast = useToast();
   const vote = useMutation({
-    mutationFn: (value: -1 | 0 | 1) => call(endpoints.activities.vote, { params: { id: node.id.replace(/^act:/, "") }, body: { value } }),
+    mutationFn: async (value: -1 | 0 | 1) => ideaOrGone(await call(endpoints.activities.vote, { params: { id: node.id.replace(/^act:/, "") }, body: { value } })),
+    onError: (e) => toast(e instanceof Error ? e.message : "I couldn't record your vote. Try again.", "error"),
     onSettled: () => refreshAfter(qc, { kind: "ideaTally" }),
   });
 

@@ -58,7 +58,8 @@ function Accept({ token, preview }: { token: string; preview: InvitePreview }) {
 }
 
 export default function InvitePage() {
-  const { token } = useParams<{ token: string }>();
+  // Next hands it over encoded, and call() encodes it again. A fixed token (SEED_OWNER_INVITE) can hold any character.
+  const token = decodeURIComponent(useParams<{ token: string }>().token);
   const preview = useQuery({ queryKey: keys.invite(token), queryFn: () => call(endpoints.trips.invitePreview, { params: { token } }) });
   return (
     <>

@@ -43,6 +43,7 @@ const { GuideEditor } = await import("./guide-editor");
 const { NewTripWizard } = await import("./new-trip");
 const { BetterOrder } = await import("./route-views");
 const { HomeLegs } = await import("./stop-legs");
+const { ToastProvider } = await import("./toast");
 const { useTownLookup } = await import("./town-lookup");
 const { TravelOptions } = await import("./travel-options");
 const { AllRoutes } = await import("./trip-home/routes");
@@ -287,6 +288,20 @@ describe("one Route, one Idea", () => {
       expect(writes()).toEqual([{ method: "PUT", path: "/activities/a 1/vote", query: [], body: { value } }]);
       cleanup();
     }
+  });
+
+  it("DetailsPanel says so when the Idea was deleted before its vote was read back", async () => {
+    const node = { id: "act:a1", type: "activity", label: "Tea", attrs: { myVote: 0 }, style: {} } as unknown as GraphNode;
+    const index = { out: new Map(), in: new Map(), byId: new Map() } as never;
+    const nothing = () => undefined;
+    api.mockResolvedValue(null);
+    show(
+      <ToastProvider>
+        <DetailsPanel node={node} index={index} tripId="t1" canVote onSelect={nothing} onClose={nothing} onExpand={nothing} onCityScope={nothing} />
+      </ToastProvider>,
+    );
+    await press(screen.getByRole("button", { name: "Vote up Tea" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Activity not found");
   });
 });
 

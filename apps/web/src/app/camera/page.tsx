@@ -178,7 +178,7 @@ function Camera() {
           body: { tripId, cityCode: stop.city.code, title: result.name.slice(0, 120), tags: result.kind === "dish" ? ["food"] : [], ...(result.source ? { url: result.source.url } : {}) },
         }),
       );
-      if (where) await call(endpoints.activities.place, { params: { id: idea.id }, body: where });
+      if (where) ideaOrGone(await call(endpoints.activities.place, { params: { id: idea.id }, body: where }));
       return { pinned: Boolean(where), wanted: pin };
     },
     onSuccess: ({ pinned, wanted }) => {

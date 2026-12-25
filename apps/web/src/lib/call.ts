@@ -32,6 +32,9 @@ type TakesForm<E extends Endpoint> = TypesOf<E> extends { body: infer Body } ? (
 /**
  * Calls an endpoint from the table in contracts: `call(endpoints.trips.get, { params: { id } })`. The parameters and
  * the query are encoded here, so pass them as they are. It goes through api(), which signs it in and throws its errors.
+ *
+ * Next hands a page its route params encoded. Our ids and share slugs are URL-safe, so they pass through unchanged. An
+ * invite token can be set by hand, so the invite page decodes it first.
  */
 export async function call<E extends Endpoint>(endpoint: E & AnswersJson<E>, ...[args]: MayLeaveOut<CallArgs<E>>): Promise<AnswerOf<E>> {
   const { params = {}, query, body, signal, token }: { params?: object; query?: object; body?: unknown; signal?: AbortSignal; token?: string } = args ?? {};

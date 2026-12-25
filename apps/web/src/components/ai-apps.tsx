@@ -1,17 +1,11 @@
 "use client";
 
-import { endpoints } from "@gadaboo/contracts";
+import { endpoints, type AnswerOf } from "@gadaboo/contracts";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { call } from "@/lib/call";
 import { useToast } from "./toast";
 import { Button, Panel } from "./ui";
-
-interface AiAppToken {
-  token: string;
-  url: string;
-  expiresAt: string;
-}
 
 /**
  * Connect an AI app (Claude, ChatGPT, an IDE) to your trips over MCP. The token is shown once; it reads what you can
@@ -20,7 +14,7 @@ interface AiAppToken {
 export function AiApps() {
   const toast = useToast();
   const [app, setApp] = useState("");
-  const [made, setMade] = useState<AiAppToken | null>(null);
+  const [made, setMade] = useState<AnswerOf<typeof endpoints.mcp.addApp> | null>(null);
   const fail = (e: unknown) => toast(e instanceof Error ? e.message : "That didn't work", "error");
   const create = useMutation({
     mutationFn: () => call(endpoints.mcp.addApp, { body: app.trim() ? { app: app.trim() } : {} }),

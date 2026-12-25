@@ -134,3 +134,16 @@ GRAPH.CONSTRAINT CREATE UNIQUE NODE HeldMessage PROPERTIES 1 id;
 // Deciding as a group: (:GroupOption {poll: 'dates'|'place'})-[:FOR]->(:Trip) and (:User)-[:ANSWERED {answer}]->(:GroupOption).
 // Voting itself is on edges: VOTED {value, strong}, MEMBER_OF {votesDoneAt, budgetLimitCad}, PLANS {drafted}.
 GRAPH.CONSTRAINT CREATE UNIQUE NODE GroupOption PROPERTIES 1 id;
+
+// Packing lists: (:PackingItem)-[:FOR]->(:Trip); ownerId is set on a member's private list and absent on the shared one.
+GRAPH.CONSTRAINT CREATE UNIQUE NODE PackingItem PROPERTIES 1 id;
+
+// Trip documents: (:TripDocument)-[:FOR]->(:Trip), (:User)-[:CAN_SEE]->(:TripDocument); fileId is an Upload's id.
+GRAPH.CONSTRAINT CREATE UNIQUE NODE TripDocument PROPERTIES 1 id;
+CREATE INDEX FOR (n:TripDocument) ON (n.fileId);
+
+// "Keep at hand": (:HandyNote)-[:FOR]->(:Trip). Members only: never shared, copied or given to the assistant.
+GRAPH.CONSTRAINT CREATE UNIQUE NODE HandyNote PROPERTIES 1 id;
+
+// The first-party funnel: a count per UTC day and step, with nothing about who.
+GRAPH.CONSTRAINT CREATE UNIQUE NODE FunnelCount PROPERTIES 1 id;

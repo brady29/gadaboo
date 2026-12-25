@@ -45,7 +45,7 @@ const content = (p: ContentPage, section: PublicPageEntry["section"]): PublicPag
 export function publicPages(): PublicPageEntry[] {
   return [
     { path: "/", title: "Plan a group trip together", description: SITE_DESCRIPTION, section: "Gadaboo", markdown: homeMarkdown },
-    { path: "/guide", title: "Quick guide", description: "How to use Gadaboo, in about three minutes.", section: "Gadaboo", markdown: quickGuideMarkdown },
+    { path: "/guide", title: "Quick guide", description: "How to use Gadaboo, in about four minutes.", section: "Gadaboo", markdown: quickGuideMarkdown },
     { ...START_PAGE, section: "Gadaboo", markdown: () => `# ${START_PAGE.title}\n\n${START_PAGE.description}\n\nOpen [the page](/start) and paste a link or some text, or add one screenshot or PDF of up to 10 MB. You check the trip before it's planned.` },
     { ...POPULAR_PAGE, section: "Gadaboo", markdown: null },
     content(ABOUT, "Gadaboo"),

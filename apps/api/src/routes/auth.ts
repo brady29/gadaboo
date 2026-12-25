@@ -14,6 +14,7 @@ import {
 } from "@gadaboo/contracts";
 import type { FastifyInstance } from "fastify";
 import type { AppContext } from "../app";
+import type { AuthUser } from "../auth";
 import { DEMO_USER_ID } from "../demo";
 import { AppError, badRequest, forbidden, notFound } from "../errors";
 import { newId, nowIso } from "../ids";
@@ -44,6 +45,8 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext, options: { tur
     devLogin: config.AUTH_DEV_LOGIN,
     demo: Boolean(config.DEMO_TRIP_ID),
     external: auth.externalEnabled,
+    // Google's rating of a place, when its key is set (routes/good-to-know.ts).
+    ratings: ctx.ratings.on,
     /** Booking links go through /go/ and show "We may earn a commission". */
     affiliates: Boolean(config.AFFILIATES_JSON && Object.keys(config.AFFILIATES_JSON).length),
     guests: guestsOpen(config),
@@ -126,10 +129,17 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext, options: { tur
     return result;
   });
 
+  /** Their passports and display currency, which only they ever see. */
+  async function withProfile(me: Me, user: AuthUser): Promise<Me> {
+    if (user.isDemo) return { ...me, passports: [], displayCurrency: null };
+    const { passports, displayCurrency } = await repos.profiles.get(user.id);
+    return { ...me, passports, displayCurrency };
+  }
+
   app.get("/me", async (req) => {
     const user = ctx.user(req);
     const me = await repos.users.upsert({ id: user.id, guest: user.guest });
-    return withAddress({ ...me, isDemo: user.isDemo });
+    return withProfile({ ...withAddress(me), isDemo: user.isDemo }, user);
   });
 
   /** They are old enough and agree to the terms: asked once in the app, and again when TERMS_VERSION moves on. */
@@ -138,7 +148,7 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext, options: { tur
     const { version } = ctx.parse(agreementBody, req.body);
     const me = await repos.users.agree(user.id, version);
     if (!me) throw notFound("Account");
-    return withAddress(me);
+    return withProfile(withAddress(me), user);
   });
 
   /**
@@ -147,13 +157,14 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext, options: { tur
    */
   app.patch("/me", { config: { demoMessage: "The demo account can't change its profile" } }, async (req) => {
     const user = ctx.user(req);
-    const { username, ...rest } = ctx.parse(updateMeBody, req.body);
+    const { username, passports, displayCurrency, ...rest } = ctx.parse(updateMeBody, req.body);
+    await repos.profiles.set(user.id, { passports, displayCurrency });
     let me = await repos.users.update(user.id, rest);
     if (username !== undefined && username !== me?.username) {
       me = await repos.users.setUsername(user.id, username);
       if (!me) throw new AppError(409, "conflict", `Someone already has the username ${username}. Try another.`);
     }
-    return me ? withAddress(me) : me;
+    return me ? withProfile(withAddress(me), user) : me;
   });
 
   /** Whether a username can be had, for the form to say so as it is typed. */

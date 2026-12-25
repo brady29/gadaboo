@@ -10,6 +10,9 @@ import { createModelCameraModel, type CameraModel } from "./services/camera/mode
 import { createChat } from "./services/chat/service";
 import { createModelOrderer, type GuideOrderer } from "./services/guides/write-up";
 import { createClimate } from "./services/climate/service";
+import { createCountryData } from "./services/entry-rules";
+import { createModelExpenseReader } from "./services/expense-reader";
+import { createRatings } from "./services/ratings";
 import { createFlightPrices, type FlightPricesOptions } from "./services/flights/service";
 import { createFx } from "./services/fx/service";
 import { loadPicks } from "./services/ideas/picks";
@@ -41,9 +44,9 @@ import { createTokenKeeper } from "./services/instagram/token";
 
 /**
  * The outside services the API fetches from on its own: exchange rates, card photos, the weather archive, Wikidata
- * city ideas, TikTok and YouTube link previews in the inbox, and short Google Maps links.
+ * city ideas, TikTok and YouTube link previews in the inbox, short Google Maps links, and Google's place ratings.
  */
-export type FetchName = "fx" | "media" | "climate" | "ideas" | "linkPreviews" | "shortLinks";
+export type FetchName = "fx" | "media" | "climate" | "ideas" | "linkPreviews" | "shortLinks" | "placeRatings";
 
 /** What every module is built on: the request-independent parts of AppContext. */
 export type AppBase = Pick<
@@ -89,7 +92,7 @@ export interface ModuleOptions {
 
 /**
  * The fetch each outside service uses: its fake when one is given, the real fetch when the settings turn it on, and
- * null (off: no request leaves) otherwise. Each is on by default, and off when NODE_ENV=test.
+ * null (off: no request leaves) otherwise. Each is on by default (place ratings only with GOOGLE_PLACES_API_KEY), and off when NODE_ENV=test.
  */
 export function chooseFetches(config: Config, fakes: Partial<Record<FetchName, typeof fetch>> = {}): Record<FetchName, typeof fetch | null> {
   const test = config.NODE_ENV === "test";
@@ -100,6 +103,7 @@ export function chooseFetches(config: Config, fakes: Partial<Record<FetchName, t
     ideas: (config.IDEAS ?? (test ? "off" : "on")) === "on",
     linkPreviews: config.INBOX_LINK_PREVIEWS ?? !test,
     shortLinks: !test,
+    placeRatings: Boolean(config.GOOGLE_PLACES_API_KEY) && !test,
   };
   const pick = (name: FetchName) => fakes[name] ?? (on[name] ? fetch : null);
   return {
@@ -109,6 +113,7 @@ export function chooseFetches(config: Config, fakes: Partial<Record<FetchName, t
     ideas: pick("ideas"),
     linkPreviews: pick("linkPreviews"),
     shortLinks: pick("shortLinks"),
+    placeRatings: pick("placeRatings"),
   };
 }
 
@@ -272,5 +277,8 @@ export function createModules(base: AppBase, options: ModuleOptions = {}): AppMo
     chat,
     cameraModel,
     guideOrderer,
+    countries: createCountryData(repos, seedDir),
+    ratings: createRatings({ repos, fetch: fetches.placeRatings, apiKey: config.GOOGLE_PLACES_API_KEY ?? null, dailyLimit: config.GOOGLE_PLACES_DAILY_LIMIT, log }),
+    expenseReader: model ? createModelExpenseReader(model) : null,
   };
 }

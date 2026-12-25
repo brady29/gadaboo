@@ -8,7 +8,7 @@ const idParams = z.object({ id: z.string().uuid() });
 const signedQuery = z.object({ exp: z.string().max(12), sig: z.string().max(64) });
 
 /**
- * Files kept for a trip (chat photos). GET /files/:id answers members of the file's trip with a short-lived URL to
+ * Files kept for a trip (chat photos, trip documents). GET /files/:id answers members of the file's trip with a short-lived URL to
  * read it from: a signed Cloud Storage URL, or (without a bucket) this API's /files/:id/raw with a signature.
  */
 export function fileRoutes(app: FastifyInstance, ctx: AppContext) {
@@ -23,6 +23,9 @@ export function fileRoutes(app: FastifyInstance, ctx: AppContext) {
     if (!file) throw notFound("File");
     // Not a member: the same 404 as a file that doesn't exist.
     await guards.trip(user, file.tripId, "viewer");
+    // A trip document opens only for the people it is for; to anyone else on the trip it doesn't exist either.
+    const allowed = await ctx.repos.documents.fileAccess(id, user.id);
+    if (allowed === false || (allowed !== null && user.isDemo)) throw notFound("File");
     const signed = await ctx.files.signedUrl(file, { apiBase: publicBase(req) });
     reply.header("cache-control", "private, no-store");
     return { ...signed, contentType: file.contentType };
@@ -33,7 +36,7 @@ export function fileRoutes(app: FastifyInstance, ctx: AppContext) {
     const { id } = ctx.parse(idParams, req.params);
     const { exp, sig } = ctx.parse(signedQuery, req.query);
     const found = ctx.files ? await ctx.files.readSigned(id, exp, sig) : null;
-    if (!found) throw new AppError(403, "forbidden", "This link has expired. Open the photo again.");
+    if (!found) throw new AppError(403, "forbidden", "This link has expired. Open the file again.");
     return reply
       .header("content-type", found.file.contentType)
       .header("cache-control", "private, max-age=300")

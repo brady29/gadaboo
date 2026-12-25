@@ -18,14 +18,16 @@ type RoleRow = { tripId: string; routeId?: string; role: Role | null };
 export function usersRepository(db: GraphClient) {
   const q = (name: string) => cypher(name, db.dialect);
   return {
-    async upsert(user: { id: string; name?: string | null; email?: string | null; guest?: boolean }): Promise<Me> {
+    async upsert(user: { id: string; name?: string | null; email?: string | null; guest?: boolean }, onCreated?: () => void): Promise<Me> {
+      const now = nowIso();
       const [row] = await db.query<UserRow>(q("users/upsert"), {
         id: user.id,
         name: user.name ?? null,
         email: user.email ?? null,
         guest: user.guest === true,
-        now: nowIso(),
+        now,
       });
+      if (row!.createdAt === now) onCreated?.();
       return toMe(row!);
     },
     async update(id: string, patch: { name?: string; email?: string }): Promise<Me | null> {

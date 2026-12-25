@@ -1,7 +1,7 @@
 "use client";
 
 import { MIN_AGE, TERMS_VERSION, type Me } from "@gadaboo/contracts";
-import Link from "next/link";
+import { DeleteAccount } from "./profile-settings";
 import { useState, type ReactNode } from "react";
 import { useAuth } from "@/lib/auth";
 import { allowClips, useClipsAllowed } from "@/lib/clip-consent";
@@ -100,9 +100,12 @@ export function AgreementGate() {
           </Button>
         </div>
         <p className="text-xs text-ink-faint">
-          Don&apos;t want to agree? Sign out, and <Link href="/support" className={LINK}>ask for your account to be deleted</Link>.
+          Don&apos;t want to agree? Sign out, or delete your account below.
         </p>
       </form>
+      <div className="mt-4">
+        <DeleteAccount />
+      </div>
     </main>
   );
 }

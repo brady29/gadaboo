@@ -15,6 +15,8 @@ import { ScreenError } from "@/components/screen-error";
 import { BoardHeader, BoardStat, RequireAuth } from "@/components/shell";
 import { Timeline } from "@/components/timeline";
 import { DecideTogether } from "@/components/trip-home/group";
+import { GoodToKnow } from "@/components/trip-home/good-to-know";
+import { KeepAtHand } from "@/components/trip-home/handy";
 import { NextUp, StageCard, useTripNow } from "@/components/trip-home/now";
 import { TravellersPanel } from "@/components/trip-home/people";
 import { AllRoutes } from "@/components/trip-home/routes";
@@ -226,8 +228,10 @@ function TripHome({ tripId }: { tripId: string }) {
             {/* Voting, dates and money are settled before the trip, by more than one person. */}
             {!archived && stage !== "on" && stage !== "after" && (t.members.length > 1 || (t.trip.travellers ?? 1) > 1) ? <DecideTogether trip={t} hasStops={Boolean(current?.stopCount)} /> : null}
             <TripTiles tripId={tripId} now={now} />
+            <KeepAtHand tripId={tripId} stops={currentView.data?.stops ?? []} />
             <WriteItUp tripId={tripId} />
             {current ? <CurrentRoute trip={t} route={current} view={currentView.data} /> : null}
+            {current ? <GoodToKnow routeId={current.id} version={currentView.data?.route.version} /> : null}
             {showRoutes ? <AllRoutes trip={t} folded={stage !== "planning"} /> : null}
             <SetupCard tripId={tripId} isOwner={isOwner} part="done" />
           </div>

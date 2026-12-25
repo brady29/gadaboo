@@ -388,19 +388,27 @@ function TripLinks({ tripId, routeId, path, open }: { tripId: string; routeId?: 
       ? [page("library", "Activities"), page("inbox", "Inbox"), page("compare", "Compare routes"), page("paths", "Find a path"), page("graph", "Graph")]
       : [page("library", "Activities"), page("inbox", "Inbox")],
   };
-  const sections = [overview, bookings, explore];
-  // The camera (feature 8) sits in the menu while the trip is on: from its start to the current route's return.
+  const ready: NavSection = {
+    id: "ready",
+    label: "Getting ready",
+    icon: SuitcaseIcon,
+    items: [page("todos", "To-dos"), page("packing", "Packing"), page("documents", "Documents")],
+  };
+  const sections = [overview, bookings, ready, explore];
+  // Today and the camera (feature 8) sit in the menu while the trip is on: from its start to the current route's return.
   const today = localToday();
   const onTrip = tripIsOn(trip.data?.trip.startDate, route?.returnDate, today);
   const { shown, toggle } = useSections(sections.find((s) => s.items.some((i) => i.active))?.id);
   const group = (s: NavSection) => <NavGroup section={s} open={open} shown={Boolean(shown[s.id])} onToggle={() => toggle(s.id)} />;
   return (
     <nav aria-label="Trip" className="grid gap-1">
+      {onTrip ? <NavItem {...page("today", "Today")} icon={SunIcon} open={open} /> : null}
       {group(overview)}
       <NavItem {...page("swipe", "Gadaboo Taste")} icon={CardsIcon} open={open} />
       <ChatLink tripId={tripId} active={at("chat")} open={open} />
       {onTrip ? <NavItem href={cameraHref(tripId)} label="Camera" active={path === "/camera"} icon={CameraIcon} open={open} /> : null}
       {group(bookings)}
+      {group(ready)}
       {group(explore)}
     </nav>
   );

@@ -42,6 +42,8 @@ On the trip's **Home**, **Invite friends** makes a link. **Editors** can change 
 
 Open **Route**. Each stop is a card: drag to reorder, change nights and how you travel. The strip at the top shows the whole trip; drag the line between two stops to move a night from one to the other.
 
+The entry rules are for Canadian passports until you set yours under **Your passport** on your account page. Rules for other passports come from an open dataset, so check the official page before you book. Nobody else on the trip sees which passport you hold.
+
 **Checks** appear on the card they're about (visa days, an event you'd miss, a booking off its dates, getting home late), each with a one-click fix. **Add stop** suggests where a city fits and what it does to your bookings.
 
 Want to try another version? **New route**, in **All routes** on the trip home, or duplicate one, then **Compare routes** side by side.
@@ -60,7 +62,14 @@ Seen something on TikTok or Instagram? Share it to the trip's **Inbox** (send a 
 
 The **What the trip will cost** panel on the route estimates the whole trip per person and for the group. Move the sliders (flights, stays, food, activities) to see the difference; the owner's choice is saved for everyone. Set a budget per person and Gadaboo says when you're over and what would bring it back.
 
-Once you're spending, **Bookings → Expenses** tracks who paid what in any currency and the fewest payments to settle up.
+To see that budget in your own currency, pick it under **Budget currency** on your account page. It's converted at the day's rate, so it's approximate, and other pages stay in Canadian dollars.
+
+Once you're spending, **Bookings → Expenses** tracks who paid what in any currency and the fewest payments to settle up. **From a picture** saves typing:
+
+- **Split a receipt by item**: type the items or add a photo, tap who had each one, and tax and tip follow in proportion.
+- **Read a statement**: add a screenshot from your bank or card app, check the list, and tick what belongs to the trip. Nothing is added until you say so, and the picture isn't kept.
+
+On your account page, **How to pay you back** holds your Interac email or your PayPal.me, Wise or Revolut tag. Only trip-mates who owe you see it, when you settle up.
 
 ## 8. Book it
 
@@ -68,11 +77,25 @@ Once you're spending, **Bookings → Expenses** tracks who paid what in any curr
 
 **Bookings → To book** lists what's left, riskiest first, with search links filled in with your cities, dates and group size. After booking, forward the confirmation to the Inbox, or press **Did you book it?**. Booked tickets and hotels hold their dates: changing nights around them suggests a trade that keeps every booking.
 
-## 9. On the trip
+## 9. Get ready
+
+**Getting ready** in the menu has three pages:
+
+- **To-dos**: passports, passes, and who still has to do what.
+- **Packing**: one list for the group, with who brings each thing, and one of your own that nobody else can see. Suggestions come from your route: how long, how warm, which plugs, what's planned.
+- **Documents**: tickets, confirmations and visas. You choose who sees each one. Passports and visas start as only yours.
+
+On the trip's **Home**, **Keep at hand** is for the door code, the wifi and the host's number, to copy or call in one tap. Only people on the trip see it. **Good to know** has each country's money, time difference, plugs, driving side and emergency numbers.
+
+## 10. On the trip
 
 The trip's **Home** changes as the trip gets closer. **Next up** lists up to three things for you to do now: a date to fix, the next thing to book, ideas to vote on, your to-dos, money to settle. In the last week your first ticket is at the top; on the road it's today's tickets with their references, today's plans and tonight's hotel; afterwards it's who pays whom.
 
-Below that are the **Itinerary** (day by day, with a calendar feed and a printable copy), **Today** (one whole day on a page), **To-dos** (passports, passes, who still has to do what), your bookings, **Expenses** and **Guides**. **Save for offline** keeps the itinerary, bookings and expenses on your phone: owners find it in **Trip settings** on Home until the last week, when it moves out in front. **Ask about this trip** answers questions from the trip and can suggest changes for you to apply.
+Below that are the **Itinerary** (day by day, with a calendar feed and a printable copy), **Today** (one whole day on a page, and in the menu while you're away), **To-dos**, **Packing**, **Documents**, your bookings, **Expenses** and **Guides**. **Save for offline** keeps the itinerary, bookings and expenses on your phone: owners find it in **Trip settings** on Home until the last week, when it moves out in front. **Ask about this trip** answers questions from the trip and can suggest changes for you to apply.
+
+## Leaving Gadaboo
+
+To delete your account, open **Your account** (your name at the bottom of the menu) and choose **Delete your account** at the end of the page. Trips only you are on go with it. Trips you share carry on, with someone else as the owner if you were the only one.
 
 ## Words you'll see
 

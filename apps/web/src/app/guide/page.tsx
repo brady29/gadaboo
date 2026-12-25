@@ -8,7 +8,7 @@ import { publicMetadata } from "@/lib/public/metadata";
 
 export const metadata = publicMetadata({
   title: "Quick guide",
-  description: "How Gadaboo works in about three minutes: start a trip, let it draft a route, invite the group, vote, book and split the costs.",
+  description: "How Gadaboo works in about four minutes: start a trip, let it draft a route, invite the group, vote, book and split the costs.",
   path: "/guide",
 });
 

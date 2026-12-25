@@ -12,6 +12,20 @@ export interface ChangelogEntry {
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
     date: "2026-12-25",
+    title: "Packing, documents, and splitting a bill by item",
+    items: [
+      "Packing lists: one for the group and one only you can see, with suggestions for the weather, the nights and the plans.",
+      "Documents: keep tickets, visas and confirmations with the trip, and choose who can open each one.",
+      "Keep at hand on Trip home, for door codes, the wifi and the host's number.",
+      "Good to know for each country: money, time difference, plugs and emergency numbers.",
+      "Add expenses from a bank screenshot, or split a receipt by who had what.",
+      "Say how you like to be paid back. Only the people who owe you see it.",
+      "Entry checks for 199 passports, and a budget in your own currency.",
+      "Delete your account yourself, from your account page.",
+    ],
+  },
+  {
+    date: "2026-12-25",
     title: "Plan before you sign up, and pages you can read",
     items: [
       "The homepage's demo works for any city with a starter list: vote on ideas, see them laid out by day, and take them into your trip.",

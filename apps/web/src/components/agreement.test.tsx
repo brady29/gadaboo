@@ -5,6 +5,7 @@ import { PRIVACY, TERMS } from "@/content/site-pages";
 
 const auth = vi.hoisted(() => ({ value: { me: null as unknown, agree: vi.fn(), signOut: vi.fn() } }));
 vi.mock("@/lib/auth", () => ({ useAuth: () => auth.value }));
+vi.mock("./profile-settings", () => ({ DeleteAccount: () => <button>Delete your account</button> }));
 const { AgreementGate, needsAgreement, readableBeforeAgreeing } = await import("./agreement");
 
 afterEach(cleanup);
@@ -33,6 +34,8 @@ describe("asking for agreement", () => {
     const go = screen.getByTestId<HTMLButtonElement>("agreement-continue");
     expect(screen.getByTestId<HTMLInputElement>("agreement-check").checked).toBe(false);
     expect(go.disabled).toBe(true);
+    // Saying no has a way out that doesn't need agreeing first.
+    expect(screen.getByText("Delete your account")).toBeTruthy();
     fireEvent.click(screen.getByTestId("agreement-check"));
     fireEvent.click(go);
     await waitFor(() => expect(auth.value.agree).toHaveBeenCalledTimes(1));

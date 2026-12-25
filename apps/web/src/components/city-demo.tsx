@@ -3,6 +3,7 @@
 import { shortDate, addDays } from "@gadaboo/rules";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { dealIdeas, demoStart, draftFromDemo, MAX_DAYS, MIN_DAYS, planDays, searchDemoCities, type DemoCity, type DemoPick, type DemoVote } from "@/lib/city-demo";
+import { countStep } from "@/lib/funnel";
 import { localToday } from "@/lib/local-date";
 import { EMPTY_DRAFT, loadDraft, saveDraft } from "@/lib/signup-draft";
 import { ThumbDownIcon, ThumbUpIcon } from "./icons";
@@ -145,6 +146,7 @@ export function CityDemo({ initial, onSay, onPlan }: { initial: { city: DemoCity
   const vote = (p: DemoPick, v: DemoVote) => {
     const now = votes[p.id] === v ? 0 : v;
     setVotes({ ...votes, [p.id]: now });
+    countStep("demo_started");
     if (now === 1) onSay(`${p.title} is on the plan.`);
     else if (votes[p.id] === 1) onSay(`${p.title} is off the plan.`);
   };

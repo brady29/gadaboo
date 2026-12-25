@@ -129,3 +129,16 @@ CREATE CONSTRAINT held_message_id IF NOT EXISTS FOR (n:HeldMessage) REQUIRE n.id
 // Deciding as a group: (:GroupOption {poll: 'dates'|'place'})-[:FOR]->(:Trip) and (:User)-[:ANSWERED {answer}]->(:GroupOption).
 // Voting itself is on edges: VOTED {value, strong}, MEMBER_OF {votesDoneAt, budgetLimitCad}, PLANS {drafted}.
 CREATE CONSTRAINT group_option_id IF NOT EXISTS FOR (n:GroupOption) REQUIRE n.id IS UNIQUE;
+
+// Packing lists: (:PackingItem)-[:FOR]->(:Trip); ownerId is set on a member's private list and absent on the shared one.
+CREATE CONSTRAINT packing_item_id IF NOT EXISTS FOR (n:PackingItem) REQUIRE n.id IS UNIQUE;
+
+// Trip documents: (:TripDocument)-[:FOR]->(:Trip), (:User)-[:CAN_SEE]->(:TripDocument); fileId is an Upload's id.
+CREATE CONSTRAINT trip_document_id IF NOT EXISTS FOR (n:TripDocument) REQUIRE n.id IS UNIQUE;
+CREATE INDEX trip_document_file IF NOT EXISTS FOR (n:TripDocument) ON (n.fileId);
+
+// "Keep at hand": (:HandyNote)-[:FOR]->(:Trip). Members only: never shared, copied or given to the assistant.
+CREATE CONSTRAINT handy_note_id IF NOT EXISTS FOR (n:HandyNote) REQUIRE n.id IS UNIQUE;
+
+// The first-party funnel: a count per UTC day and step, with nothing about who.
+CREATE CONSTRAINT funnel_count_id IF NOT EXISTS FOR (n:FunnelCount) REQUIRE n.id IS UNIQUE;

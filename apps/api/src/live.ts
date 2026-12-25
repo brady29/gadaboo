@@ -13,6 +13,9 @@ export type LiveChange =
   | { kind: "todos" }
   /** Who has finished voting, the voting deadline, a poll, or how many gave a budget limit. */
   | { kind: "votes" }
+  | { kind: "packing" }
+  | { kind: "documents" }
+  | { kind: "handy" }
   /** The agent changed a route for someone (or it was undone): pages show who and offer Undo. */
   | ChangeSetLive
   /** A trip chat message was posted or changed (feature 7); it carries the message, so pages add it without asking. */

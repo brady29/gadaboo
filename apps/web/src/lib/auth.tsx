@@ -5,6 +5,7 @@ import { keys } from "./query-keys";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, setTokenGetter, storage } from "./api";
+import { countStep } from "./funnel";
 import { forgetDevice } from "./persist";
 import { unsubscribe as unsubscribePush } from "./push";
 import { clerkSessionHint, TOKEN_KEY } from "./session-hint";
@@ -24,12 +25,17 @@ function cachedMe(): Me | null {
   }
 }
 
+/** What this device keeps of the account: not which passports someone holds. */
+const savedMe = (user: Me) => JSON.stringify({ ...user, passports: undefined });
+
 export interface ClerkState {
   loaded: boolean;
   signedIn: boolean;
   getToken?: () => Promise<string | null>;
   profile?: { name?: string; email?: string };
   signOut?: () => Promise<void>;
+  /** Deletes the sign-in itself at Clerk; false when it couldn't be. */
+  deleteSignIn?: () => Promise<boolean>;
 }
 
 interface AuthConfig {
@@ -44,6 +50,8 @@ interface AuthConfig {
   turnstileSiteKey?: string | null;
   /** "Start from a link or a screenshot" (spec feature 5). */
   seed?: boolean;
+  /** Google's rating can be looked up when a place is opened (GOOGLE_PLACES_API_KEY). */
+  ratings?: boolean;
   /** The booking provider (feature 3, step 2): Book buttons show only when there is one. */
   booking?: BookingProviderInfo | null;
   /** Where people's own email addresses live (username@this); null or missing when this deployment gives none. */
@@ -74,6 +82,8 @@ interface AuthContextValue {
   claimError: string | null;
   retryClaim(): void;
   signOut(): Promise<void>;
+  /** After the account's data is deleted: deletes the Clerk sign-in too, and says whether it's gone. */
+  deleteSignIn(): Promise<boolean>;
   /** Takes the account as the API just returned it (after choosing a username, say). */
   updateMe(user: Me): void;
   /** Used by the Clerk bridge to report its state. */
@@ -169,11 +179,12 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
       setMe(null);
       setOffline(false);
       setStatus("signedOut");
+      countStep("visit");
       return;
     }
     let cancelled = false;
     const signedIn = (user: Me) => {
-      storage.set(ME_KEY, JSON.stringify(user));
+      storage.set(ME_KEY, savedMe(user));
       setMe(user);
       setOffline(false);
       setStatus("signedIn");
@@ -291,6 +302,7 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
       retryClaim: () => setClaimAttempt((n) => n + 1),
       async signInDemo() {
         adoptToken(await api<AuthToken>("/auth/demo", { method: "POST" }));
+        countStep("demo_started");
       },
       async signOut() {
         queryClient.clear();
@@ -302,9 +314,10 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
         setLocalToken(null);
         if (!localToken && clerk.signOut) await clerk.signOut();
       },
+      deleteSignIn: async () => (localToken || !clerk.signedIn ? true : ((await clerk.deleteSignIn?.()) ?? false)),
       updateMe(user) {
         const next = { ...user, isDemo: me?.isDemo };
-        storage.set(ME_KEY, JSON.stringify(next));
+        storage.set(ME_KEY, savedMe(next));
         setMe(next);
       },
       setClerkState: setClerk,

@@ -9,6 +9,8 @@ export interface AuthUser {
   isDemo: boolean;
   /** A guest account (spec feature 2): an API-signed token with the `guest` claim. */
   guest?: boolean;
+  /** Set on calls the API makes to itself for a member (ctx.inject): the agent, the inbox, trip setup. */
+  inProcess?: true;
   /**
    * An AI app's token (MCP, `scope: "mcp"`): good only on /mcp, for the generation of AI-app tokens it was issued in
    * (revoking every AI app moves the user's generation on).

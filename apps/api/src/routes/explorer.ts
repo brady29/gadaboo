@@ -24,6 +24,7 @@ import {
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../app";
+import type { AuthUser } from "../auth";
 import { badRequest, notFound, versionConflict } from "../errors";
 import { newId } from "../ids";
 import { arriveModeFor } from "../repositories/routes";
@@ -43,10 +44,10 @@ export function explorerRoutes(app: FastifyInstance, ctx: AppContext) {
   }
 
   /** Same contract as the other route-structure writes: 409 on a stale version, the full route on success. */
-  async function afterWrite(routeId: string, newVersion: number | null, role: Role, who: { tripId: string; by: string }) {
+  async function afterWrite(routeId: string, newVersion: number | null, role: Role, who: { tripId: string; by: string; user: AuthUser }) {
     if (newVersion === null) throw versionConflict((await loadOrThrow(routeId)).route.version);
     ctx.notify(who.tripId, { kind: "route", routeId }, who.by);
-    const built = buildRouteView(await loadOrThrow(routeId), role);
+    const built = buildRouteView(await ctx.countries.forViewer(await loadOrThrow(routeId), who.user), role);
     void ctx.ideas.ensure(who.tripId, built.stops.map((s) => s.city.code));
     void ctx.media.ensureCityCovers(who.tripId, built.stops.map((s) => s.city));
     return built;
@@ -158,7 +159,7 @@ export function explorerRoutes(app: FastifyInstance, ctx: AppContext) {
         existing.filter((l) => l.seq >= seq).map((l) => ({ legId: l.id, seq: l.seq + 1 })),
       );
     }
-    const view = await afterWrite(routeId, version, role, { tripId, by: user.id });
+    const view = await afterWrite(routeId, version, role, { tripId, by: user.id, user });
     reply.status(201);
     return view;
   });
@@ -190,7 +191,7 @@ export function explorerRoutes(app: FastifyInstance, ctx: AppContext) {
       seat: body.seat ?? null,
       freeCancelUntil: body.freeCancelUntil ?? null,
     });
-    const view = await afterWrite(id, version, role, { tripId, by: user.id });
+    const view = await afterWrite(id, version, role, { tripId, by: user.id, user });
     reply.status(201);
     return view;
   });
@@ -230,7 +231,7 @@ export function explorerRoutes(app: FastifyInstance, ctx: AppContext) {
       if (body.from) await repos.routes.setLegHub(id, "from", body.from.id);
       if (body.to) await repos.routes.setLegHub(id, "to", body.to.id);
     }
-    return afterWrite(routeId, version, role, { tripId, by: user.id });
+    return afterWrite(routeId, version, role, { tripId, by: user.id, user });
   });
 
   app.delete("/legs/:id", async (req): Promise<RouteView> => {
@@ -244,6 +245,7 @@ export function explorerRoutes(app: FastifyInstance, ctx: AppContext) {
     return afterWrite(routeId, await repos.routes.deleteLeg(id, version, last ? arriveModeFor(last.mode) : null, stopId === null), role, {
       tripId,
       by: user.id,
+      user,
     });
   });
 
@@ -288,7 +290,7 @@ export function explorerRoutes(app: FastifyInstance, ctx: AppContext) {
       freeCancelUntil: body.status === "booked" ? (body.freeCancelUntil !== undefined ? (body.freeCancelUntil ?? null) : (existing?.freeCancelUntil ?? null)) : null,
     });
     if (version !== null && body.status !== "shortlist") await repos.routes.demoteOtherStays(id, hotelId);
-    return afterWrite(routeId, version, role, { tripId, by: user.id });
+    return afterWrite(routeId, version, role, { tripId, by: user.id, user });
   });
 
   app.delete("/stops/:id/stays/:hotelId", async (req): Promise<RouteView> => {
@@ -298,7 +300,7 @@ export function explorerRoutes(app: FastifyInstance, ctx: AppContext) {
     const { version } = ctx.parse(versionQuery, req.query);
     const stored = await loadOrThrow(routeId);
     if (!stored.stops.find((s) => s.id === id)?.stays.some((s) => s.hotel.id === hotelId)) throw notFound("Stay");
-    return afterWrite(routeId, await repos.routes.deleteStay(id, hotelId, version), role, { tripId, by: user.id });
+    return afterWrite(routeId, await repos.routes.deleteStay(id, hotelId, version), role, { tripId, by: user.id, user });
   });
 
   // --- areas ----------------------------------------------------------------

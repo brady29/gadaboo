@@ -51,6 +51,13 @@ export interface Me {
   guestSince?: string | null;
   /** The version of the terms and privacy pages they agreed to (TERMS_VERSION); null when they haven't yet. */
   agreedVersion?: string | null;
+  /**
+   * Whose passports the entry checks run for (ISO country codes, up to two); empty until they say. Only ever sent to
+   * the person themselves.
+   */
+  passports?: string[];
+  /** The currency they want estimates shown in; null follows the browser's language. */
+  displayCurrency?: string | null;
 }
 
 export interface AuthToken {

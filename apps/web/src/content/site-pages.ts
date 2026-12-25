@@ -38,9 +38,10 @@ ${OPERATOR ? `${OPERATOR} runs Gadaboo and is the person or company responsible 
 - **Your account**: your name, your email address, a username if you choose one, when you joined, when you were last here, and which version of the terms you agreed to and when.
 - **Your tastes**, if you take the quiz: pace, interests and what you like to spend on.
 - **Your food notes**, only if you tick the box that asks: what you don't eat, and your allergies.
-- **Your trips**: routes, dates, passports chosen for visa checks (the country, not the number), ideas, votes, poll answers, comments, chat, to-dos, guides, packing lists, hotels, tickets and booking references.
-- **Money**: expenses, who owes whom, the spending limit you give, and how you'd like to be paid back if you add it. Gadaboo doesn't ask for card numbers.
-- **Documents** you upload to a trip, such as tickets, insurance, or a photo of a passport. You choose who on the trip can open each one.
+- **Your trips**: routes, dates, ideas, votes, poll answers, comments, chat, to-dos, guides, packing lists, hotels, tickets and booking references, and notes such as door codes and wifi passwords.
+- **Your passport country**, if you choose one or two for entry checks: the country only, never the number.
+- **Money**: expenses, who owes whom, the spending limit you give, the currency you like to see, and how you'd like to be paid back if you add it: an Interac email or a PayPal, Wise or Revolut name. Gadaboo doesn't ask for card or bank account numbers.
+- **Documents** you upload to a trip, such as tickets, insurance, or a photo of a passport. You choose who on the trip can open each one. Passports and visas start as yours alone.
 - **What you send to a trip**: emails forwarded to its address, up to the newest 300, links and text you paste, and what was read from files you upload.
 - **Photos in trip chat**, with the location and camera details removed first.
 - **Notification addresses**: your browser's or phone's push address if you turn on push, and the link to your Telegram or Instagram account if you connect it.
@@ -78,7 +79,11 @@ Everyone on a trip can see its route, ideas, comments, chat, expenses and inbox.
 - **Your spending limit** is shown to nobody else. The group sees one rounded number, once at least three people have answered.
 - **Food notes** aren't shown to the group. The agent uses them when it suggests food to everyone, so a suggestion could hint at them.
 - **Booking references and seats** are shown to owners and editors, not viewers.
-- **Documents and packing lists** marked for you, or for some people, are shown only to them.
+- **Documents** are shown to everyone on the trip or only to the people picked, whichever the person who added them chose.
+- **Your own packing list** is shown only to you. The shared one is for everyone.
+- **How to pay you back** is shown only to people on the trip who owe you money.
+- **Your passport country** is shown to nobody else. If you add a photo of a passport as a document, the people you pick can open it.
+- **Door codes and other notes to keep at hand** are for everyone on the trip, and never part of a shared link.
 
 A route shared by link can be opened by anyone who has the link. It leaves out tickets, hotels, bookings, expenses, comments and chat, and shows names only if the person sharing turns that on. Trips listed under Popular trips are public.
 
@@ -88,7 +93,7 @@ If you connect Gadaboo to an AI app such as Claude or ChatGPT, that app can read
 
 When you ask the Gadaboo agent something, set up a trip, start from a link, upload a file to be read, use the camera or forward an email, the text or file goes to an AI provider. That is Google (Gemini) or Anthropic (Claude), depending on how this site is set up; the [data page](/data) says which is in use. For questions about your trip, details of the trip and of the people on it go too.
 
-Photos taken with the camera page, voice clips and files sent to the inbox are passed on to be read and aren't kept as files by Gadaboo. AI can be wrong, so check what matters.
+Photos taken with the camera page, voice clips, files sent to the inbox, and pictures of receipts and bank statements are passed on to be read and aren't kept as files by Gadaboo. Card and account numbers are taken out of what was read from a statement, but the picture itself goes to the AI provider as you send it, so crop out what it doesn't need. Trip documents aren't sent to the AI. AI can be wrong, so check what matters.
 
 ## Who else handles it
 
@@ -107,6 +112,7 @@ These companies do work for Gadaboo or are used by a feature. They get what that
 | Sentry, Grafana | Error reports and performance records, set up to leave out who you are, page contents and form data |
 | OpenFreeMap, Wikimedia, Flickr | Maps and photos. Your browser asks them directly, so they see your IP address |
 | YouTube, TikTok, Instagram | Clips, after you say they may play |
+| Google Maps | A place's rating, when you ask for it: the name, city and position of the place, not your name |
 | Weather, place and flight price services | The city, place or route being looked up, not your name |
 
 Not every one is switched on all the time. They have privacy policies of their own. Gadaboo may also give information to the authorities when the law requires it, or to protect someone from serious harm. If Gadaboo passes to someone else, your information would go with it under this policy, and you would be told first.
@@ -153,7 +159,7 @@ You can:
 - **See and correct** most of it yourself, on your trips and your [account page](/me).
 - **Take back a yes** under Privacy choices on your [account page](/me): stop clips playing and delete your food notes. Location, camera, microphone and push are switched off in your browser's or phone's settings.
 - **Turn off emails** on the same page, one kind at a time.
-- **Delete your account** from your account settings. Trips only you are on go with it. On other trips, what you added for the group can stay, and your part of the expenses stays under "Former member" so the sums still work.
+- **Delete your account** on your [account page](/me#delete). Trips only you are on go with it. On other trips, what you added for the group stays without your name, and your part of the expenses stays under "Former member" so the sums still work. If your sign-in at Clerk can't be removed at the same moment, the page tells you, and we remove it when you ask.
 - **Ask for a copy** of your information in a form you can take elsewhere, ask what is kept, ask for a mistake to be fixed, or object to a use.
 
 ${PRIVATELY} We'll answer within 30 days. We may first need to check that it's you. Asking is free, and nothing gets worse for you because you asked.
@@ -266,7 +272,7 @@ Please report these privately, with **Report a vulnerability** on the [repositor
 
 ## More help
 
-The [quick guide](/guide) walks through the app in about three minutes. [Privacy](/privacy) says what is kept and how to remove it.
+The [quick guide](/guide) walks through the app in about four minutes. [Privacy](/privacy) says what is kept and how to remove it.
 `);
 
 export const ABOUT = page("/about", "About", "What Gadaboo is, why it exists, how it treats AI and data, and who makes it.", `
@@ -300,7 +306,7 @@ Questions or problems: [support](/support).
 export const AGOROAM_CHECKED = "2026-12-25";
 
 export const COMPARE = page("/compare/agoroam", "Gadaboo and Agoroam compared", "Two planners for group trips side by side: what each does, what they cost, and which suits which trip.", `
-Both are web apps for planning a trip with other people. We make Gadaboo, so read this knowing that. What it says about Agoroam comes only from agoroam.com, [its homepage summary](https://agoroam.com/index.md) and [its pricing page](https://agoroam.com/pricing), read on December 25, 2026. Details may have changed since, so check there before you decide.
+Both are web apps for planning a trip with other people. We make Gadaboo, so read this knowing that. What it says about Agoroam comes from agoroam.com, [its homepage summary](https://agoroam.com/index.md) and [its pricing page](https://agoroam.com/pricing), read on December 25, 2026, and from trying its free plan the day before. Details may have changed since, so check there before you decide.
 
 ## The short version
 
@@ -315,9 +321,11 @@ Both are web apps for planning a trip with other people. We make Gadaboo, so rea
 | Trips | No limit with an account; a guest can have two | 1 active trip on Free, unlimited on Pioneer |
 | People | No limit on members. The planner sizes a trip for up to 20 travellers | Up to 6 a trip on Free, unlimited on Pioneer |
 | AI | Daily allowances for each person | 1 AI itinerary plan a trip on Free, up to 5 on Pioneer |
-| Expenses | Any currency, fewest payments to settle | Unlimited on every plan, any currency |
+| Expenses | Any currency, split by item from a receipt, fewest payments to settle | Unlimited on every plan, any currency, five ways to split, several payers, CSV export |
+| Packing lists | A shared list and a private one | Shared and private lists, suggested by AI |
+| Trip documents | Each seen by everyone or the people picked | Read when you upload them, each seen by the people picked |
 | Voting | Yes or no on ideas, areas and hotels, with three must dos a city and one veto a trip on ideas | Like, dislike, super like and veto on a deck of 18 cards |
-| Visa and entry checks | On every route, for Canadian passports, with sources | Not mentioned on the pages we read |
+| Visa and entry checks | On every route: checked by hand with sources for Canadian passports, from an open dataset for others | Not mentioned on the pages we read |
 | Try without an account | Yes, where guest planning is on | Yes |
 | Bookings | Search links; confirmations by email or upload | Not booked there; confirmations by email or upload |
 
@@ -351,6 +359,7 @@ Its pricing page says Pioneer starts with a 7-day free trial that needs a card, 
 |---|---|
 | Packing lists | Yes |
 | Trip documents | Yes |
+| Splitting a receipt by item | Yes |
 | A day plan made from the group's votes | Yes |
 | Veto | Yes |
 | Voting deadline | Yes |

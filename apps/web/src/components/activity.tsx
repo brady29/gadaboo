@@ -16,6 +16,7 @@ import { EnrichmentBlock, GenericNameSubtitle } from "./enrichment";
 import { ChatIcon, StarIcon, ThumbDownIcon, ThumbUpIcon } from "./icons";
 import { PlaceEditor } from "./place-editor";
 import { PlaceLinks } from "./place-links";
+import { PlaceRatingToggle } from "./place-rating";
 import { SwapIcon, usePulse } from "./motion";
 import { StrongVotes } from "./strong-votes";
 import { ActionMenu, Button, ErrorNote, Input, Label, Select, Spinner, Tag } from "./ui";
@@ -73,6 +74,7 @@ export function ActivityItem({
   leading,
   footer,
   canEdit = false,
+  opened = false,
 }: {
   activity: Activity;
   canVote: boolean;
@@ -80,6 +82,8 @@ export function ActivityItem({
   footer?: ReactNode;
   /** Editors can change or delete the activity everywhere it appears. */
   canEdit?: boolean;
+  /** The one place someone opened, not a row in a list: Google's rating is asked for straight away. */
+  opened?: boolean;
 }) {
   const vote = useVote();
   const remove = useDeleteActivity();
@@ -214,6 +218,7 @@ export function ActivityItem({
           </div>
         ) : null}
       </div>
+      <PlaceRatingToggle activityId={activity.id} title={activity.title} startOpen={opened} />
       {placing && canEdit ? <PlaceEditor activity={activity} onClose={() => setPlacing(false)} /> : null}
       {/* The comments open out of this card (and fold back into it) rather than appearing under it. Loaded on the
           first open, then kept, so closing can animate too. */}

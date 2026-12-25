@@ -11,8 +11,8 @@ import { keys } from "./query-keys";
  * sign-out.
  */
 
-/** Answers that are too big, too personal to a moment, or useless offline: by the first part of their key. */
-const SKIP = new Set<string>([keys.all.travelOptions, keys.all.paths, keys.all.cities, keys.all.invites, keys.all.graphs].map((prefix) => prefix[0]));
+/** Answers that are too big, too personal to a moment, useless offline, or not ours to keep (Google's ratings): by the first part of their key. */
+const SKIP = new Set<string>([keys.all.travelOptions, keys.all.paths, keys.all.cities, keys.all.invites, keys.all.graphs, keys.all.payDetails, keys.myPay, keys.placeRating("")].map((prefix) => prefix[0]));
 /**
  * The same, for answers kept under the activities prefix so that votes and edits refresh them (keys.search and
  * keys.suggestions): by the third part of their key, after the trip.

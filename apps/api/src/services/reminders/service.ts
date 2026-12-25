@@ -28,7 +28,7 @@ export interface ReminderDeps {
    */
   notify?: Notifier;
   /** Where trips' files are kept, so a deleted guest's trips lose their photos too. */
-  files?: Pick<FileStore, "removeTrip"> | null;
+  files?: Pick<FileStore, "removeTrip" | "remove"> | null;
 }
 
 export interface TripReminders {

@@ -2,12 +2,15 @@
 
 import type { ExpenseView, LedgerView } from "@gadaboo/contracts";
 import { CURRENCIES, EXPENSE_CATEGORY_LABEL, dayDate, formatMoney } from "@gadaboo/rules";
+import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ExpenseForm } from "@/components/expense-form";
+import { ReceiptSplit, StatementImport } from "@/components/expense-reading";
+import { PayThem, usePayDetails } from "@/components/pay-details";
 import { BoardHeader, BoardStat, RequireAuth } from "@/components/shell";
 import { useToast } from "@/components/toast";
-import { Button, ErrorNote, Input, Select, Spinner } from "@/components/ui";
+import { ActionMenu, Button, ErrorNote, Input, Select, Spinner } from "@/components/ui";
 import { download } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { initialFromParams, useLedger, useLedgerWrite } from "@/lib/expenses";
@@ -55,25 +58,40 @@ function Balances({ view, me }: { view: LedgerView; me: string | undefined }) {
   );
 }
 
-function SettleUp({ view, me, onSettle, busy }: { view: LedgerView; me: string | undefined; onSettle: (t: LedgerView["settleUp"][number]) => void; busy: boolean }) {
+function SettleUp({ tripId, view, me, onSettle, busy }: { tripId: string; view: LedgerView; me: string | undefined; onSettle: (t: LedgerView["settleUp"][number]) => void; busy: boolean }) {
   const name = new Map(view.people.map((p) => [p.id, p.name]));
+  const pay = usePayDetails(tripId).data;
   if (!view.settleUp.length) return <p className="text-sm text-ink-soft">Everyone is square.</p>;
+  const owedToMe = view.settleUp.some((t) => t.to === me);
   return (
-    <ul className="space-y-2" data-testid="settle-up">
-      {view.settleUp.map((t) => (
-        <li key={`${t.from}-${t.to}`} className="flex flex-wrap items-center gap-2 rounded-xl bg-paper p-3 text-sm" data-testid="transfer">
-          <span>
-            <strong>{t.from === me ? "You" : name.get(t.from)}</strong> {t.from === me ? "pay" : "pays"} <strong>{t.to === me ? "you" : name.get(t.to)}</strong>
-          </span>
-          <span className="font-mono font-semibold">{formatMoney(t.cents, view.currency)}</span>
-          {view.canEdit ? (
-            <Button size="sm" className="ml-auto" onClick={() => onSettle(t)} disabled={busy} data-testid="mark-paid">
-              Mark as paid
-            </Button>
-          ) : null}
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="space-y-2" data-testid="settle-up">
+        {view.settleUp.map((t) => (
+          <li key={`${t.from}-${t.to}`} className="flex flex-wrap items-center gap-2 rounded-xl bg-paper p-3 text-sm" data-testid="transfer">
+            <span>
+              <strong>{t.from === me ? "You" : name.get(t.from)}</strong> {t.from === me ? "pay" : "pays"} <strong>{t.to === me ? "you" : name.get(t.to)}</strong>
+            </span>
+            <span className="font-mono font-semibold">{formatMoney(t.cents, view.currency)}</span>
+            {view.canEdit ? (
+              <Button size="sm" className="ml-auto" onClick={() => onSettle(t)} disabled={busy} data-testid="mark-paid">
+                Mark as paid
+              </Button>
+            ) : null}
+            {t.from === me && pay && view.people.find((p) => p.id === t.to)?.kind === "member" ? (
+              <PayThem details={pay.people.find((p) => p.personId === t.to)?.details} name={name.get(t.to) ?? "They"} />
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {owedToMe && pay ? (
+        <p className="mt-2 text-xs text-ink-soft">
+          <Link href="/me#pay" className="text-sky hover:underline">
+            Say how you like to be paid
+          </Link>{" "}
+          and only the people who owe you will see it here.
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -201,6 +219,7 @@ function Expenses({ tripId }: { tripId: string }) {
   const write = useLedgerWrite(tripId);
   const view = q.data;
   const [editing, setEditing] = useState<ExpenseView | "new" | null>(null);
+  const [reading, setReading] = useState<"receipt" | "statement" | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   // Opened from a booking ("Record as expense"): the form starts filled in; the address is cleaned up after.
   const params = useSearchParams();
@@ -250,6 +269,17 @@ function Expenses({ tripId }: { tripId: string }) {
                 Spreadsheet
               </Button>
               {view.canEdit ? (
+                <ActionMenu
+                  label="Other ways to add expenses"
+                  text="From a picture"
+                  onBoard
+                  actions={[
+                    { label: "Split a receipt by item", onSelect: () => setReading("receipt") },
+                    { label: "Read a statement", onSelect: () => setReading("statement") },
+                  ]}
+                />
+              ) : null}
+              {view.canEdit ? (
                 <Button size="sm" variant="primary" onClick={() => setEditing("new")} data-testid="add-expense">
                   Add an expense
                 </Button>
@@ -269,6 +299,7 @@ function Expenses({ tripId }: { tripId: string }) {
               </Section>
               <Section title="Settle up" note={view.settleUp.length ? `${view.settleUp.length} payment${view.settleUp.length === 1 ? "" : "s"}` : undefined}>
                 <SettleUp
+                  tripId={tripId}
                   view={view}
                   me={me?.id}
                   busy={write.settle.isPending}
@@ -342,6 +373,8 @@ function Expenses({ tripId }: { tripId: string }) {
           </>
         ) : null}
       </main>
+      {view && reading === "receipt" ? <ReceiptSplit tripId={tripId} view={view} me={me?.id} write={write} onClose={() => setReading(null)} /> : null}
+      {view && reading === "statement" ? <StatementImport tripId={tripId} view={view} me={me?.id} write={write} onClose={() => setReading(null)} /> : null}
       {view && editing ? (
         <ExpenseForm
           view={view}

@@ -493,6 +493,26 @@ describe("something the run is about to change is already gone", () => {
     expect(res.body.error).toMatchObject({ code: "version_conflict", message: PROPOSAL_STALE_MESSAGE, details: { proposal: { id: card!.id, status: "stale" } } });
   });
 
+  it("a new Stop someone removes before the Route is read back fails the run, which is rolled back", async () => {
+    const t = await makeTrip("Stop gone");
+    const before = await t.get();
+    const race = landAfter(
+      (query) => query === cypher("stops/add", h.db.dialect),
+      async () => {
+        const { stops, route } = await t.get();
+        const added = stops.find((s) => s.city.code === "NGO")!;
+        expect((await me.api.del(`/stops/${added.id}?version=${route.version}`)).status).toBe(200);
+      },
+    );
+    const reason = await runRefusal(t, [
+      { op: "patch_stop", stopId: t.tyo, fields: { nights: 6 } },
+      { op: "add_stop", routeId: t.routeId, cityCode: "NGO", nights: 1, position: 1 },
+    ]).finally(race.stop);
+    expect(race.landed()).toBe(true);
+    expect(reason).toMatchObject({ name: "MemberActionError", kind: "gone", status: 404, message: "That stop is no longer on the route." });
+    expect(shape(await t.get())).toEqual(shape(before));
+  });
+
   it("a hotel deleted since can't be taken off its Stop by an undo, which says so", async () => {
     const t = await makeTrip("Hotel gone");
     // The cards before this turned it on, for every Trip of this Member.

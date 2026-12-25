@@ -403,6 +403,13 @@ export function createMemberActions(ctx: MemberActionsContext) {
       }
     }
 
+    /** The stop, which must be on the route. A new one can be taken off again before the route is read back. */
+    function needStop(view: RouteView, stopId: string): StopView {
+      const stop = view.stops.find((s) => s.id === stopId);
+      if (!stop) throw stopGone();
+      return stop;
+    }
+
     /** The hotel must still be on the stop. */
     function needStay(view: RouteView, stopId: string, hotelId: string) {
       if (!view.stops.find((s) => s.id === stopId)?.stays.some((s) => s.hotel.id === hotelId)) {
@@ -490,6 +497,7 @@ export function createMemberActions(ctx: MemberActionsContext) {
         const routeId = await (seen ? routeOfLeg(seen) : routeOfWrite(write));
         const make = async (version?: number) => {
           const { view, added } = await apply(write, version);
+          if (write.kind === "addStop" && added) needStop(view, added);
           return { ...written(view), added };
         };
         if (write.kind === "plan" || write.kind === "unplan") return make();
@@ -568,10 +576,7 @@ export function createMemberActions(ctx: MemberActionsContext) {
               ...(position !== undefined ? { position } : {}),
             };
             const added = await create({ kind: "addStop", routeId, body }, version);
-            const stop = added.view.stops.find((s) => s.id === added.id);
-            // Taken off again before the route was read back.
-            if (!stop) throw stopGone();
-            return { ...written(added.view), stop };
+            return { ...written(added.view), stop: needStop(added.view, added.id) };
           }),
         );
       },

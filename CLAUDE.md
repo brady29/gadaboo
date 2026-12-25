@@ -34,4 +34,5 @@ For Neo4j: `docker compose --profile neo4j up -d neo4j`, then set `DB_DIALECT=ne
 - **AI features ask the Model** (`apps/api/src/ai`), never a provider's SDK directly (ADR 0001).
 - **Pipeline goldens** in `pipelines/tests/fixtures/expected/` are generated, and the API, web and contracts tests read them. Use the `update-goldens` skill; don't edit them by hand.
 - **`apps/web/next-env.d.ts`** is rewritten by the dev server. Restore it before committing.
+- **A new setting** goes in `.env.example`, and in `.github/workflows/deploy.yml` or, with a reason, in `apps/api/test/settings-unit.test.ts`.
 - **Keep the docs current.** When behaviour, commands or settings change, update `README.md`, `.env.example` or `docs/operations.md` in the same change.

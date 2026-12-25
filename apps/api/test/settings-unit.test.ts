@@ -8,7 +8,72 @@ import { describe, expect, it } from "vitest";
 import { loadConfig, SETTING_NAMES, type Config } from "../src/config";
 
 /** Setting → why deploy needn't pass it. */
-const DEFAULT_IN_PRODUCTION: Record<string, string> = {};
+const DEFAULT_IN_PRODUCTION: Record<string, string> = {
+  PORT: "Cloud Run sets it",
+  HOST: "every interface, which Cloud Run needs to reach the API",
+  LOG_LEVEL: "info keeps the request and \"ai call\" lines docs/operations.md charts",
+  NEO4J_URI: "read only with DB_DIALECT=neo4j, and production runs FalkorDB",
+  NEO4J_USER: "read only with DB_DIALECT=neo4j, and production runs FalkorDB",
+  NEO4J_PASSWORD: "read only with DB_DIALECT=neo4j, and production runs FalkorDB",
+  NEO4J_DATABASE: "read only with DB_DIALECT=neo4j, and production runs FalkorDB",
+  DB_QUERY_TIMEOUT_MS: "tuning: 5 seconds is the production limit",
+  AUTH_DEV_LOGIN: "refused in production",
+  AUTH_AUDIENCE: "Clerk's session tokens carry no audience by default, so the API checks their issuer",
+  SCHEMA_DIR: "the API's Dockerfile sets it",
+  SEED_DIR: "the API's Dockerfile sets it",
+  SEED_OWNER_INVITE: "a fixed invite token is for local runs, and production makes a random one",
+  INBOX_UNVERIFIED_DAILY_LIMIT: "tuning: 20 a day is the production limit",
+  INBOX_TRIP_UNVERIFIED_DAILY_LIMIT: "tuning: 100 a day is the production limit",
+  TELEGRAM_API_BASE: "tests only",
+  INSTAGRAM_WEBHOOK_WAIT_MS: "tuning: 10 seconds answers Meta in time",
+  INSTAGRAM_API_BASE: "tests only",
+  SEED_MODEL: "follows INBOX_MODEL, which deploy passes",
+  GOOGLE_CLOUD_PROJECT: "deploy passes VERTEX_PROJECT_ID, which is read first",
+  GEMINI_API_KEY: "local development only: production calls Vertex AI as its service account",
+  FLIGHT_SEARCH_BROWSER: "the API's Dockerfile installs Chromium and sets it",
+  FLIGHT_SEARCH_TIMEOUT_MS: "tuning: 30 seconds is the production limit",
+  PLANNER_TIMEOUT_MS: "tuning: 90 seconds, after which the rules' draft stands",
+  PLANNER_MAX_ROUNDS: "tuning: 6 rounds fit in the planner's time limit",
+  AI_MEMBER_AGENT_TURNS: "deploy passes ASSISTANT_DAILY_LIMIT, which sets the same allowance",
+  AI_MEMBER_SETUPS: "tuning: a daily allowance, and AI_DAILY_BUDGET_USD caps the spend",
+  AI_MEMBER_READS: "tuning: a daily allowance, and AI_DAILY_BUDGET_USD caps the spend",
+  AI_MEMBER_CAMERA: "tuning: a daily allowance, and AI_DAILY_BUDGET_USD caps the spend",
+  AI_GUEST_AGENT_TURNS: "tuning: a daily allowance, and AI_DAILY_BUDGET_USD caps the spend",
+  AI_GUEST_SETUPS: "tuning: a daily allowance, and AI_DAILY_BUDGET_USD caps the spend",
+  AI_GUEST_READS: "tuning: a daily allowance, and AI_DAILY_BUDGET_USD caps the spend",
+  AI_GUEST_CAMERA: "tuning: a daily allowance, and AI_DAILY_BUDGET_USD caps the spend",
+  AI_GUESTS_PER_IP: "tuning: 3 a day, and Turnstile checks each new guest",
+  AI_PRICES_JSON: "default until the owner decides",
+  AI_USAGE_STORE: "follows LIVE_BUS, which deploy passes",
+  UPLOADS_DIR: "local development and tests: production keeps files in UPLOADS_BUCKET",
+  SEARCH_EMBEDDER: "follows the Cloudflare secrets, which CLOUDFLARE_QUERY_EMBEDDING switches in deploy",
+  CLOUDFLARE_EMBED_MODEL: "must be the model the pipeline embedded the places with",
+  SEARCH_FAKE_DIMS: "tests only: the fake embedder is refused in production",
+  SEARCH_EMBED_TIMEOUT_MS: "tuning: 2.5 seconds, then search matches words only",
+  SEARCH_VECTOR_PATH: "auto uses the index and falls back to the exact scan, and forcing one is for tests",
+  SEARCH_STATE_TTL_MS: "tuning: a new load shows up within 10 seconds",
+  SEARCH_RATE_PER_MINUTE: "tuning: 30 a minute is the production limit",
+  SEARCH_DAILY_LIMIT: "tuning: 150 a day is the production limit",
+  GEOCODER: "none is for tests and offline runs",
+  GEOCODER_USER_AGENT: "already names the app, as Nominatim and Wikimedia ask",
+  FLIGHT_PRICES_DAILY_BUDGET: "read only by the flight snapshot job (scripts/setup-ops-jobs.sh)",
+  FLIGHT_PRICES_WINDOW_DAYS: "read only by the flight snapshot job (scripts/setup-ops-jobs.sh)",
+  FLIGHT_PRICES_MIN_INTERVAL_MS: "only the flight snapshot job (scripts/setup-ops-jobs.sh) asks the provider for prices",
+  FLIGHT_PRICES_DROP_PCT: "the API and the flight snapshot job must use the same number, and both use the default",
+  HOTEL_PRICES_PROVIDER: "none is the only provider there is",
+  BOOKING_PROVIDER: "none is the only provider production accepts (demo is refused)",
+  BOOKING_WEBHOOK_SECRET: "signs a real booking provider's webhook, and there is no provider yet",
+  RATE_LIMIT_PER_MINUTE: "tuning: 600 a minute is the production limit",
+  TRUST_PROXY_HOPS: "1 is Cloud Run's own proxy",
+  RATE_LIMIT_PUBLIC_PER_MINUTE: "tuning: 20 a minute is the production limit",
+  LIVE_REDIS_URL: "unset, the API uses FALKORDB_URL's Redis, the one production has",
+  POSTMARK_API_BASE: "tests only",
+  GUIDE_MODEL: "default until the owner decides",
+  WIKIVOYAGE_SECTIONS_FILE: "the file is in the image's seed folder, where the API looks by default",
+  TURNSTILE_VERIFY_URL: "tests only",
+  TASTE_MODEL: "default until the owner decides",
+  CAMERA_MODEL: "default until the owner decides",
+};
 
 /** A name in .env.example the API doesn't read → who does. */
 const READ_ELSEWHERE: Record<string, string> = {
@@ -64,8 +129,7 @@ describe("settings", () => {
   it(".env.example names only settings, or names something else reads", () =>
     expect([...envNames].filter((n) => !SETTING_NAMES.includes(n) && !(n in READ_ELSEWHERE))).toEqual([]));
 
-  // Fails until the settings deploy doesn't pass are sorted; remove ".fails" then.
-  it.fails("passes every setting to production, or says why the default is right", () =>
+  it("passes every setting to production, or says why the default is right", () =>
     expect(SETTING_NAMES.filter((n) => !passed.has(n) && !(n in DEFAULT_IN_PRODUCTION))).toEqual([]));
 
   it("gives no reason for a setting that is passed or gone", () =>
@@ -74,6 +138,11 @@ describe("settings", () => {
   const base = { APP_JWT_SECRET: "x".repeat(32) };
   it.each([...passed].filter((n) => !ALWAYS_SET.includes(n)))("%s passed empty loads as its default", (name) =>
     expect(loadConfig({ ...base, [name]: "" })[name as keyof Config]).toEqual(loadConfig(base)[name as keyof Config]));
+
+  it.each(["WEB_ORIGIN", "PUBLIC_WEB_URL"] as const)("%s passed empty stays empty, not a development address", (name) =>
+    expect(loadConfig({ ...base, [name]: "" })[name]).toBe(""));
+
+  it("finds a name deploy.yml passes", () => expect(passedIn("CHAT=on\n")).toEqual(new Set(["CHAT"])));
 
   it("a name in a deploy.yml comment is not passed", () => expect(passedIn("# CHAT=on\n")).toEqual(new Set()));
 });

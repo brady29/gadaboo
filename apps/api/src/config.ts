@@ -22,7 +22,7 @@ const envSchema = z.object({
   /** Which Cypher database the repository layer talks to. */
   DB_DIALECT: z.preprocess((v) => (v === "" ? undefined : v), z.enum(["falkordb", "neo4j"]).default("falkordb")),
   FALKORDB_URL: z.string().default("redis://localhost:6379"),
-  FALKORDB_GRAPH: z.string().default("trippr"),
+  FALKORDB_GRAPH: text("trippr"),
   NEO4J_URI: z.string().default("neo4j://localhost:7687"),
   NEO4J_USER: z.string().default("neo4j"),
   NEO4J_PASSWORD: z.string().default(""),

@@ -2,7 +2,7 @@
 
 import { GUEST_LIFETIME_DAYS, GUEST_WARN_DAYS } from "@gadaboo/contracts";
 import { daysBetween } from "@gadaboo/rules";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SIGN_UP_NEEDED_EVENT } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { ClerkSignUp } from "@/lib/clerk";
@@ -33,7 +33,17 @@ export function useStartGuest(): { ready: boolean; start(): Promise<void> } {
 }
 
 /** "Plan a trip": starts a guest session on this device, checked by Turnstile when the API asks for it. */
-export function PlanATripButton({ className = "", variant = "primary" }: { className?: string; variant?: "primary" | "secondary" }) {
+export function PlanATripButton({
+  className = "",
+  variant = "primary",
+  label = "Plan a trip",
+  note = <p className="text-center text-xs text-ink-soft">No account needed. Sign up later to keep it.</p>,
+}: {
+  className?: string;
+  variant?: "primary" | "secondary";
+  label?: string;
+  note?: ReactNode;
+}) {
   const { config, startAsGuest } = useAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,11 +68,26 @@ export function PlanATripButton({ className = "", variant = "primary" }: { class
           }
         }}
       >
-        {busy ? "Starting…" : "Plan a trip"}
+        {busy ? "Starting…" : label}
       </Button>
-      <p className="text-center text-xs text-ink-soft">No account needed. Sign up later to keep it.</p>
+      {note}
       {error ? <p className="text-sm text-err">{error}</p> : null}
     </div>
+  );
+}
+
+/** The end of the welcome page's questions where guests are welcome: start now, and what that means. */
+export function GuestFinish() {
+  return (
+    <PlanATripButton
+      label="Start planning"
+      className="[&>button]:h-12 [&>button]:!text-base"
+      note={
+        <p className="text-sm leading-relaxed text-[#d4d4d4]">
+          No account needed. The trip stays on this device, and is deleted after {GUEST_LIFETIME_DAYS} days without a visit. Sign up free whenever you like to keep it and invite your group.
+        </p>
+      }
+    />
   );
 }
 

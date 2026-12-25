@@ -27,3 +27,7 @@ export function Panel({ title, children, action }: { title: string; children: Re
     </section>
   );
 }
+
+/** A link that looks like the primary button, for pages drawn on the server (ui.tsx's ButtonLink is a client component). */
+export const buttonLinkClass =
+  "inline-flex h-11 items-center justify-center rounded-lg border border-accent bg-accent px-5 text-sm font-semibold text-on-accent hover:border-accent-hover hover:bg-accent-hover";

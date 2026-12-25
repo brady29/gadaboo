@@ -9,9 +9,10 @@ import { useEffect, useRef } from "react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { localToday } from "@/lib/local-date";
+import { saveLikedIdeas } from "@/lib/liked-ideas";
 import { signupTripDraft, tripBody, type NewTripBody } from "@/lib/new-trip";
 import { keys, refreshAfter } from "@/lib/query-keys";
-import { autoPlanDates, claimDraft, draftTripName, saveDraft, type SignupDraft } from "@/lib/signup-draft";
+import { autoPlanDates, claimDraft, draftIdeas, draftTripName, saveDraft, type SignupDraft } from "@/lib/signup-draft";
 import { START_TRIP_EVENT } from "./new-trip";
 import { Button, Spinner } from "./ui";
 
@@ -121,7 +122,8 @@ export function FirstTripAutoPlan({
       const body = tripBody(signupTripDraft(claimed, localToday()));
       return { body, made: await api<{ id: string; routeId: string }>("/trips", { method: "POST", body }) };
     },
-    onSuccess: ({ body, made: { id } }) => {
+    onSuccess: ({ body, made: { id } }, claimed) => {
+      saveLikedIdeas(id, draftIdeas(claimed));
       seedNewTrip(qc, id, body, me);
       router.replace(`/trips/${id}/setup`);
       refreshAfter(qc, { kind: "tripList" });

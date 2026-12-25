@@ -16,6 +16,12 @@ export interface DraftHome {
   city: City;
 }
 
+/** An idea someone liked before there was a trip to put it on. */
+export interface DraftIdea {
+  cityCode: string;
+  title: string;
+}
+
 export interface SignupDraft {
   home: DraftHome | null;
   places: HomePlace[];
@@ -24,6 +30,8 @@ export interface SignupDraft {
   latestReturn: string;
   /** How many people are going; null when not answered. */
   travellers: number | null;
+  /** Ideas liked in the homepage's demo; they get this person's vote once the trip is planned (lib/liked-ideas). */
+  ideas?: DraftIdea[];
   /** When it was last changed, in milliseconds. */
   savedAt: number;
 }
@@ -48,6 +56,12 @@ const isPlace = (p: unknown): p is HomePlace => {
   return v?.kind === "country" && typeof v.country?.iso === "string" && typeof v.country?.name === "string";
 };
 
+export const MAX_DRAFT_IDEAS = 20;
+export const isIdea = (i: unknown): i is DraftIdea => {
+  const v = i as Partial<DraftIdea> | null;
+  return Boolean(v && typeof v.cityCode === "string" && typeof v.title === "string" && v.title.trim() && v.title.length <= 200);
+};
+
 /** Whether the draft says anything at all. */
 export const hasAnswers = (d: SignupDraft) => Boolean(d.home || d.places.length || d.startDate || d.latestReturn || d.travellers);
 
@@ -68,7 +82,15 @@ export function parseDraft(raw: string | null, now = Date.now()): SignupDraft | 
   const latestReturn = typeof v.latestReturn === "string" && ISO_DATE.test(v.latestReturn) ? v.latestReturn : "";
   const travellers = typeof v.travellers === "number" && Number.isInteger(v.travellers) && v.travellers >= 1 && v.travellers <= MAX_TRAVELLERS ? v.travellers : null;
   const draft: SignupDraft = { home, places: Array.isArray(v.places) ? v.places.filter(isPlace).slice(0, MAX_PLACES) : [], startDate, latestReturn, travellers, savedAt };
+  const ideas = Array.isArray(v.ideas) ? v.ideas.filter(isIdea).slice(0, MAX_DRAFT_IDEAS) : [];
+  if (ideas.length) draft.ideas = ideas;
   return hasAnswers(draft) ? draft : null;
+}
+
+/** The liked ideas still worth bringing: the ones in a city the draft still goes to. */
+export function draftIdeas(draft: Pick<SignupDraft, "places" | "ideas"> | null | undefined): DraftIdea[] {
+  const cities = new Set(draft?.places.flatMap((p) => (p.kind === "city" ? [p.city.code] : [])));
+  return (draft?.ideas ?? []).filter((i) => cities.has(i.cityCode));
 }
 
 export const loadDraft = (): SignupDraft | null => parseDraft(storage.get(KEY));
@@ -148,5 +170,7 @@ export function draftSummary(draft: SignupDraft, formatDate: (iso: string) => st
   // No dates: the first trip gets a start pencilled in (autoPlanDates), so the summary says that rather than nothing.
   else if (draft.places.length) parts.push("Dates pencilled in for now");
   if (draft.travellers) parts.push(draft.travellers === 1 ? "Just you" : `${draft.travellers} people`);
+  const liked = draftIdeas(draft).length;
+  if (liked) parts.push(`${liked} liked idea${liked === 1 ? "" : "s"}`);
   return parts;
 }

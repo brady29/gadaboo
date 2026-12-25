@@ -1,7 +1,6 @@
 "use client";
 
 import { shortDate } from "@gadaboo/rules";
-import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePageTitle } from "@/lib/title";
 import {
@@ -20,6 +19,9 @@ import {
 } from "@/lib/geo/globe";
 import { canAutoPlan, draftSummary, EMPTY_DRAFT, loadDraft, saveDraft, type SignupDraft } from "@/lib/signup-draft";
 import { localToday } from "@/lib/local-date";
+import { DescribeTrip } from "./public/describe-trip";
+import { PublicFooter } from "./public/footer";
+import { useHomeContent } from "./public/home-content";
 import { RouteGlobe, whenIdle, type GlobeStop } from "./route-globe";
 import { AirportField, GroupField, PlacesField, SIGNUP_STEPS, WhenFields } from "./signup-steps";
 import { TryIt } from "./try-it";
@@ -371,8 +373,8 @@ const NEXT = ["Next: where to", "Next: dates", "Next: who's coming", "Last: your
 /** The one thing to press, at the top of the page and again at its foot. It opens the first question. */
 const START = "Draft our route";
 
-/** The first screen: what Gadaboo does, what it costs, one button, and one big photo. */
-function Hero({ onStart }: { onStart: () => void }) {
+/** The first screen: what Gadaboo does, what it costs, one button, and the app itself showing a sample trip. */
+function Hero({ onStart, guests, product }: { onStart: () => void; guests?: boolean; product: ReactNode }) {
   return (
     <section className="flex flex-col bg-[#ffc71f] text-[#0a0a0a] lg:min-h-[calc(100svh-3.25rem)]" aria-label="Gadaboo">
       <div className="mx-auto w-full max-w-[96rem] px-4 pb-8 pt-6 sm:px-6 lg:pb-8 lg:pt-8">
@@ -394,33 +396,12 @@ function Hero({ onStart }: { onStart: () => void }) {
             <p className="text-base leading-snug lg:text-right" data-testid="welcome-price">
               <b className="font-semibold">Free for the whole group</b>
               <br />
-              Four questions, then an account
+              {guests ? "Four questions, no account needed" : guests === false ? "Four questions, then an account" : "Four questions, then your trip"}
             </p>
           </div>
         </div>
       </div>
-      <figure className="relative aspect-[5/4] w-full overflow-hidden sm:aspect-[16/9] lg:aspect-auto lg:min-h-[26rem] lg:flex-1">
-        <img
-          src="/photos/glenfinnan-train.webp"
-          srcSet="/photos/glenfinnan-train-960.webp 960w, /photos/glenfinnan-train.webp 2400w"
-          sizes="100vw"
-          width={2400}
-          height={1795}
-          alt="A steam train full of passengers rounding a curve below the Glenfinnan Viaduct in the Scottish Highlands"
-          fetchPriority="high"
-          className="absolute inset-0 h-full w-full object-cover object-[70%_88%]"
-        />
-        <figcaption className="absolute bottom-0 left-0 bg-[#0a0a0a] px-3 py-1.5 text-xs text-white">
-          Glenfinnan, Scotland. Photo:{" "}
-          <a href="https://commons.wikimedia.org/wiki/File:Jacobite_on_Glenfinnan_Viaduct_2_20211024.jpg" className="underline underline-offset-2">
-            Daniel Kraft
-          </a>
-          ,{" "}
-          <a href="https://creativecommons.org/licenses/by-sa/3.0/" className="underline underline-offset-2">
-            CC BY-SA 3.0
-          </a>
-        </figcaption>
-      </figure>
+      {product ? <div className="lg:flex lg:min-h-[26rem] lg:flex-1">{product}</div> : null}
     </section>
   );
 }
@@ -434,62 +415,76 @@ function Hero({ onStart }: { onStart: () => void }) {
  * in as `children`). The answers wait on this device; once they are in, Gadaboo makes the first trip from them and
  * starts planning it (or, with too little to plan from, the new-trip form opens with them filled in).
  *
- * A link to #sign-in (the menu's, where there is no sign-in service to open) goes straight to the account.
+ * Where the server takes guests (`guests`), the last step starts the trip at once and an account is the second choice;
+ * `finish` is that way in. A link to #sign-in (the menu's, where there is no sign-in service to open) goes straight to
+ * the account, and one to #start (a city's page) to the first question.
  */
-export function Welcome({ children, guest }: { children: ReactNode; /** A way in without an account, offered under the first question. */ guest?: ReactNode }) {
+export function Welcome({
+  children,
+  guest,
+  guests,
+  finish,
+  onRead,
+}: {
+  children: ReactNode;
+  /** A way in without an account, offered under the first question. */
+  guest?: ReactNode;
+  /** Whether this server takes guests; undefined until it has said. */
+  guests?: boolean;
+  /** Starts the trip as a guest, at the last step. */
+  finish?: ReactNode;
+  /** Reads a described trip, where Gadaboo can do that before there is an account (POST /seed for guests). */
+  onRead?: (text: string) => void;
+}) {
   usePageTitle("Plan a group trip together");
+  const content = useHomeContent();
+  /** Goes up when the draft was changed outside the questions, so they open on the new one. */
+  const [draftRound, setDraftRound] = useState(0);
   /** The question being asked, or null on the opening pitch. */
   const [step, setStep] = useState<number | null>(null);
   const top = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const open = () => {
-      if (window.location.hash !== "#sign-in") return;
+      const { hash } = window.location;
+      if (hash !== "#sign-in" && hash !== "#start") return;
       // Dropped from the address, so pressing the same link again still counts.
       window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
-      setStep(SIGNUP_STEPS - 1);
+      setStep(hash === "#start" ? 0 : SIGNUP_STEPS - 1);
     };
     open();
     window.addEventListener("hashchange", open);
     return () => window.removeEventListener("hashchange", open);
   }, []);
   // Starting from the foot of the page: bring the question into view.
-  const start = () => {
-    setStep(0);
+  const start = (at = 0) => {
+    setDraftRound((n) => n + 1);
+    setStep(at);
     const y = top.current?.getBoundingClientRect().top ?? 0;
     if (y < 0) window.scrollBy({ top: y, behavior: "auto" });
   };
   return (
-    <main className="pb-10">
+    <main>
       <div ref={top}>
         {step === null ? (
-          <Hero onStart={start} />
+          <Hero onStart={() => start()} guests={guests} product={content?.product} />
         ) : (
-          <Questions step={step} onStep={(to) => setStep(to < 0 ? null : Math.min(SIGNUP_STEPS - 1, to))} guest={guest}>
+          <Questions key={draftRound} step={step} onStep={(to) => setStep(to < 0 ? null : Math.min(SIGNUP_STEPS - 1, to))} guest={guest} finish={guests ? finish : undefined}>
             {children}
           </Questions>
         )}
       </div>
 
-      <TryIt startLabel={START} onStart={start} />
-
-      <footer className="mx-4 mt-20 flex max-w-[93rem] flex-wrap items-baseline justify-between gap-x-8 gap-y-3 border-t border-line pt-6 text-sm text-ink-soft sm:mx-6 min-[96rem]:mx-auto">
-        <p>
-          Made by{" "}
-          <a href="https://github.com/brady29" className="font-semibold text-ink underline underline-offset-4">
-            Brady Walintschek
-          </a>
-          , first for one group&apos;s month-long trip.
-        </p>
-        <Link href="/data" className="underline underline-offset-4 hover:text-ink">
-          Where the places come from
-        </Link>
-      </footer>
+      <DescribeTrip onRead={onRead} onStart={() => start()} />
+      <TryIt startLabel={START} onStart={() => start()} onPlan={() => start(SIGNUP_STEPS - 1)} />
+      {content?.route}
+      {content?.faq}
+      <PublicFooter />
     </main>
   );
 }
 
 /** The sign-up questions over the globe. Stepping back from the first (`onStep(-1)`) returns to the pitch. */
-function Questions({ step, onStep, guest, children }: { step: number; onStep: (to: number) => void; guest?: ReactNode; children: ReactNode }) {
+function Questions({ step, onStep, guest, finish, children }: { step: number; onStep: (to: number) => void; guest?: ReactNode; finish?: ReactNode; children: ReactNode }) {
   const [draft, update] = useSignupDraft();
   const home = draft.home;
   const homeStop = useMemo<GlobeStop | null>(
@@ -555,7 +550,7 @@ function Questions({ step, onStep, guest, children }: { step: number; onStep: (t
               </div>
               <div className="mt-7 flex items-center gap-5">
                 <Button type="submit" variant="primary" className="h-12 px-6 !text-base">
-                  {NEXT[step]}
+                  {finish && step === SIGNUP_STEPS - 2 ? "Last: your trip" : NEXT[step]}
                 </Button>
                 {back}
               </div>
@@ -567,9 +562,13 @@ function Questions({ step, onStep, guest, children }: { step: number; onStep: (t
             </form>
           ) : (
             <div>
-              <h1 className="text-5xl leading-[0.96] text-white sm:text-6xl">{q.title}</h1>
+              <h1 className="text-5xl leading-[0.96] text-white sm:text-6xl">{finish ? "Ready to go." : q.title}</h1>
               <p className="mt-3 text-base text-[#d4d4d4]">
-                {canAutoPlan(draft, localToday())
+                {finish
+                  ? canAutoPlan(draft, localToday())
+                    ? "Gadaboo drafts the route from this, and you can change all of it:"
+                    : "Start your trip now and fill in the rest as you go."
+                  : canAutoPlan(draft, localToday())
                   ? "Create a free account and Gadaboo starts drafting the route:"
                   : summary.length
                     ? "Create a free account and your first trip opens with this filled in:"
@@ -580,6 +579,7 @@ function Questions({ step, onStep, guest, children }: { step: number; onStep: (t
                   {summary.join(" · ")}
                 </p>
               ) : null}
+              {finish ? <div className="mt-6">{finish}</div> : null}
               <div id="sign-in" className="mt-6" data-testid="welcome-sign-in">
                 {children}
               </div>

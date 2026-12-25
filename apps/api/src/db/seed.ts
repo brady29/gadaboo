@@ -25,7 +25,7 @@ interface SeedCity {
   /** Only for countries with more than one time zone. */
   tz?: string;
 }
-interface SeedActivity {
+export interface SeedActivity {
   /** What to search on Google Maps to find this place. */
   mapsQuery?: string;
   id: string;
@@ -55,7 +55,7 @@ interface SeedStop {
   notes?: string;
   plans?: string[];
 }
-interface SeedRoute {
+export interface SeedRoute {
   id: string;
   name: string;
   tags?: string[];
@@ -206,7 +206,7 @@ export async function seedDatabase(db: GraphClient, options: SeedOptions): Promi
   };
 }
 
-async function seedActivities(db: GraphClient, tripId: string, activities: SeedActivity[]) {
+export async function seedActivities(db: GraphClient, tripId: string, activities: SeedActivity[]) {
   await db.query(cypher("seed/activity", db.dialect), {
     tripId,
     activities: activities.map((a) => ({
@@ -222,7 +222,7 @@ async function seedActivities(db: GraphClient, tripId: string, activities: SeedA
   });
 }
 
-async function seedRoute(db: GraphClient, tripId: string, route: SeedRoute, now: string) {
+export async function seedRoute(db: GraphClient, tripId: string, route: SeedRoute, now: string) {
   const shortId = route.id.replace(/^route-/, "");
   await db.query(cypher("seed/route", db.dialect), {
     tripId,

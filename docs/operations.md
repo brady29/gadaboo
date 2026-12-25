@@ -590,23 +590,28 @@ To turn it off, clear the variable and deploy again.
 - **The demo share.** With `SHARES=on`, `DB_AUTO_SEED` (on start) or `pnpm db:seed` copies the demo trip's
   current route into a trip owned by a "Gadaboo" account and shares it, listed, names hidden. It is made once
   (`Share {demo: true}`): delete that node to make it again. The demo login is unchanged.
+- **Sample trips by Gadaboo.** The same two ways in also make the trips in `seed/sample-trips.json`
+  (`apps/api/src/services/shares/samples.ts`), so Popular trips has something to copy from the start. They are owned
+  by the same "Gadaboo" account and labelled "Sample trip by Gadaboo" in the gallery. Ids are fixed, so running it
+  again changes nothing, and one that was revoked stays revoked. A new entry in the file is added on the next start.
 - **Data.** `(:Share {id, slug, routeId, tripId, createdBy, createdAt, showNames, listed, views, copies,
   recentCopies, revokedAt})-[:OF]->(:Route)`, unique on `id` and `slug`.
 
 ## 13. Guests
 
-"Plan a trip" on the landing page starts a guest account on that device (spec feature 2): no sign-up, a
+The homepage's questions end in "Start planning", which starts a guest account on that device (spec feature 2): no sign-up, a
 `guest_…` user and a 30-day token from `POST /auth/guest` with a `guest` claim, kept in `trippr.token` like the
 other local tokens.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `GUESTS` | on, except in production without Turnstile | `off` hides "Plan a trip" and `POST /auth/guest` answers 404. Guests who already have a token keep working |
+| `GUESTS` | on, except in production without Turnstile | `off` makes the homepage's questions end in sign-up instead, and `POST /auth/guest` answers 404. Guests who already have a token keep working |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET` | unset | Cloudflare Turnstile checks each new guest (the web runs the widget; the API asks Cloudflare once per token). Set both or neither. In production: the repository variables `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_NAME` (the name of the Secret Manager secret holding the secret) |
 | `AI_GUESTS_PER_IP` | 3 | New guests per address per UTC day (section 9) |
 
 - **What guests can do.** Plan, edit, vote, comment, record expenses and ask the agent on their own trips, within
-  the guest AI allowances. Up to 2 trips each. Inviting people, accepting an invite, calendar feeds, the inbox
+  the guest AI allowances. Up to 2 trips each. The city, dates and liked ideas from the homepage's demo come along (kept on the
+  device): the ideas get the guest's vote once the trip is planned. Inviting people, accepting an invite, calendar feeds, the inbox
   email address and Telegram answer 403 `sign_up_needed`, and the web opens the sign-up sheet. The list is
   `GUEST_BLOCKED_ROUTES` in `apps/api/src/services/guests/access.ts`; `requireAccount(user)` does the same inside a
   handler.
@@ -871,3 +876,22 @@ for them:
 After setting it up, send one real email to a trip's address and check it's added straight away. If it waits for
 review instead, look at the headers Postmark sent (Postmark → Inbound → the message → Raw) and check the first
 `Received-SPF` header names an `envelope-from` on the same domain as From.
+
+## 20. Public pages
+
+Everything a visitor or a search engine can read without signing in: the homepage, `/places` and one page per city,
+`/guides`, `/compare/agoroam`, `/about`, `/support`, `/privacy`, `/terms`, `/changelog`, `/guide`, `/data` and
+`/trips/popular`. The list is `apps/web/src/lib/public/pages.ts`; `sitemap.xml`, `llms.txt` and the Markdown copies
+(any address with `.md` added, `/index.md` for the homepage) are written from it, so a new page goes there first.
+
+- **When they are made.** At build, from `seed/` and `apps/web/src/content/`. City pages change when the seed data
+  does, on the next deploy. Vercel must include files outside `apps/web` in the build. `/data.md` and
+  `/trips/popular.md` ask the API when they are read, and answer 503 when it is away.
+- **Settings.** `NEXT_PUBLIC_SITE_URL` (canonical links; unset, the production address Vercel names) and
+  `NEXT_PUBLIC_SUPPORT_EMAIL` (unset, the repository's issues). Both are read at build and are public.
+- **What to edit.** Guides in `content/planning-guides.ts` and `content/visa-guides.ts` (visa facts are read from
+  `seed/countries.json`, never typed in), the changelog in `content/changelog.ts`, the rest in
+  `content/site-pages.ts`. Change `/privacy` in the same change as anything that alters what is stored, who it is
+  sent to or how long it is kept. Check the prices on `/compare/agoroam` again when you change its date.
+- **Private areas** are disallowed in `robots.ts`. That only asks crawlers to stay away: access is still checked in
+  the API.

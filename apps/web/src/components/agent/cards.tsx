@@ -167,7 +167,7 @@ export function ProposalCard({ proposal, tripId, onNavigate, split }: { proposal
         </div>
       ) : null}
       {link ? (
-        <Link href={link.href} onClick={onNavigate} className="mt-1.5 inline-block text-xs font-medium text-sky underline-offset-2 hover:underline">
+        <Link href={link.href} onClick={onNavigate} className="mt-1.5 block w-max text-xs font-medium text-sky underline-offset-2 hover:underline">
           {link.label}
         </Link>
       ) : null}

@@ -11,6 +11,12 @@ import { FileTile } from "./conversation";
 
 const ICON = "grid h-11 w-11 shrink-0 place-items-center rounded-lg transition-colors md:h-10 md:w-10 disabled:opacity-50";
 
+/** As tall as its words, up to the most its style allows. */
+function fitHeight(el: HTMLTextAreaElement) {
+  el.style.height = "auto";
+  el.style.height = `${el.scrollHeight}px`;
+}
+
 /** The message box: words, photos and PDFs (by button or paste), a voice message, and how the agent makes changes. */
 export function Composer({ chat, autoFocus = false }: { chat: AgentChatView; autoFocus?: boolean }) {
   const { data, draft, files, pending, left, note, setDraft, add, removeFile, ask, stop } = chat;
@@ -20,11 +26,22 @@ export function Composer({ chat, autoFocus = false }: { chat: AgentChatView; aut
   const canSend = !pending && !out && Boolean(draft.trim() || files.length);
 
   useLayoutEffect(() => {
-    const el = input.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
+    if (input.current) fitHeight(input.current);
   }, [draft]);
+  // Its width changes when the menu or the plan folds and when a phone is turned, and the words then wrap differently.
+  useEffect(() => {
+    const el = input.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      fitHeight(el);
+    });
+    fitHeight(el);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   // Not on a phone, where it would bring the keyboard up over the page.
   useEffect(() => {
     if (autoFocus && window.matchMedia("(pointer: fine)").matches) input.current?.focus();

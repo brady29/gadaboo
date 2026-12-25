@@ -1,10 +1,11 @@
 import type { LibraryActivity, RouteView } from "@gadaboo/contracts";
 import { addDays } from "@gadaboo/rules";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DEMO_USER_ID } from "../src/demo";
 import { cypher } from "../src/repositories/queries";
 import { isSameIdea, MemberActionError, type MemberSession } from "../src/services/members";
 import { client, signIn, startHarness, type Harness } from "./harness";
+import { routeKit } from "./route-kit";
 
 const TRIP = "asia-2027";
 const MAIN = "route-main";
@@ -21,40 +22,7 @@ const idea = async (id: string) => (await ideas()).find((a) => a.id === id)!;
 /** The refusal a member action failed with. */
 const refusal = (work: Promise<unknown>) => work.then(() => null, (e: unknown) => e as MemberActionError);
 
-/** Listens to the trip's live changes, as a browser would. */
-function listen(tripId: string) {
-  const changes: { kind: string }[] = [];
-  const stop = h.live.connect(tripId, { id: "listener", name: "Listener" }, {
-    write(chunk) {
-      const event = /^event: (.+)$/m.exec(chunk)?.[1];
-      const data = /^data: (.+)$/m.exec(chunk)?.[1];
-      if (event === "change" && data) changes.push(JSON.parse(data));
-    },
-    end() {},
-  }, { silent: true });
-  return { changes, stop };
-}
-
-/**
- * Lands `other` right after the first query `when` picks, as another Member's save at that moment would. It is started
- * outside the request it interrupts, so it runs as a request of its own. `landed()` says whether it did.
- */
-function landAfter(when: (query: string, params: Record<string, unknown>) => boolean, other: () => Promise<unknown>) {
-  const real = h.db.query.bind(h.db);
-  let open = () => {};
-  const landing = new Promise<void>((resolve) => (open = resolve)).then(other);
-  let landed = false;
-  const spy = vi.spyOn(h.db, "query").mockImplementation(async (query, params, options) => {
-    const rows = await real(query, params, options);
-    if (!landed && when(query, params ?? {})) {
-      landed = true;
-      open();
-      await landing;
-    }
-    return rows as never[];
-  });
-  return { landed: () => landed, stop: () => spy.mockRestore() };
-}
+const { listen, landAfter } = routeKit(() => h);
 
 beforeAll(async () => {
   h = await startHarness();

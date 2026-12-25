@@ -83,6 +83,7 @@ import type { MemberActions } from "./services/members";
 import type { Places } from "./services/places/service";
 import type { Recommend } from "./services/recommend/service";
 import type { Releases } from "./services/releases/service";
+import type { RouteEdits } from "./services/route-edits";
 import type { Search } from "./services/search/service";
 import type { TripSetup } from "./services/setup/service";
 import type { TelegramBot } from "./services/telegram/bot";
@@ -150,6 +151,8 @@ export interface AppContext {
   lookupModel: Model | null;
   /** Finds and sets activity pins. */
   places: Places;
+  /** Checks and makes every Route write, and builds the Route view a Member sees. */
+  routeEdits: RouteEdits;
   /** Member actions: changes made as a Member through this API's own routes (the inbox and the assistant use it). */
   members: MemberActions;
   /** Semantic search over a trip's activities. */

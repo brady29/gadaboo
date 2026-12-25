@@ -30,6 +30,8 @@ export interface Harness {
   app: FastifyInstance;
   /** Member actions, called directly (as the inbox and the assistant do). */
   members: AppContext["members"];
+  /** The module that makes Route writes, called directly. */
+  routeEdits: AppContext["routeEdits"];
   /** The live hub, to listen for the changes a write publishes. */
   live: AppContext["live"];
   db: AdminGraphClient;
@@ -153,6 +155,7 @@ export async function startHarness(
   return {
     app,
     members: ctx!.members,
+    routeEdits: ctx!.routeEdits,
     live: ctx!.live,
     db,
     config,

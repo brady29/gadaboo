@@ -1,25 +1,26 @@
 import {
-  addStopBody,
-  patchRouteBody,
-  patchStopBody,
   planBody,
-  reorderBody,
-  setNightsBody,
-  versionQuery,
+  type AddStopBody,
+  type PatchRouteBody,
+  type PatchStopBody,
+  type ReorderBody,
   type Role,
   type RouteView,
+  type SetNightsBody,
   type StopLibrary,
 } from "@gadaboo/contracts";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../app";
-import { badRequest, notFound, versionConflict } from "../errors";
-import { newId } from "../ids";
+import { badRequest, notFound } from "../errors";
 import { routeToIcs, routeToText } from "../services/export";
 import { buildRouteView } from "../services/route-view";
 
 const idParams = z.object({ id: z.string().min(1) });
 const planParams = z.object({ id: z.string().min(1), activityId: z.string().min(1) });
+
+/** The body as it came. `ctx.routeEdits.apply` checks it, after the role. */
+const sent = <T>(req: FastifyRequest) => (req.body ?? {}) as T;
 
 export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
   const { repos, guards } = ctx;
@@ -41,37 +42,19 @@ export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
     return stored;
   }
 
-  /** A null version from a guarded write means someone else saved first. */
-  async function afterWrite(routeId: string, newVersion: number | null, role: Role, who: { tripId: string; by: string }) {
-    if (newVersion === null) {
-      const current = await repos.routes.load(routeId);
-      if (!current) throw notFound("Route");
-      throw versionConflict(current.route.version);
-    }
-    ctx.notify(who.tripId, { kind: "route", routeId }, who.by);
-    return view(routeId, role);
-  }
-
   /** Stops, cities, planned activities, computed dates and checks. */
   app.get("/routes/:id", async (req) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.route(user, id, "viewer");
-    return view(id, role);
+    return ctx.routeEdits.view(user, id);
   });
 
   /** Rename, tags, isCurrent. */
   app.patch("/routes/:id", async (req) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role, tripId } = await guards.route(user, id, "editor");
-    const body = ctx.parse(patchRouteBody, req.body);
-    const version = await repos.routes.patch(id, body.version, {
-      name: body.name,
-      tags: body.tags,
-      makeCurrent: body.isCurrent === true,
-    });
-    return afterWrite(id, version, role, { tripId, by: user.id });
+    const body = sent<PatchRouteBody>(req);
+    return (await ctx.routeEdits.apply(user, { kind: "patchRoute", routeId: id, body }, body.version)).view;
   });
 
   app.delete("/routes/:id", async (req, reply) => {
@@ -100,83 +83,41 @@ export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
   app.post("/routes/:id/stops", async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role, tripId } = await guards.route(user, id, "editor");
-    const body = ctx.parse(addStopBody, req.body);
-    const [stored, city] = await Promise.all([loadOrThrow(id), repos.cities.get(body.cityCode)]);
-    if (!city) throw notFound(`City ${body.cityCode}`);
-    if (stored.route.version !== body.version) throw versionConflict(stored.route.version);
-    const position = Math.min(body.position ?? stored.stops.length, stored.stops.length);
-    const stopId = newId("st");
-    const ids = stored.stops.map((s) => s.id);
-    ids.splice(position, 0, stopId);
-    const also = body.alsoNights ?? [];
-    const known = new Set(stored.stops.map((s) => s.id));
-    if (!also.every((n) => known.has(n.stopId))) throw badRequest("alsoNights must name stops already on this route");
-    let version = await repos.routes.addStop(
-      id,
-      body.version,
-      { id: stopId, cityCode: body.cityCode, nights: body.nights, arriveMode: body.arriveMode, order: position },
-      ids.map((sid, order) => ({ id: sid, order })),
-    );
-    // The trade that keeps a booked date in place, right after the stop goes in.
-    if (version !== null && also.length) version = await repos.routes.setNights(id, version, also);
+    const body = sent<AddStopBody>(req);
+    const { view } = await ctx.routeEdits.apply(user, { kind: "addStop", routeId: id, body }, body.version);
     reply.status(201);
-    return afterWrite(id, version, role, { tripId, by: user.id });
+    return view;
   });
 
   /** Reorder: { stopIds: [...], version }. */
   app.put("/routes/:id/order", async (req) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role, tripId } = await guards.route(user, id, "editor");
-    const body = ctx.parse(reorderBody, req.body);
-    const stored = await loadOrThrow(id);
-    if (stored.route.version !== body.version) throw versionConflict(stored.route.version);
-    const current = new Set(stored.stops.map((s) => s.id));
-    const given = new Set(body.stopIds);
-    if (given.size !== body.stopIds.length || given.size !== current.size || ![...given].every((s) => current.has(s))) {
-      throw badRequest("stopIds must list every stop in the route exactly once");
-    }
-    const version = await repos.routes.reorder(
-      id,
-      body.version,
-      body.stopIds.map((sid, order) => ({ id: sid, order })),
-    );
-    return afterWrite(id, version, role, { tripId, by: user.id });
+    const { stopIds, version } = sent<ReorderBody>(req);
+    return (await ctx.routeEdits.apply(user, { kind: "reorder", routeId: id, stopIds }, version)).view;
   });
 
   /** Nights for several stops at once: { nights: [{ stopId, nights }], version }. */
   app.put("/routes/:id/nights", async (req) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role, tripId } = await guards.route(user, id, "editor");
-    const body = ctx.parse(setNightsBody, req.body);
-    const stored = await loadOrThrow(id);
-    if (stored.route.version !== body.version) throw versionConflict(stored.route.version);
-    const current = new Set(stored.stops.map((s) => s.id));
-    const given = new Set(body.nights.map((n) => n.stopId));
-    if (given.size !== body.nights.length || ![...given].every((s) => current.has(s))) {
-      throw badRequest("Each stopId must be a stop in this route, listed once");
-    }
-    return afterWrite(id, await repos.routes.setNights(id, body.version, body.nights), role, { tripId, by: user.id });
+    const { nights, version } = sent<SetNightsBody>(req);
+    return (await ctx.routeEdits.apply(user, { kind: "setNights", routeId: id, nights }, version)).view;
   });
 
   /** Nights, travel mode, travel note, notes. */
   app.patch("/stops/:id", async (req) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role, routeId, tripId } = await guards.stop(user, id, "editor");
-    const body = ctx.parse(patchStopBody, req.body);
-    const version = await repos.routes.patchStop(id, body.version, body);
-    return afterWrite(routeId, version, role, { tripId, by: user.id });
+    const body = sent<PatchStopBody>(req);
+    return (await ctx.routeEdits.apply(user, { kind: "patchStop", stopId: id, body }, body.version)).view;
   });
 
   app.delete("/stops/:id", async (req) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role, routeId, tripId } = await guards.stop(user, id, "editor");
-    const { version } = ctx.parse(versionQuery, req.query);
-    return afterWrite(routeId, await repos.routes.deleteStop(id, version), role, { tripId, by: user.id });
+    const { version } = req.query as { version?: number };
+    return (await ctx.routeEdits.apply(user, { kind: "deleteStop", stopId: id }, version)).view;
   });
 
   /** Plan an activity at a stop. Idempotent, so it needs no version. */
@@ -218,8 +159,7 @@ export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
   app.get("/routes/:id/export.txt", async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.route(user, id, "viewer");
-    const v = await view(id, role);
+    const v = await ctx.routeEdits.view(user, id);
     reply
       .header("content-type", "text/plain; charset=utf-8")
       .header("content-disposition", `attachment; filename="${filename(v, "txt")}"`);
@@ -229,8 +169,7 @@ export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
   app.get("/routes/:id/export.ics", async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.route(user, id, "viewer");
-    const v = await view(id, role);
+    const v = await ctx.routeEdits.view(user, id);
     reply
       .header("content-type", "text/calendar; charset=utf-8")
       .header("content-disposition", `attachment; filename="${filename(v, "ics")}"`);

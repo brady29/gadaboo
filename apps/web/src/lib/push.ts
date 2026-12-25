@@ -1,5 +1,5 @@
-import type { PushSubscriptionBody } from "@gadaboo/contracts";
-import { api } from "./api";
+import { endpoints, type PushSubscriptionBody } from "@gadaboo/contracts";
+import { call } from "./call";
 
 /**
  * Whether this browser can get push notifications from Gadaboo:
@@ -79,6 +79,6 @@ export async function subscribe(publicKey: string): Promise<PushSubscriptionBody
 export async function unsubscribe(): Promise<void> {
   const sub = await currentSubscription().catch(() => null);
   if (!sub) return;
-  await api("/me/push-subscriptions", { method: "DELETE", body: { endpoint: sub.endpoint }, signal: AbortSignal.timeout(3000) }).catch(() => undefined);
+  await call(endpoints.notify.pushRemove, { body: { endpoint: sub.endpoint }, signal: AbortSignal.timeout(3000) }).catch(() => undefined);
   await sub.unsubscribe().catch(() => false);
 }

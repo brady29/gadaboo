@@ -26,9 +26,10 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 }));
 vi.mock("@/lib/auth", () => ({ useAuth: () => ({ status: "signedIn", me: { id: "ana", name: "Ana" }, config: null, offline: false, isGuest: false }) }));
 const search = { params: "" };
+const invite = { token: "our%20trip%2F1" };
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: () => undefined, replace: () => undefined }),
-  useParams: () => ({ tripId: "t1", routeId: "r1", token: "our%20trip%2F1" }),
+  useParams: () => ({ tripId: "t1", routeId: "r1", token: invite.token }),
   useSearchParams: () => new URLSearchParams(search.params),
   usePathname: () => "/",
 }));
@@ -67,6 +68,7 @@ vi.mock("@/components/budget-flow", () => ({
 }));
 vi.mock("@/components/line-map", () => ({ LineMap: () => null }));
 
+const { ApiError } = await import("@/lib/api");
 const { ToastProvider } = await import("@/components/toast");
 const { default: CameraPage } = await import("./camera/page");
 const { default: InvitePage } = await import("./invite/[token]/page");
@@ -123,6 +125,7 @@ beforeEach(() => {
   position.mockReset();
   answer({});
   search.params = "";
+  invite.token = "our%20trip%2F1";
   Element.prototype.scrollIntoView = () => undefined;
   Element.prototype.scrollTo = () => undefined;
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }));
@@ -288,6 +291,14 @@ describe("the invite page", () => {
     answer({});
     show(<InvitePage />);
     await waitFor(() => expect(api.mock.calls.map(([path]) => path)).toContain("/invites/our%20trip%2F1"));
+  });
+
+  it("asks with a token that won't decode as it came, and says the link is gone", async () => {
+    invite.token = "abc%zz";
+    api.mockRejectedValue(new ApiError(404, "not_found", "Invite not found"));
+    show(<InvitePage />);
+    expect(await screen.findByTestId("invite-gone")).toBeTruthy();
+    expect(api.mock.calls.map(([path]) => path)).toEqual(["/invites/abc%25zz"]);
   });
 });
 

@@ -57,9 +57,18 @@ function Accept({ token, preview }: { token: string; preview: InvitePreview }) {
   );
 }
 
+/** A token that won't decode is kept as it came, so the API answers that the link doesn't work. */
+function decoded(raw: string) {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
 export default function InvitePage() {
   // Next hands it over encoded, and call() encodes it again. A fixed token (SEED_OWNER_INVITE) can hold any character.
-  const token = decodeURIComponent(useParams<{ token: string }>().token);
+  const token = decoded(useParams<{ token: string }>().token);
   const preview = useQuery({ queryKey: keys.invite(token), queryFn: () => call(endpoints.trips.invitePreview, { params: { token } }) });
   return (
     <>

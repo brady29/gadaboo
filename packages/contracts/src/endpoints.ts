@@ -44,10 +44,13 @@ export type PathParams<Path extends string> = { [Name in ParamNames<Path>]: stri
 
 export type AnswerOf<E extends Endpoint> = NonNullable<E["types"]>["answer"];
 
-/** Names an endpoint: `endpoint<{ answer: TripDetail }>()("GET", "/trips/:id")`. Two calls, so the path keeps its own type. */
+/**
+ * Names an endpoint: `endpoint<{ answer: TripDetail }>()("GET", "/trips/:id")`. Two calls, so the path keeps its own
+ * type. Without its types it won't compile: no path is accepted.
+ */
 export const endpoint =
-  <Types extends EndpointTypes>() =>
-  <Path extends string>(method: Method, path: Path): Endpoint<Path, Types> => ({ method, path });
+  <Types extends EndpointTypes = never>() =>
+  <Path extends string>(method: Method, path: [Types] extends [never] ? never : Path): Endpoint<Path, Types> => ({ method, path });
 
 /** The path with every parameter and query value encoded. undefined and null query values are left out. */
 export function pathOf<Path extends string>(path: Path, params: PathParams<Path>, query: object = {}): string {

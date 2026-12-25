@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { allEndpoints, pathOf, type AnswerOf, type Endpoint, type PathParams, type TripDetail } from "../src";
+import { allEndpoints, endpoint, pathOf, type AnswerOf, type Endpoint, type PathParams, type TripDetail } from "../src";
 
 describe("pathOf: an endpoint's path, filled in", () => {
   it("fills and encodes parameters and query values", () =>
@@ -19,6 +19,10 @@ describe("pathOf: an endpoint's path, filled in", () => {
 
   it("keeps the query in the order it is given", () => expect(pathOf("/paths", {}, { to: "OSA", from: "TYO", by: "minutes" })).toBe("/paths?to=OSA&from=TYO&by=minutes"));
 
+  it("puts a value with a $ in as it is", () => expect(pathOf("/cities/:code/areas", { code: "$&$1" }, { tripId: "$&$1" })).toBe("/cities/%24%26%241/areas?tripId=%24%26%241"));
+
+  it("sends a 0 in the query", () => expect(pathOf("/trips/:id/activities/page", { id: "t1" }, { offset: 0 })).toBe("/trips/t1/activities/page?offset=0"));
+
   it("throws for a parameter that is missing, and names it and the path", () => {
     // @ts-expect-error activityId is required
     expect(() => pathOf("/stops/:id/plans/:activityId", { id: "s1" })).toThrow('No "activityId" for the path /stops/:id/plans/:activityId');
@@ -36,6 +40,14 @@ describe("the types an endpoint carries", () => {
   it("types the answer from the endpoint", () => {
     expectTypeOf<AnswerOf<Endpoint<"/trips/:id", { answer: TripDetail }>>>().toEqualTypeOf<TripDetail>();
     expectTypeOf<AnswerOf<Endpoint<"/trips/:id", { answer: void }>>>().toEqualTypeOf<void>();
+  });
+});
+
+describe("naming an endpoint", () => {
+  it("won't compile without its types", () => {
+    // @ts-expect-error the types are required
+    expect(endpoint()("GET", "/bare/:id")).toEqual({ method: "GET", path: "/bare/:id" });
+    expect(endpoint<{ answer: TripDetail }>()("GET", "/trips/:id")).toEqual({ method: "GET", path: "/trips/:id" });
   });
 });
 

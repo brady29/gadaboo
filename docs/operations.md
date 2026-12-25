@@ -1,6 +1,4 @@
-# Operations: backups, restore, the restore drill, daily reminders, uploads, the AI budget, guides, the camera and the native app
-
-# Operations: backups, restore, the restore drill, daily reminders, uploads, the AI budget, guests and the taste quiz
+# Operations: backups, reminders, uploads, the AI budget, affiliate links, the native app and the rest
 
 Production keeps everything the group has done (routes, votes, comments,
 bookings, expenses, inbox items) in one FalkorDB graph on a small VM. This page
@@ -349,12 +347,15 @@ test".
 
 The web can send photos and PDFs to the API as `multipart/form-data`, only on the routes that take them (today:
 `POST /trips/:id/inbox/upload`, up to 3 files of 10 MB, 15 MB together; `POST /seed`, one photo or PDF of 10 MB; `POST /trips/:id/assistant`, one photo or a
-30-second voice clip of 1 MB; `POST /trips/:id/chat`, up to 4 photos; `POST /trips/:id/chat/transcribe`, one voice clip). Everything else keeps the 64 KB JSON
+30-second voice clip of 1 MB; `POST /trips/:id/chat`, up to 4 photos; `POST /trips/:id/chat/transcribe`, one voice clip;
+`POST /trips/:id/documents`, one photo or PDF of 10 MB; `POST /trips/:id/expenses/read-statement` and `/read-receipt`, one
+picture of 10 MB, read by the AI and dropped). Everything else keeps the 64 KB JSON
 limit. The API checks each file's first bytes against its declared type, refuses PDFs over 20 pages, and passes
 inbox files to Gemini as inline data without keeping them. The browser makes photos smaller first (2048 px, JPEG).
 
-Files Gadaboo keeps (trip chat photos) go to a private bucket and are read through `GET /files/:id`, which checks
-trip membership and answers with a signed URL that works for 5 minutes. Metadata (location, camera) is stripped
+Files Gadaboo keeps (trip chat photos and trip documents) go to a private bucket and are read through `GET /files/:id`,
+which checks trip membership, and for a document that the person may see it, and answers with a signed URL that works
+for 5 minutes. A document for named people is a 404 to everyone else on the trip. Metadata (location, camera) is stripped
 with sharp before a photo is stored.
 
 1. Create the bucket, private, in the API's region, with uniform access:
@@ -378,7 +379,7 @@ with sharp before a photo is stored.
 
 Without `UPLOADS_BUCKET`, files go to `UPLOADS_DIR` (the system temp folder by default) and `GET /files/:id`
 links to the API's own `/files/:id/raw`, signed with `APP_JWT_SECRET`. In production there is no local folder
-unless `UPLOADS_DIR` is set, so kept files are off.
+unless `UPLOADS_DIR` is set, so kept files are off: the Documents page says so instead of offering the form.
 
 ## 9. AI budget
 
@@ -464,7 +465,7 @@ the web app as plain React elements, so HTML anyone types only ever shows as tex
 - **Admins.** `ADMIN_USER_IDS` (a repository variable in production) is a comma list of user ids (for example `user_2abc,user_2def`; a dev sign-in's
   id is `dev_` and its email with `@` and `.` replaced by `-`). Admins see `/admin/guides`: public guides waiting
   for review and reported ones, with Approve and Turn down (a note goes to the author). Reviewing a guide clears
-  its reports. Unset, nobody can review and no public guide goes out.
+  its reports. Unset, nobody can review and no public guide goes out. The same people can open `/admin/funnel`.
 - **Reports.** Readers can report a public guide. Each report is a `GuideReport` node and sends admins a
   "Reported guides" notice (push and email, once per guide until reviewed). Admins can switch those off in
   their notification settings like any other notice.
@@ -558,7 +559,7 @@ secret: the parameters end up in the links people open.
    stops the API from starting, so check it locally first: `AFFILIATES_JSON='...' pnpm --filter @gadaboo/api dev`.
 2. Open a trip's To book page, check that the links point at `/go/` and the commission line shows, and open one:
    the site's page should load with the parameters on the address.
-3. Add the privacy sentence to the site's privacy page when there is one: "When you open a booking link we count the
+3. Check that the site's privacy page says this, and add it if not: "When you open a booking link we count the
    click (the site and the trip, not who you are), and the booking site may pay us a commission."
 
 To turn it off, clear the variable and deploy again.
@@ -871,3 +872,61 @@ for them:
 After setting it up, send one real email to a trip's address and check it's added straight away. If it waits for
 review instead, look at the headers Postmark sent (Postmark → Inbound → the message → Raw) and check the first
 `Received-SPF` header names an `envelope-from` on the same domain as From.
+
+## 20. Google ratings for places
+
+When someone opens an idea and asks for it, the API looks the place up with Google's Places API (New) and shows Google's
+rating, how many people gave one and Google's own review summary. Off until `GOOGLE_PLACES_API_KEY` is set; without it
+the button doesn't show.
+
+- **What is asked.** One Text Search per lookup, with the idea's title, its city and its pin, and a field mask of only
+  what is shown (name, rating, count, Maps link, review summary). Nothing about the member or the trip is sent.
+- **What is kept.** Nothing. Google's terms limit what an app may store, so the answer isn't written to the graph, the
+  logs or the browser's saved copy, and closing the page drops it.
+- **Attribution.** "Google Maps" shows beside every rating, and a review summary keeps Google's disclosure line, its link
+  to the reviews and its link to report it.
+- **Cost.** `GOOGLE_PLACES_DAILY_LIMIT` (200 by default) caps the lookups a day for everyone together; past it the card
+  says to try again tomorrow. The demo account never looks anything up. Ratings and review summaries are in Google's
+  dearer tiers: check the current price at <https://mapsplatform.google.com/pricing/> before raising it.
+
+To turn it on:
+
+1. In Google Cloud, enable **Places API (New)** on a project with billing, and make an API key restricted to that API.
+   Set a quota on the API there too, as a second cap.
+2. Read Google's [Places policies](https://developers.google.com/maps/documentation/places/web-service/policies) and
+   check that the privacy page and terms link to Google's, as they ask.
+3. Put the key in Secret Manager, let the API's service account read it, set the repository variable
+   `GOOGLE_PLACES_SECRET` to the secret's name (and `GOOGLE_PLACES_DAILY_LIMIT` if you want another cap), and deploy.
+4. Open an idea on the Activities page and press **Google rating**.
+
+## 21. The funnel
+
+`/admin/funnel` shows how many times a day each step happened: visits, demo started, draft made, account created, invite
+sent, invite accepted, first vote by an invited friend. Only the people in `ADMIN_USER_IDS` can open it.
+
+- **What is stored.** One `(:FunnelCount {id, day, step, count})` node per step and UTC day. No person, trip, address,
+  page, referrer or device, and no cookie or id in the browser.
+- **One flag on the account.** So that a friend's first vote is counted once, their `User` node gets
+  `friendVoted: true`. It isn't tied to a trip or a vote.
+- **Where the counts come from.** The browser reports the first three (`POST /funnel`, which takes only those words and
+  has its own rate limit); the API counts the others itself. A visit is the app opened while signed out.
+- **Do Not Track and Global Privacy Control** are respected twice: the browser doesn't send, and the API doesn't count.
+  So the numbers are low, and anyone can inflate them on purpose. Use them as trends.
+
+## 22. Deleting an account
+
+**Your account → Delete your account** (`DELETE /me`, with the words typed) can't be undone.
+
+- Trips only they were on are deleted with everything in them, files included.
+- Trips with others carry on. If they were the only owner, an editor becomes the owner, or a viewer when there is no
+  editor. What they paid and owe stays under a ledger guest called "Former member", so the others' balances don't move.
+- Their votes, comments, messages, packing lists, documents, guides, saved places, notification settings, passports and
+  payment details are deleted, and their id is taken off what stays.
+- The web app then deletes the sign-in at Clerk. That needs **Allow users to delete their accounts** on in the Clerk
+  dashboard (User & authentication). When it is off, or Clerk wants a fresh sign-in first, the page says the sign-in is
+  still there: delete it by hand in Clerk's dashboard.
+- Backups keep the data until they expire (section 1). After a restore, delete the account again.
+
+The steps are in `apps/api/src/services/account.ts`. **New data about a person has to be added there**: a node joined to
+the user goes in `cypher/account/delete.cypher`, a user id kept inside a property in `cypher/account/unassign.cypher`, and
+something kept per trip in `leaveTrip`. `apps/api/test/account.test.ts` searches every node for the id afterwards.

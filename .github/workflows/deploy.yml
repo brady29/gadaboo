@@ -48,10 +48,12 @@ name: Deploy
 #   token) and INSTAGRAM_USERNAME (without the @). Setup steps: docs/instagram-bot.md.
 #   YouTube clips on swipe cards (optional): YOUTUBE_KEY_SECRET, the name of a Secret Manager secret holding a
 #   YouTube Data API v3 key (docs/operations.md, "Photos and clips on swipe cards").
+#   Google ratings (optional): GOOGLE_PLACES_SECRET, the name of a Secret Manager secret holding a Places API (New)
+#   key, and GOOGLE_PLACES_DAILY_LIMIT (docs/operations.md, "Google ratings for places").
 #   Features that are off until switched on (docs/operations.md, sections 8, 10, 12, 13 and 15): SHARES and CHAT (on),
 #   GUESTS (on or off; needs Turnstile to be on by default), TURNSTILE_SITE_KEY with TURNSTILE_SECRET_NAME (the name of a
-#   Secret Manager secret; both or neither), UPLOADS_BUCKET (a bucket name, for chat photos) and ADMIN_USER_IDS
-#   (comma-separated user ids who review public guides).
+#   Secret Manager secret; both or neither), UPLOADS_BUCKET (a bucket name, for chat photos and trip documents)
+#   and ADMIN_USER_IDS (comma-separated user ids who review public guides and see the funnel).
 #   Scaling (optional): API_MIN_INSTANCES (default 0; 1 keeps one instance warm, so no cold starts),
 #   API_MAX_INSTANCES (default 1) and LIVE_BUS. More than one instance needs LIVE_BUS=redis, so live
 #   updates and presence reach browsers connected to any instance (it uses the FalkorDB URL's Redis).
@@ -100,6 +102,7 @@ jobs:
           INSTAGRAM_APP_SECRET_NAME: ${{ vars.INSTAGRAM_APP_SECRET_NAME }}
           INSTAGRAM_VERIFY_SECRET_NAME: ${{ vars.INSTAGRAM_VERIFY_SECRET_NAME }}
           YOUTUBE_KEY_SECRET: ${{ vars.YOUTUBE_KEY_SECRET }}
+          GOOGLE_PLACES_SECRET: ${{ vars.GOOGLE_PLACES_SECRET }}
           VAPID_PUBLIC_KEY_SECRET: ${{ vars.VAPID_PUBLIC_KEY_SECRET }}
           VAPID_PRIVATE_KEY_SECRET: ${{ vars.VAPID_PRIVATE_KEY_SECRET }}
           TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
@@ -110,6 +113,7 @@ jobs:
         run: |
           SECRETS="APP_JWT_SECRET=trippr-app-jwt-secret:latest,FALKORDB_URL=trippr-falkordb-url:latest"
           if [ -n "$YOUTUBE_KEY_SECRET" ]; then SECRETS="$SECRETS,YOUTUBE_API_KEY=$YOUTUBE_KEY_SECRET:latest"; fi
+          if [ -n "$GOOGLE_PLACES_SECRET" ]; then SECRETS="$SECRETS,GOOGLE_PLACES_API_KEY=$GOOGLE_PLACES_SECRET:latest"; fi
           if [ -n "$INBOX_WEBHOOK_SECRET_NAME" ]; then SECRETS="$SECRETS,INBOX_WEBHOOK_SECRET=$INBOX_WEBHOOK_SECRET_NAME:latest"; fi
           if [ -n "$POSTMARK_SECRET" ]; then SECRETS="$SECRETS,POSTMARK_SERVER_TOKEN=$POSTMARK_SECRET:latest"; fi
           if [ "$CLOUDFLARE_QUERY_EMBEDDING" = "true" ]; then SECRETS="$SECRETS,CLOUDFLARE_ACCOUNT_ID=$CLOUDFLARE_ACCOUNT_ID_SECRET:latest,CLOUDFLARE_API_TOKEN=$CLOUDFLARE_API_TOKEN_SECRET:latest"; fi
@@ -128,7 +132,7 @@ jobs:
             --min-instances "${{ vars.API_MIN_INSTANCES || 0 }}" --max-instances "${{ vars.API_MAX_INSTANCES || 1 }}" --timeout 3600 \
             --memory 1Gi --cpu-boost \
             --network default --subnet default --vpc-egress private-ranges-only \
-            --set-env-vars "^##^NODE_ENV=production##DB_DIALECT=${{ vars.DB_DIALECT || 'falkordb' }}##DB_AUTO_MIGRATE=true##DB_AUTO_SEED=true##PUBLIC_WEB_URL=${{ vars.PUBLIC_WEB_URL }}##WEB_ORIGIN=${{ vars.WEB_ORIGIN }}##DEMO_TRIP_ID=${{ vars.DEMO_TRIP_ID }}##AUTH_JWKS_URL=${{ vars.AUTH_JWKS_URL }}##AUTH_ISSUER=${{ vars.AUTH_ISSUER }}##INBOX_EMAIL_ADDRESS=${{ vars.INBOX_EMAIL_ADDRESS }}##INBOX_USER_DOMAIN=${{ vars.INBOX_USER_DOMAIN }}##INBOX_REPLY_FROM=${{ vars.INBOX_REPLY_FROM }}##SENTRY_DSN=${{ vars.SENTRY_DSN }}##SENTRY_RELEASE=${{ github.sha }}##ASSISTANT_ENABLED=${{ vars.ASSISTANT_ENABLED }}##ASSISTANT_DAILY_LIMIT=${{ vars.ASSISTANT_DAILY_LIMIT }}##FLIGHT_PRICES_ENABLED=${{ vars.FLIGHT_PRICES_ENABLED || 'false' }}##FLIGHT_PRICES_PROVIDER=${{ vars.FLIGHT_PRICES_PROVIDER || 'travelpayouts' }}##TELEGRAM_BOT_USERNAME=${{ vars.TELEGRAM_BOT_USERNAME }}##TELEGRAM_WEBHOOK_URL=${{ vars.TELEGRAM_WEBHOOK_URL }}##INSTAGRAM_USERNAME=${{ vars.INSTAGRAM_USERNAME }}##LIVE_BUS=${{ vars.LIVE_BUS || 'memory' }}##VERTEX_PROJECT_ID=${{ vars.VERTEX_PROJECT_ID }}##VERTEX_REGION=${{ vars.VERTEX_REGION || 'global' }}##PLANNER_PROVIDER=${{ vars.PLANNER_PROVIDER }}##PLANNER_MODEL=${{ vars.PLANNER_MODEL }}##PLANNER_THINKING=${{ vars.PLANNER_THINKING }}##ASSISTANT_MODEL=${{ vars.ASSISTANT_MODEL }}##INBOX_MODEL=${{ vars.INBOX_MODEL }}##SHARES=${{ vars.SHARES }}##CHAT=${{ vars.CHAT }}##GUESTS=${{ vars.GUESTS }}##UPLOADS_BUCKET=${{ vars.UPLOADS_BUCKET }}##ADMIN_USER_IDS=${{ vars.ADMIN_USER_IDS }}##TURNSTILE_SITE_KEY=$TURNSTILE_SITE_KEY##AFFILIATES_JSON=$AFFILIATES_JSON" \
+            --set-env-vars "^##^NODE_ENV=production##DB_DIALECT=${{ vars.DB_DIALECT || 'falkordb' }}##DB_AUTO_MIGRATE=true##DB_AUTO_SEED=true##PUBLIC_WEB_URL=${{ vars.PUBLIC_WEB_URL }}##WEB_ORIGIN=${{ vars.WEB_ORIGIN }}##DEMO_TRIP_ID=${{ vars.DEMO_TRIP_ID }}##AUTH_JWKS_URL=${{ vars.AUTH_JWKS_URL }}##AUTH_ISSUER=${{ vars.AUTH_ISSUER }}##INBOX_EMAIL_ADDRESS=${{ vars.INBOX_EMAIL_ADDRESS }}##INBOX_USER_DOMAIN=${{ vars.INBOX_USER_DOMAIN }}##INBOX_REPLY_FROM=${{ vars.INBOX_REPLY_FROM }}##SENTRY_DSN=${{ vars.SENTRY_DSN }}##SENTRY_RELEASE=${{ github.sha }}##ASSISTANT_ENABLED=${{ vars.ASSISTANT_ENABLED }}##ASSISTANT_DAILY_LIMIT=${{ vars.ASSISTANT_DAILY_LIMIT }}##FLIGHT_PRICES_ENABLED=${{ vars.FLIGHT_PRICES_ENABLED || 'false' }}##FLIGHT_PRICES_PROVIDER=${{ vars.FLIGHT_PRICES_PROVIDER || 'travelpayouts' }}##TELEGRAM_BOT_USERNAME=${{ vars.TELEGRAM_BOT_USERNAME }}##TELEGRAM_WEBHOOK_URL=${{ vars.TELEGRAM_WEBHOOK_URL }}##INSTAGRAM_USERNAME=${{ vars.INSTAGRAM_USERNAME }}##LIVE_BUS=${{ vars.LIVE_BUS || 'memory' }}##VERTEX_PROJECT_ID=${{ vars.VERTEX_PROJECT_ID }}##VERTEX_REGION=${{ vars.VERTEX_REGION || 'global' }}##PLANNER_PROVIDER=${{ vars.PLANNER_PROVIDER }}##PLANNER_MODEL=${{ vars.PLANNER_MODEL }}##PLANNER_THINKING=${{ vars.PLANNER_THINKING }}##ASSISTANT_MODEL=${{ vars.ASSISTANT_MODEL }}##INBOX_MODEL=${{ vars.INBOX_MODEL }}##SHARES=${{ vars.SHARES }}##CHAT=${{ vars.CHAT }}##GUESTS=${{ vars.GUESTS }}##UPLOADS_BUCKET=${{ vars.UPLOADS_BUCKET }}##ADMIN_USER_IDS=${{ vars.ADMIN_USER_IDS }}##GOOGLE_PLACES_DAILY_LIMIT=${{ vars.GOOGLE_PLACES_DAILY_LIMIT }}##TURNSTILE_SITE_KEY=$TURNSTILE_SITE_KEY##AFFILIATES_JSON=$AFFILIATES_JSON" \
             --set-secrets "$SECRETS"
       - name: Update the flight price job's image
         # The daily snapshot job runs the same image. Skipped until the job exists.

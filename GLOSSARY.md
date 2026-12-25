@@ -104,7 +104,29 @@ A **Must-do** that can't go on the Route, because it falls outside the dates or 
 **Found place**:
 The real place behind a link, with its website, ticket links and map pin. It fills gaps and never moves a pin a person placed.
 
+## Getting ready
+
+**Packing list**:
+What to bring: one shared list for the **Trip**, and one for each **Member** that only they can see.
+
+**Document**:
+A ticket, confirmation, visa or passport kept with the **Trip**, seen by everyone on it or only by the Members named.
+_Avoid_: File, attachment
+
+**Keep at hand**:
+The door codes, wifi, phone numbers and notes the group needs quickly. Members only.
+
+**Good to know**:
+Facts about each country on the **Route**, always from a cited dataset.
+
 ## Checks and money
+
+**Passport rule**:
+What a country asks of the holder of one passport. Hand-checked for Canadian passports; from a dataset, and shown as less certain, for the rest.
+
+**Pay detail**:
+How a **Member** likes to be paid back, shown only to the Members who owe them.
+_Avoid_: Bank details
 
 **Check**:
 A rule's verdict on a **Route**, such as visa days, a booking off its dates or missing the home-by date, with a level.

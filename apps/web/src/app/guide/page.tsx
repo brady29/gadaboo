@@ -144,7 +144,12 @@ const SECTIONS: Section[] = [
           over and what would bring it back down.
         </p>
         <p>
-          Once you&apos;re spending, <K>Bookings</K> → <K>Expenses</K> tracks who paid what in any currency and the fewest payments to settle up.
+          Once you&apos;re spending, <K>Bookings</K> → <K>Expenses</K> tracks who paid what in any currency and the fewest payments to settle up.{" "}
+          <K>From a picture</K> splits a receipt by who had what, or lists the purchases on a bank screenshot for you to check. Say how you like to be paid on{" "}
+          <a href="/me#pay" className="text-sky hover:underline">
+            your account page
+          </a>
+          , and only the people who owe you see it.
         </p>
       </>
     ),
@@ -163,6 +168,19 @@ const SECTIONS: Section[] = [
     ),
   },
   {
+    id: "ready",
+    title: "Get ready",
+    body: (
+      <>
+        <p>
+          <K>Getting ready</K> holds your <K>To-dos</K>, <K>Packing</K> (a list for the group and one only you can see) and <K>Documents</K> (tickets and visas,
+          each seen by the people you choose). On <K>Home</K>, <K>Keep at hand</K> is for door codes, the wifi and the host&apos;s number, and <K>Good to know</K>{" "}
+          has each country&apos;s money, plugs and emergency numbers.
+        </p>
+      </>
+    ),
+  },
+  {
     id: "go",
     title: "On the trip",
     body: (
@@ -173,8 +191,8 @@ const SECTIONS: Section[] = [
           whom.
         </p>
         <p>
-          Below that are the <K>Itinerary</K> (day by day, with a calendar feed and a printable copy), <K>Today</K> (one whole day on a page),{" "}
-          <K>To-dos</K> (passports, passes, who still has to do what), your bookings, <K>Expenses</K> and <K>Guides</K>. <K>Save for offline</K> keeps
+          Below that are the <K>Itinerary</K> (day by day, with a calendar feed and a printable copy), <K>Today</K> (one whole day on a page, and in the menu while
+          you&apos;re away), your bookings, <K>Expenses</K> and <K>Guides</K>. <K>Save for offline</K> keeps
           the itinerary, bookings and expenses on your phone: owners find it in <K>Trip settings</K> until the last week, when it moves out in front. In <K>Gadaboo agent</K> you can ask me anything about it, and I
           search the web and Google Flights and can suggest changes for you to approve. <K>Day by day</K> on the route opens the same itinerary.
         </p>
@@ -204,7 +222,7 @@ export default function GuidePage() {
         <section className="rounded-2xl border border-line bg-card p-4 sm:p-5">
           <p className="text-[15px] leading-relaxed">
             I&apos;m Gadaboo, a planner for group trips. You answer a few questions, I draft a route, and your group shapes it together: voting on
-            ideas, moving nights around, booking, and keeping track of the money. This page takes about three minutes to read.
+            ideas, moving nights around, booking, and keeping track of the money. This page takes about four minutes to read.
           </p>
           <nav aria-label="On this page" className="mt-3 flex flex-wrap gap-1.5">
             {SECTIONS.map((s, i) => (

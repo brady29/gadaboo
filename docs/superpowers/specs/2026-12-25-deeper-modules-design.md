@@ -1,6 +1,6 @@
 # Deeper modules: settings, route edits, access, API paths
 
-Draft, 25 December 2026. Not approved yet.
+Approved 25 December 2026.
 
 ## Why
 

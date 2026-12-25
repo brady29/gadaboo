@@ -45,3 +45,6 @@ export function useFold(storageKey: string, narrow: string) {
   return { phone, open, set };
 }
 export type Fold = ReturnType<typeof useFold>;
+
+/** Moves the keyboard to an element that is only drawn, or only shown, once this click has been handled. */
+export const focusSoon = (id: string) => void requestAnimationFrame(() => document.getElementById(id)?.focus());

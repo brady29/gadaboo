@@ -141,11 +141,25 @@ test("a change shows in the plan until it is undone, and an answer can be stoppe
   await expect(plan.getByTestId("agent-stop").first()).toContainText("3 nights");
 
   await ask(page, "Take your time over this one");
-  await page.getByRole("button", { name: "Stop" }).click();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(page.getByTestId("assistant-pending")).toHaveCount(0);
   await expect(page.getByText("Stopped.")).toBeVisible();
   await page.reload();
   await expect(page.getByText("Take your time over this one")).toBeVisible();
+});
+
+test("another chat can be started while one is getting its first answer", async ({ page }) => {
+  await page.goto(`/trips/${tripId}/agent/main`);
+  await page.getByTestId("new-chat").click();
+  await expect(page.getByTestId("chat-title")).toHaveText("New chat");
+  await ask(page, "Take your time planning");
+  await expect(page.getByTestId("chat-title")).toHaveText("Take your time planning");
+  await page.getByTestId("new-chat").click();
+  await expect(page.getByRole("heading", { name: "What should we plan for Agent test?" })).toBeVisible();
+  await expect(rows(page)).toHaveText(["New chat", "Take your time planning", "What's still unbooked?"]);
+  await rows(page).filter({ hasText: "Take your time" }).getByRole("link").click();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(page.getByText("Stopped.")).toBeVisible();
 });
 
 test("trips switch from the header, and the drawer opens the same chat on the page", async ({ page }) => {
@@ -158,26 +172,32 @@ test("trips switch from the header, and the drawer opens the same chat on the pa
   await page.goto(`/trips/${tripId}/bookings`);
   await page.getByTestId("ask-button").click();
   const drawer = page.getByTestId("assistant-panel");
-  await expect(drawer.getByText("What's still unbooked?")).toBeVisible();
+  // The latest chat, from the test before.
+  await expect(drawer.getByText("Take your time planning")).toBeVisible();
   await drawer.getByLabel("Message Gadaboo").fill("Half a thought");
   await drawer.getByTestId("assistant-expand").click();
-  await expect(page).toHaveURL(new RegExp(`/trips/${tripId}/agent/main$`));
+  await expect(page).toHaveURL(new RegExp(`/trips/${tripId}/agent/(?!main$)[a-z0-9]+$`));
   await expect(page.getByLabel("Message Gadaboo")).toHaveValue("Half a thought");
 });
 
 test("fits a phone, with the chats sliding in @phone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/trips/${tripId}/agent/main`);
-  await expect(page.getByTestId("assistant-answer").first()).toBeVisible();
+  await ask(page, "What's still unbooked?");
+  await expect(page.getByTestId("assistant-answer").last()).toBeVisible();
   await expect(page.getByTestId("chat-menu")).toBeHidden();
   await expect(page.getByTestId("agent-plan")).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 
   await page.getByRole("button", { name: "Show the plan" }).click();
   await expect(page.getByTestId("agent-plan")).toBeVisible();
-  await page.getByRole("button", { name: "Close the plan" }).click();
+  // The keyboard goes into the plan, and back to its button.
+  await expect(page.getByRole("button", { name: "Close the plan" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Show the plan" })).toBeFocused();
   await page.getByRole("button", { name: "Show chats" }).click();
   await expect(page.getByTestId("chat-menu")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Hide chats" })).toBeFocused();
   await page.getByTestId("new-chat").click();
   await expect(page.getByTestId("chat-menu")).toBeHidden();
   await expect(page.getByTestId("chat-title")).toHaveText("New chat");

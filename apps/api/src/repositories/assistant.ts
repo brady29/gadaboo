@@ -96,17 +96,33 @@ export function assistantRepository(db: GraphClient) {
       await db.query(q("assistant/settings-set"), { userId, askFirst });
     },
 
-    /** Replaces a chat's turns. `added`: something new was said in it, which makes it the latest. */
-    async save(userId: string, tripId: string, chatId: string, turns: AssistantTurn[], { added = false }: { added?: boolean } = {}) {
-      await db.query(q("assistant/thread-save"), {
-        id: threadId(tripId, userId, chatId),
-        userId,
-        tripId,
-        messagesJson: JSON.stringify(turns),
-        title: chatTitle(turns),
-        touch: added,
-        now: nowIso(),
-      });
+    /**
+     * Changes a chat's turns on top of whatever is stored now. `change` gets the stored turns and gives the new ones,
+     * or null to leave them; it runs again when someone else wrote to the chat in between, so it must only work the
+     * turns out. `added`: something new was said in it, which makes it the latest. Null when nothing was saved. A chat
+     * deleted meanwhile reads as empty: give null for that, or it starts over.
+     */
+    async update(
+      userId: string,
+      tripId: string,
+      chatId: string,
+      change: (turns: AssistantTurn[]) => AssistantTurn[] | null | Promise<AssistantTurn[] | null>,
+      { added = false }: { added?: boolean } = {},
+    ): Promise<AssistantTurn[] | null> {
+      const id = threadId(tripId, userId, chatId);
+      for (let tries = 0; tries < 10; tries++) {
+        const [row] = await db.query<{ thread: ThreadRow | null }>(q("assistant/thread-get"), { id }, read);
+        const before = row?.thread?.messagesJson ?? "[]";
+        const next = await change(parseTurns(before));
+        if (!next) return null;
+        const params = { id, userId, messagesJson: JSON.stringify(next), title: chatTitle(next), now: nowIso() };
+        const saved =
+          before === "[]"
+            ? await db.query(q("assistant/thread-save"), { ...params, tripId })
+            : await db.query(q("assistant/thread-update"), { ...params, before, touch: added });
+        if (saved.length) return next;
+      }
+      throw new Error("The chat kept changing while it was being saved");
     },
 
     /** Null when the member has no such chat. */

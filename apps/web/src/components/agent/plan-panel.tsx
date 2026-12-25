@@ -33,7 +33,7 @@ export function PlanPanel({ tripId, turns, over, onClose }: { tripId: string; tu
     >
       <div className="flex h-14 shrink-0 items-center justify-between border-b border-line pl-[18px] pr-2">
         <h2 className="title text-lg font-bold">The plan</h2>
-        <button onClick={onClose} aria-label="Close the plan" className="grid h-11 w-11 place-items-center rounded-lg text-ink-soft hover:bg-paper-2 hover:text-ink">
+        <button id="plan-hide" onClick={onClose} aria-label="Close the plan" className="grid h-11 w-11 place-items-center rounded-lg text-ink-soft hover:bg-paper-2 hover:text-ink">
           <XIcon className="h-[18px] w-[18px]" />
         </button>
       </div>

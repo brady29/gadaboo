@@ -18,6 +18,14 @@ describe("the chat list", () => {
     expect(groupChats([trip("a")], [chat("1", "a")], { tripId: "a", chatId: "1" })[0]!.chats).toHaveLength(1);
   });
 
+  it("lists a chat still getting its first answer, open or not, until the API lists it", () => {
+    const answering = [{ tripId: "a", chatId: "new", question: "Food?" }];
+    const elsewhere = groupChats([trip("a")], [chat("1", "a")], { tripId: "a", chatId: "1" }, answering);
+    expect(elsewhere[0]!.chats.map((c) => [c.id, c.title, Boolean(c.answering)])).toEqual([["new", "Food?", true], ["1", "1", false]]);
+    expect(groupChats([trip("a")], [], { tripId: "a", chatId: "new" }, answering)[0]!.chats).toHaveLength(1);
+    expect(groupChats([trip("a")], [chat("new", "a")], { tripId: "a", chatId: "new" }, answering)[0]!.chats).toEqual([chat("new", "a")]);
+  });
+
   it("leaves out archived trips, unless one is open", () => {
     const trips = [trip("a"), trip("old", "2026-01-01")];
     expect(groupChats(trips, [], { tripId: "a", chatId: "main" }).map((g) => g.trip.id)).toEqual(["a"]);

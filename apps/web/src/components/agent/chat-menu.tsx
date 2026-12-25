@@ -5,12 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { agentHref, agentPath, groupChats, newChatId, openChat, useAgentChats, useChatEdits, type ListedChat } from "@/lib/agent-chats";
-import { chatStateKey, stopAnswer, useChatState } from "@/lib/agent-store";
+import { chatStateKey, stopAnswer, useAnswering, useChatState } from "@/lib/agent-store";
 import { useAuth } from "@/lib/auth";
 import { useTripLive } from "@/lib/live";
 import { useTrips } from "@/lib/queries";
 import { tripTile } from "@/lib/routes";
-import type { Fold } from "@/lib/use-fold";
+import { focusSoon, type Fold } from "@/lib/use-fold";
 import { Wordmark } from "../brand";
 import { BackIcon, DownIcon, MoreIcon, PanelIcon, PlusIcon } from "../icons";
 import { MenuChoice, Popover } from "../popover";
@@ -29,7 +29,9 @@ export function ChatMenu({ fold, path, account }: { fold: Fold; path: string; ac
   // The page stays live while it is open: the group's changes show in the plan.
   useTripLive(tripId);
   const [shown, setShown] = useState<Record<string, boolean>>({});
-  const groups = groupChats(trips.data ?? [], chats.data ?? [], { tripId, chatId });
+  const { me } = useAuth();
+  const answering = useAnswering().filter((a) => a.userId === me?.id);
+  const groups = groupChats(trips.data ?? [], chats.data ?? [], { tripId, chatId }, answering);
 
   // Leaving the page stops answers still coming in; moving between its chats doesn't.
   useEffect(
@@ -40,16 +42,21 @@ export function ChatMenu({ fold, path, account }: { fold: Fold; path: string; ac
     },
     [],
   );
+  const hide = useCallback(() => {
+    set(false);
+    focusSoon("chats-show");
+  }, [set]);
   useEffect(() => {
     if (!phone || !open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && set(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && hide();
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, phone, set]);
+  }, [hide, open, phone]);
 
   const start = () => {
     // One empty chat is enough: the open one, when nothing was asked in it yet.
-    if (!groups.find((g) => g.trip.id === tripId)?.chats.find((c) => c.id === chatId)?.unsaved) router.push(agentHref(tripId, newChatId()));
+    const current = groups.find((g) => g.trip.id === tripId)?.chats.find((c) => c.id === chatId);
+    if (!current?.unsaved || current.answering) router.push(agentHref(tripId, newChatId()));
     else document.getElementById("assistant-question")?.focus();
     if (phone) set(false);
   };
@@ -67,7 +74,7 @@ export function ChatMenu({ fold, path, account }: { fold: Fold; path: string; ac
         <Link href="/" className="text-xl text-amber" aria-label="Gadaboo, all trips">
           <Wordmark />
         </Link>
-        <button onClick={() => set(false)} aria-label="Hide chats" title="Hide chats" className="grid h-11 w-11 place-items-center rounded-lg hover:bg-board-3 hover:text-amber md:h-10 md:w-10">
+        <button id="chats-hide" onClick={hide} aria-label="Hide chats" title="Hide chats" className="grid h-11 w-11 place-items-center rounded-lg hover:bg-board-3 hover:text-amber md:h-10 md:w-10">
           <PanelIcon className="h-[18px] w-[18px]" />
         </button>
       </div>

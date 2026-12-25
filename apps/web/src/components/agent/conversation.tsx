@@ -178,7 +178,9 @@ function KeptFile({ file }: { file: AssistantAttachment }) {
     queryKey: keys.file(file.fileId ?? ""),
     queryFn: () => api<FileUrl>(`/files/${file.fileId}`),
     enabled: Boolean(file.fileId),
-    staleTime: 10 * 60_000,
+    // The address works for five minutes: a page left open gets a new one before that.
+    staleTime: 4 * 60_000,
+    refetchInterval: 4 * 60_000,
   });
   return <FileTile name={file.name} kind={file.kind} bytes={file.bytes} url={data?.url} href={data?.url} />;
 }

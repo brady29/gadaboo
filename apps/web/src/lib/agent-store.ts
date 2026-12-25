@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { DraftFile } from "./agent-files";
+import { forgetFiles, type DraftFile } from "./agent-files";
 import type { PendingAnswer } from "./pending-answer";
 
 /**
@@ -33,8 +33,34 @@ export const chatState = (key: string): ChatState => chats.get(key) ?? IDLE;
 
 export function setChatState(key: string, patch: Partial<ChatState>) {
   chats.set(key, { ...chatState(key), ...patch });
-  for (const listener of listeners) listener();
+  tell();
 }
+
+const tell = () => {
+  const next = [...chats].flatMap(([key, { pending }]) => {
+    const [userId = "", tripId = "", chatId = ""] = key.split("/");
+    return pending ? [{ userId, tripId, chatId, question: pending.question || pending.files[0]?.name || "" }] : [];
+  });
+  // The same list until one starts, ends or gets its words: this runs for every piece of an answer.
+  if (JSON.stringify(next) !== JSON.stringify(answering)) answering = next;
+  for (const listener of listeners) listener();
+};
+
+/** A chat an answer is coming into, whether or not the API has stored it yet. */
+export interface AnsweringChat {
+  userId: string;
+  tripId: string;
+  chatId: string;
+  question: string;
+}
+let answering: readonly AnsweringChat[] = [];
+const NONE: readonly AnsweringChat[] = [];
+export const useAnswering = () =>
+  useSyncExternalStore(
+    subscribe,
+    () => answering,
+    () => NONE,
+  );
 
 export const useChatState = (key: string): ChatState =>
   useSyncExternalStore(
@@ -57,4 +83,12 @@ export function endAnswer(key: string, controller: AbortController) {
 export function stopAnswer(key?: string) {
   if (key !== undefined) return stops.get(key)?.abort();
   for (const controller of stops.values()) controller.abort();
+}
+
+/** Stops every answer and drops everything being written, when the account on this device changes. */
+export function forgetChats() {
+  stopAnswer();
+  for (const { files } of chats.values()) forgetFiles(files);
+  chats.clear();
+  tell();
 }

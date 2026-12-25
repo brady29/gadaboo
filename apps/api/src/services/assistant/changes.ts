@@ -399,11 +399,7 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
 
   /** Saves a change to one of the member's chats, on top of whatever is stored now. A chat deleted since stays deleted. */
   async function save(user: AuthUser, tripId: string, chatId: string, change: (turns: AssistantTurn[]) => AssistantTurn[]): Promise<AssistantTurn[]> {
-    const { turns } = await repo.chat(user.id, tripId, chatId);
-    if (!turns.length) return turns;
-    const next = change(turns);
-    await repo.save(user.id, tripId, chatId, next);
-    return next;
+    return (await repo.update(user.id, tripId, chatId, (turns) => (turns.length ? change(turns) : null))) ?? [];
   }
 
   /**
@@ -548,7 +544,7 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
       );
       const next = markStale(turns, versions);
       if (!next) return turns;
-      await repo.save(user.id, tripId, chatId, next);
+      await repo.update(user.id, tripId, chatId, (latest) => markStale(latest, versions));
       return next;
     },
   };

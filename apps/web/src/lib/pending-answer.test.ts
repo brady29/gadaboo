@@ -32,6 +32,9 @@ describe("the pending answer", () => {
     expect(withAnswer(before, done)!.turns.map((t) => t.text)).toEqual(["One", "Second go."]);
     const failed = afterEvent(again, { type: "done", turn: answerTurn({ text: "", error: "Busy." }), usedToday: 2 });
     expect(withAnswer(before, failed)!.turns.map((t) => t.text)).toEqual(["One", "First go."]);
+    // It changed the plan before it failed: its card, with the Undo, has to show.
+    const changed = afterEvent(again, { type: "done", turn: answerTurn({ text: "", error: "Busy.", changes: [{}] as unknown as AssistantTurn["changes"] }), usedToday: 2 });
+    expect(withAnswer(before, changed)!.turns.at(-1)!.changes).toHaveLength(1);
   });
 
   it("builds up from the transcript, then the text, then the finished turn", () => {

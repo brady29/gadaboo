@@ -4,6 +4,7 @@ import { PLACEHOLDER_NAME, type AuthToken, type BookingProviderInfo, type ClaimR
 import { keys } from "./query-keys";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { forgetChats } from "./agent-store";
 import { api, ApiError, setTokenGetter, storage } from "./api";
 import { forgetDevice } from "./persist";
 import { unsubscribe as unsubscribePush } from "./push";
@@ -230,6 +231,7 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
 
   const adoptToken = useCallback(
     (auth: AuthToken) => {
+      forgetChats();
       queryClient.clear();
       storage.set(TOKEN_KEY, auth.token);
       // Calls made straight after (a guest starting from a link, then reading it) carry the new token at once.
@@ -251,6 +253,7 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
         if (!token) throw new Error("no session");
         await api<ClaimResult>("/auth/claim", { method: "POST", token, body: { guestToken: localToken } });
         setClaimError(null);
+        forgetChats();
         queryClient.clear();
         storage.set(TOKEN_KEY, null);
         setLocalToken(null);
@@ -286,6 +289,7 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
         adoptToken(await api<AuthToken>("/auth/demo", { method: "POST" }));
       },
       async signOut() {
+        forgetChats();
         queryClient.clear();
         storage.set(ME_KEY, null);
         // The next person to sign in here shouldn't get this account's notifications.

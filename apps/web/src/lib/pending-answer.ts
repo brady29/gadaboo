@@ -1,4 +1,4 @@
-import type { AssistantEvent, AssistantThread, AssistantTurn } from "@gadaboo/contracts";
+import { cameToNothing, type AssistantEvent, type AssistantThread, type AssistantTurn } from "@gadaboo/contracts";
 
 /** A file sent with a question, as its bubble shows it before the server has kept it. */
 export interface SentFile {
@@ -75,7 +75,7 @@ export function withAnswer(thread: AssistantThread | undefined, pending: Pending
   if (!thread || !pending.done) return thread;
   const { turn, question, usedToday } = pending.done;
   // A second try that came to nothing leaves the first answer, as the server does.
-  if (pending.retry && !turn.text) return { ...thread, usedToday };
+  if (pending.retry && cameToNothing(turn)) return { ...thread, usedToday };
   const before = pending.retry ? thread.turns.slice(0, -2) : thread.turns;
   const asked: AssistantTurn = question ?? { role: "user", text: pending.question, at: turn.at, ...(pending.input ? { input: pending.input } : {}), ...(pending.files.length ? { attachments: pending.files.map(({ name, kind, bytes }) => ({ fileId: null, name, kind, bytes })) } : {}) };
   return { ...thread, usedToday, turns: [...before, asked, turn] };

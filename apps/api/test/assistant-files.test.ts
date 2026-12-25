@@ -20,10 +20,12 @@ const sent = () => {
 
 let found: Extracted = { items: [] };
 let read: ReaderMessage[] = [];
+let reading: Promise<void> | undefined;
 const reader: InboxReader = {
   name: "gemini",
   async read(message) {
     read.push(message);
+    await reading;
     return found;
   },
 };
@@ -110,6 +112,30 @@ describe("files in a chat with the agent", () => {
     expect(await send(editor.token, "many", "All of these", [ticket(), ticket(), ticket(), ticket()])).toBe(413);
     expect(await send(editor.token, "many", "This", [{ filename: "notes.txt", type: "text/plain", data: Buffer.from("hello") }])).toBe(415);
     expect((await thread(editor, "many")).turns).toEqual([]);
+  });
+
+  it("stores a stopped question and its file without waiting for the booking reader", async () => {
+    let finish = () => {};
+    reading = new Promise((resolve) => (finish = resolve));
+    const url = await h.app.listen({ port: 0, host: "127.0.0.1" });
+    const { payload, headers } = form([{ name: "chatId", value: "stopped" }, { ...ticket(), name: "file" }]);
+    const stop = new AbortController();
+    const asked = fetch(`${url}/trips/${TRIP}/assistant`, {
+      method: "POST",
+      body: new Uint8Array(payload),
+      headers: { ...headers, authorization: `Bearer ${editor.token}` },
+      signal: stop.signal,
+    }).then((res) => res.text());
+    try {
+      await expect.poll(() => read.length).toBe(1);
+      stop.abort();
+      await asked.catch(() => {});
+      await expect.poll(async () => (await thread(editor, "stopped")).turns.length, { timeout: 5000 }).toBe(2);
+      expect((await thread(editor, "stopped")).turns[0]!.attachments![0]!.fileId).toBeTruthy();
+    } finally {
+      finish();
+      reading = undefined;
+    }
   });
 
   it("offers a booking in a PDF", async () => {

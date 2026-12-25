@@ -4,6 +4,7 @@ import type { AgentChat, AgentChatList, RenameChatBody, TripListItem } from "@ga
 import { agentChatId } from "@gadaboo/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
+import type { AnsweringChat } from "./agent-store";
 import { api } from "./api";
 import { useAuth } from "./auth";
 import { keys } from "./query-keys";
@@ -26,21 +27,28 @@ export function newChatId(): string {
 }
 
 export interface ListedChat extends AgentChat {
-  /** Open, with nothing asked in it yet. */
+  /** Not stored by the API: open with nothing asked in it, or its first answer is still coming in. */
   unsaved?: boolean;
+  answering?: boolean;
 }
 export interface ChatGroup {
   trip: TripListItem;
   chats: ListedChat[];
 }
 
-/** The chat list: each trip with its chats, the latest first. The open chat shows before anything is asked in it. */
-export function groupChats(trips: readonly TripListItem[], chats: readonly AgentChat[], open: { tripId: string; chatId: string | null }): ChatGroup[] {
+/**
+ * The chat list: each trip with its chats, the latest first. The open chat shows before anything is asked in it, and one still
+ * getting its first answer (`answering`) wherever it is.
+ */
+export function groupChats(trips: readonly TripListItem[], chats: readonly AgentChat[], open: { tripId: string; chatId: string | null }, answering: readonly Pick<AnsweringChat, "tripId" | "chatId" | "question">[] = []): ChatGroup[] {
   return trips
     .filter((t) => !t.archivedAt || t.id === open.tripId)
     .map((trip) => {
       const mine: ListedChat[] = chats.filter((c) => c.tripId === trip.id);
       const { chatId } = open;
+      for (const a of answering) {
+        if (a.tripId === trip.id && !mine.some((c) => c.id === a.chatId)) mine.unshift({ id: a.chatId, tripId: trip.id, title: a.question || "New chat", updatedAt: "", unsaved: true, answering: true });
+      }
       if (trip.id === open.tripId && chatId && !mine.some((c) => c.id === chatId)) mine.unshift({ id: chatId, tripId: trip.id, title: "New chat", updatedAt: "", unsaved: true });
       return { trip, chats: mine };
     });

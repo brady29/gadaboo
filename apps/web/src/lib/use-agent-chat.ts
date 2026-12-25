@@ -1,6 +1,6 @@
 "use client";
 
-import { FIRST_CHAT, type AssistantAskBody, type AssistantSettings, type AssistantThread } from "@gadaboo/contracts";
+import { AGENT_UPLOAD, FIRST_CHAT, type AssistantAskBody, type AssistantSettings, type AssistantThread } from "@gadaboo/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { addFiles, forgetFiles } from "./agent-files";
@@ -127,11 +127,11 @@ export function useAgentChat(tripId: string, chatId: string | null) {
         }
       } finally {
         endAnswer(key, controller);
-        // What couldn't be sent goes back in the box, unless something else was written there meanwhile.
+        // What couldn't be sent goes back in the box, ahead of anything written there meanwhile.
         const box = chatState(key);
-        const back = restore && !box.draft && !box.files.length;
-        setChatState(key, { pending: null, ...(back ? { draft: question || box.draft, files } : {}) });
-        if (!back) forgetFiles(files);
+        const all = restore ? [...files, ...box.files] : box.files;
+        setChatState(key, { pending: null, ...(restore ? { draft: [question, box.draft].filter(Boolean).join("\n\n"), files: all.slice(0, AGENT_UPLOAD.maxFiles) } : {}) });
+        forgetFiles(restore ? all.slice(AGENT_UPLOAD.maxFiles) : files);
         void qc.invalidateQueries({ queryKey: keys.agentChats });
         if (!restore) setTimeout(() => void qc.invalidateQueries({ queryKey: keys.agentChats }), STORED_AFTER_MS);
       }

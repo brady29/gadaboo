@@ -1,4 +1,5 @@
 import {
+  cameToNothing,
   canRetry,
   hasRole,
   NOTHING_HEARD,
@@ -97,6 +98,19 @@ const FILES_ONLY = "(Sent without a message. Look at the files: say briefly what
 
 /** Gemini is asked for the words of a voice message, and nothing else, before the answer starts. */
 export const TRANSCRIBE_PROMPT = `You transcribe voice messages that members of a group trip send to Gadaboo, their trip planner. Write down exactly what the speaker says, in the language they speak, with normal punctuation. Keep place names as said. Don't answer, summarise or add anything. If there are no words, reply with nothing.`;
+
+/** The value, or null as soon as the signal aborts. */
+function untilAborted<T>(value: Promise<T>, signal: AbortSignal): Promise<T | null> {
+  if (signal.aborted) {
+    value.catch(() => {});
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve, reject) => {
+    const stop = () => resolve(null);
+    signal.addEventListener("abort", stop, { once: true });
+    value.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
+}
 
 /** Longest transcript kept: the same as a typed question. */
 const MAX_TRANSCRIPT = 2000;
@@ -408,6 +422,8 @@ export function createAssistant(
       // In trip chat the agent reads the chat, not this member's private one.
       const turns = group ? [] : prepared.turns.slice(0, prepared.turns.length - again.length);
       const files = input.files ?? [];
+      // Kept while the answer is on its way, so storing the question doesn't wait for them.
+      const keeping = group || !files.length ? null : keepFiles(files, user, tripId, chatId);
       const earlier = group || files.length ? [] : (again[0]?.attachments ?? recentFiles(turns));
       const media = files.length ? files.map((f) => attachment({ mimeType: f.mimeType, data: f.bytes.toString("base64") })) : await readFiles(earlier, user, tripId, chatId);
       const words = message || FILES_ONLY;
@@ -553,7 +569,8 @@ export function createAssistant(
       if (!text && !error) error = FAILURE.empty;
 
       const now = nowIso();
-      const bookings = input.bookings ? await input.bookings.catch(() => [] as AssistantBookingOffer[]) : [];
+      // Stopped: the question is stored straight away. A booking still being read waits in the Inbox.
+      const bookings = input.bookings ? ((await untilAborted(input.bookings, signal).catch(() => null)) ?? []) : [];
       const answer: AssistantTurn = {
         role: "assistant",
         text,
@@ -570,17 +587,26 @@ export function createAssistant(
       };
       const question: AssistantTurn = again[0] ?? { role: "user", text: message, at: now, ...(input.input ? { input: input.input } : {}) };
       if (!group) {
-        // Re-read the chat: a suggestion may have been applied or dismissed while this answer streamed.
-        const { turns: latest } = await repo.chat(user.id, tripId, chatId);
-        // Deleted while this was being answered: it stays deleted. A second try that came to nothing leaves the first.
-        if (!(prepared.turns.length && !latest.length) && !(again.length && !text)) {
-          if (files.length) question.attachments = await keepFiles(files, user, tripId, chatId);
-          // The answer being tried again goes, unless it was acted on meanwhile or something was asked after it.
-          const kept = again.length && latest.at(-1)?.at === again[1]!.at && canRetry(latest) ? latest.slice(0, -2) : latest;
-          const next = [...kept, question, answer];
-          await repo.save(user.id, tripId, chatId, next.slice(-STORED_TURNS), { added: true });
-          await dropFiles(next.slice(0, -STORED_TURNS));
-        }
+        if (keeping) question.attachments = await keeping;
+        let dropped: AssistantTurn[] = [];
+        // On top of the chat as it is now: a suggestion may have been applied or dismissed while this answer streamed.
+        const saved = await repo.update(
+          user.id,
+          tripId,
+          chatId,
+          async (latest) => {
+            // Deleted while this was being answered: it stays deleted. A second try that came to nothing leaves the first.
+            if ((prepared.turns.length && !latest.length) || (again.length && cameToNothing(answer))) return null;
+            // The answer being tried again goes, unless it was acted on meanwhile or something was asked after it.
+            const replace = again.length && latest.at(-1)?.at === again[1]!.at && canRetry(await withChangeStates(latest));
+            const next = [...(replace ? latest.slice(0, -2) : latest), question, answer];
+            dropped = next.slice(0, -STORED_TURNS);
+            return next.slice(-STORED_TURNS);
+          },
+          { added: true },
+        );
+        // Files no longer in the chat go: the oldest turns', or this question's when it wasn't stored.
+        await dropFiles(saved ? dropped : files.length ? [question] : []);
       }
       const usedToday = await ctx.ai.used(user, "agent");
       if (error && !text) send({ type: "error", message: error });
@@ -595,23 +621,24 @@ export function createAssistant(
     async takeSuggestions(user: AuthUser, tripId: string, ids: string[], messageId: string): Promise<AssistantProposal[]> {
       const open = (t: AssistantTurn) => !t.suggestionsPosted && Boolean(t.suggestions?.some((p) => ids.includes(p.id)));
       const chat = await chatWith(user, tripId, open);
-      const turn = chat?.turns.find(open);
-      if (!chat || !turn) return [];
-      const picked = turn.suggestions!.filter((p) => ids.includes(p.id));
-      await repo.save(
-        user.id,
-        tripId,
-        chat.chatId,
-        chat.turns.map((t) => (t === turn ? { ...t, suggestionsPosted: messageId } : t)),
-      );
-      return picked;
+      if (!chat) return [];
+      let picked: AssistantProposal[] = [];
+      const saved = await repo.update(user.id, tripId, chat.chatId, (turns) => {
+        // Posted from another tab meanwhile: nothing is left to post.
+        const mine = turns.find(open);
+        picked = mine?.suggestions!.filter((p) => ids.includes(p.id)) ?? [];
+        return mine ? turns.map((t) => (t === mine ? { ...t, suggestionsPosted: messageId } : t)) : null;
+      });
+      return saved ? picked : [];
     },
 
     /** Marks a turn's suggestions unposted again (the chat message couldn't be written). */
     async releaseSuggestions(user: AuthUser, tripId: string, messageId: string) {
       const chat = await chatWith(user, tripId, (t) => t.suggestionsPosted === messageId);
       if (!chat) return;
-      await repo.save(user.id, tripId, chat.chatId, chat.turns.map((t) => (t.suggestionsPosted === messageId ? { ...t, suggestionsPosted: null } : t)));
+      await repo.update(user.id, tripId, chat.chatId, (turns) =>
+        turns.length ? turns.map((t) => (t.suggestionsPosted === messageId ? { ...t, suggestionsPosted: null } : t)) : null,
+      );
     },
 
     /** Applies a suggestion card from trip chat as `user` (an editor). */
@@ -654,9 +681,19 @@ export function createAssistant(
             tools: [client],
             ...(forEditors ? { suggestions: made } : { proposals: made }),
           };
-          const { chatId, turns } = await repo.chat(user.id, tripId);
-          await repo.save(user.id, tripId, chatId, [...turns, turn].slice(-STORED_TURNS), { added: true });
-          await dropFiles([...turns, turn].slice(0, -STORED_TURNS));
+          const { chatId } = await repo.chat(user.id, tripId);
+          let dropped: AssistantTurn[] = [];
+          await repo.update(
+            user.id,
+            tripId,
+            chatId,
+            (turns) => {
+              dropped = [...turns, turn].slice(0, -STORED_TURNS);
+              return [...turns, turn].slice(-STORED_TURNS);
+            },
+            { added: true },
+          );
+          await dropFiles(dropped);
         }
         return result;
       };

@@ -2,6 +2,7 @@ import type { AgentChatList, AssistantThread, RouteView } from "@gadaboo/contrac
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { RoundRequest } from "../src/ai";
 import { createScriptedAdapter, type ScriptStep } from "../src/ai/scripted";
+import { assistantRepository } from "../src/repositories/assistant";
 import { client, signIn, startHarness, type Harness } from "./harness";
 
 /** Many private chats with the agent on one trip. */
@@ -171,6 +172,44 @@ describe("chats with the agent", () => {
     expect((await seoul()).notes).toContain(`${NOTE} again`);
     expect((await ask(editor, { retry: true, chatId: "never-asked" })).status).toBe(400);
     expect((await ask(editor, { chatId: "again" })).status).toBe(400);
+  });
+
+  it("keeps both questions when two are answered at once, and a chat deleted during a save stays deleted", async () => {
+    await ask(editor, { message: "Start", chatId: "busy" });
+    await Promise.all(["Left", "Right", "Centre"].map((message) => ask(editor, { message, chatId: "busy" })));
+    const asked = (await thread(editor, "busy")).turns.filter((t) => t.role === "user").map((t) => t.text);
+    expect(asked.slice(0, 1)).toEqual(["Start"]);
+    expect(asked.slice(1).sort()).toEqual(["Centre", "Left", "Right"]);
+
+    // Deleted after the chat was read and before it is written.
+    const repo = assistantRepository(h.db);
+    const me = (await editor.api.get<{ id: string }>("/me")).body.id;
+    let reads = 0;
+    const saved = await repo.update(me, TRIP, "busy", async (turns) => {
+      if (reads++ === 0) await editor.api.del(`/trips/${TRIP}/assistant/chats/busy`);
+      return turns.length ? [...turns, ...turns] : null;
+    });
+    expect([saved, reads]).toEqual([null, 2]);
+    expect((await chats(editor)).some((c) => c.id === "busy")).toBe(false);
+    // Two first questions at once start one chat.
+    await Promise.all([ask(editor, { message: "A", chatId: "twins" }), ask(editor, { message: "B", chatId: "twins" })]);
+    expect((await thread(editor, "twins")).turns).toHaveLength(4);
+  });
+
+  it("keeps the card when a second try changes the plan and then fails, and replaces it once undone", async () => {
+    const stop = await seoul();
+    const change = () => ({ call: { name: "change_plan", args: { changes: [{ kind: "add_note" as const, stopId: stop.id, note: "Second try" }] } } });
+    await ask(editor, { message: "Note this", chatId: "retried" });
+    steps = [change, () => ({ fail: "denied" as const })];
+    await ask(editor, { retry: true, chatId: "retried" });
+    const after = await thread(editor, "retried");
+    expect(after.turns).toHaveLength(2);
+    const [card] = after.turns.at(-1)!.changes!;
+    expect(card).toMatchObject({ status: "applied" });
+
+    expect((await editor.api.post(`/changesets/${card!.changeSetId}/undo`)).status).toBe(200);
+    expect((await ask(editor, { retry: true, chatId: "retried" })).status).toBe(200);
+    expect(texts(await thread(editor, "retried"))).toEqual(["Note this", "Sure."]);
   });
 
   it("asks for formatting in the private chat", async () => {

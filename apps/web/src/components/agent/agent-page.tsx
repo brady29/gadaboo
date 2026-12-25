@@ -8,7 +8,7 @@ import { useChatUnread } from "@/lib/chat";
 import { useTrip, useTrips } from "@/lib/queries";
 import { usePageTitle } from "@/lib/title";
 import { useAgentChat, useLatestChat, type AgentChatView } from "@/lib/use-agent-chat";
-import { useFold } from "@/lib/use-fold";
+import { focusSoon, useFold } from "@/lib/use-fold";
 import { shortDate } from "@gadaboo/rules";
 import { DownIcon, PanelIcon, RouteIcon } from "../icons";
 import { MenuChoice, Popover } from "../popover";
@@ -50,9 +50,19 @@ function Chat({ tripId, chatId }: { tripId: string; chatId: string }) {
   const log = useRef<HTMLDivElement>(null);
   useStickToEnd(log, chat);
   const dropping = useFileDrop(chat);
-  const closePlan = useCallback(() => plan.set(false), [plan]);
+  const { set: setPlan } = plan;
+  const closePlan = useCallback(() => {
+    setPlan(false);
+    focusSoon("plan-show");
+  }, [setPlan]);
+  const showPlan = () => {
+    setPlan(true);
+    if (plan.phone) focusSoon("plan-hide");
+  };
+  // On a phone the plan covers the conversation, so the keyboard stays out of what is behind it.
+  const covered = plan.open && plan.phone && window.matchMedia("(max-width: 767px)").matches;
 
-  const title = listed?.title ?? data?.title ?? "New chat";
+  const title = listed?.title ?? data?.title ?? (pending?.question || "New chat");
   const tripName = trip.data?.trip.name ?? "";
   usePageTitle(title, tripName);
   const empty = chat.canAsk && !turns.length && !pending;
@@ -60,11 +70,17 @@ function Chat({ tripId, chatId }: { tripId: string; chatId: string }) {
   const [split] = useState(() => window.matchMedia("(min-width: 640px)").matches);
 
   return (
-    <div className="relative flex min-h-0 flex-1">
-      <main className="relative flex min-w-0 flex-1 flex-col text-[15px] leading-relaxed" data-testid="agent-page">
+    <div className="relative flex min-h-0 flex-1" inert={menu.phone && menu.open}>
+      <main inert={covered} className="relative flex min-w-0 flex-1 flex-col text-[15px] leading-relaxed" data-testid="agent-page">
         <header className="flex h-14 shrink-0 items-center gap-1.5 border-b border-line px-1.5 md:px-3">
           {menu.open && !menu.phone ? null : (
-            <button onClick={() => menu.set(true)} aria-label="Show chats" title="Show chats" className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-ink-soft hover:bg-paper-2 hover:text-ink md:h-10 md:w-10">
+            <button
+              id="chats-show"
+              onClick={() => {
+                menu.set(true);
+                focusSoon("chats-hide");
+              }}
+              aria-label="Show chats" title="Show chats" className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-ink-soft hover:bg-paper-2 hover:text-ink md:h-10 md:w-10">
               <PanelIcon className="h-[18px] w-[18px]" />
             </button>
           )}
@@ -75,7 +91,7 @@ function Chat({ tripId, chatId }: { tripId: string; chatId: string }) {
             <TripPicker tripId={tripId} name={tripName} />
           </div>
           {plan.open ? null : (
-            <Button size="sm" onClick={() => plan.set(true)} aria-label="Show the plan" className="h-9 max-md:h-11 max-md:w-11 max-md:border-transparent max-md:bg-transparent max-md:px-0">
+            <Button id="plan-show" size="sm" onClick={showPlan} aria-label="Show the plan" className="h-9 max-md:h-11 max-md:w-11 max-md:border-transparent max-md:bg-transparent max-md:px-0">
               <RouteIcon className="h-[18px] w-[18px]" />
               <span className="max-md:hidden">Show plan</span>
             </Button>
@@ -101,7 +117,7 @@ function Chat({ tripId, chatId }: { tripId: string; chatId: string }) {
             {chat.canAsk ? (
               <Conversation
                 chat={chat}
-                place={{ tripId, onNavigate: () => {}, canPropose: Boolean(data?.canPropose), split, actorName: me?.name ?? "you", tripChat, onShowPlan: () => plan.set(true) }}
+                place={{ tripId, onNavigate: () => {}, canPropose: Boolean(data?.canPropose), split, actorName: me?.name ?? "you", tripChat, onShowPlan: showPlan }}
               />
             ) : null}
             {chat.error ? <ErrorNote error={chat.error} /> : null}

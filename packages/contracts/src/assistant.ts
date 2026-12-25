@@ -169,6 +169,9 @@ export function canRetry(turns: readonly AssistantTurn[]): boolean {
   );
 }
 
+/** Whether an answer has nothing to show: a second try like that leaves the first answer in place. */
+export const cameToNothing = (t: AssistantTurn): boolean => !t.text && !t.changes?.length && !t.proposals?.length && !t.suggestions?.length;
+
 /** The message box's hint for members who can change the plan. */
 export const ASSISTANT_PLACEHOLDER = "Tell me what to change, or ask anything";
 

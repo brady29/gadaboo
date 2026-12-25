@@ -443,6 +443,6 @@ describe("cards", () => {
     const thread = (await me.api.get<{ turns: AssistantTurn[] }>(`/trips/${t.id}/assistant`)).body.turns;
     expect(thread.flatMap((turn) => turn.proposals ?? []).find((p) => p.id === plan!.id)).toMatchObject({ status: "open", note: null });
     expect((await apply(t, plan!.id)).body.proposal.status).toBe("applied");
-    expect((await t.get()).stops[0]!.planned.map((p) => [p.activity.id, p.day])).toEqual([[t.sky, 6]]);
+    expect((await t.get()).stops[0]!.planned.map((p) => [p.id, p.day])).toEqual([[t.sky, 6]]);
   });
 });

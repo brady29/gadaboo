@@ -27,7 +27,7 @@ const twoCities = {
 /** The route's stops, and what is planned at each. */
 const routeOf = async (routeId: string) => {
   const { body } = await owner.api.get<RouteView>(`/routes/${routeId}`);
-  return body.stops.map((s) => [s.city.code, s.nights, s.planned.map((p) => p.activity.title)]);
+  return body.stops.map((s) => [s.city.code, s.nights, s.planned.map((p) => p.title)]);
 };
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 /** Puts a finished trip back to how an instance that went away while laying its route out leaves it. */
@@ -86,7 +86,7 @@ describe("making a trip twice with one request id", () => {
       const { body: view } = await owner.api.get<RouteView>(`/routes/${made.routeId}`);
       let version = view.route.version;
       for (const stop of [...view.stops].reverse().slice(0, 2 - left)) version = (await owner.api.del<RouteView>(`/stops/${stop.id}?version=${version}`)).body.route.version;
-      if (left === 2) await owner.api.del(`/stops/${view.stops[1]!.id}/plans/${view.stops[1]!.planned[0]!.activity.id}`);
+      if (left === 2) await owner.api.del(`/stops/${view.stops[1]!.id}/plans/${view.stops[1]!.planned[0]!.id}`);
       await leaveBehind(made, ago(120_000));
 
       const before = await trips();

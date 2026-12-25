@@ -140,7 +140,7 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
       stops.every((s, i) => {
         const was = draft.stops[i];
         if (s.city.code !== was?.cityCode || s.nights !== was.nights || s.legs.length || s.stays.length || s.notes) return false;
-        return s.planned.every((p) => was.mustDos.some((m) => m.title === p.activity.title));
+        return s.planned.every((p) => was.mustDos.some((m) => m.title === p.title));
       });
     if (ours) {
       for (const stop of [...stops].reverse()) await owner.removeStop(stop.id, "latest");

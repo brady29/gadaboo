@@ -1,4 +1,4 @@
-import type { TripListItem } from "@gadaboo/contracts";
+import { endpoints, type TripListItem } from "@gadaboo/contracts";
 import { describe, expect, it } from "vitest";
 import { shareableTrips, shareProblem, shareRequest, sharedFromParams, sharedText } from "./share-target";
 
@@ -41,14 +41,15 @@ describe("sending a share to a trip", () => {
   it("pastes a link or text into the trip's inbox", () => {
     expect(shareRequest("trip-1", " https://www.tiktok.com/@a/video/1 ", [])).toEqual({
       kind: "paste",
-      path: "/trips/trip-1/inbox",
+      endpoint: endpoints.inbox.paste,
+      params: { id: "trip-1" },
       body: { text: "https://www.tiktok.com/@a/video/1" },
     });
   });
 
   it("uploads files with the text alongside, in one message", () => {
     const shot = file("screenshot.png", 1, "image/png");
-    expect(shareRequest("trip-1", "From Instagram", [shot])).toEqual({ kind: "upload", path: "/trips/trip-1/inbox/upload", files: [shot], text: "From Instagram" });
+    expect(shareRequest("trip-1", "From Instagram", [shot])).toEqual({ kind: "upload", endpoint: endpoints.inbox.upload, params: { id: "trip-1" }, files: [shot], text: "From Instagram" });
     const many = [file("a.jpg"), file("b.jpg"), file("c.jpg"), file("d.jpg")];
     const sent = shareRequest("trip-1", "", many);
     expect(sent?.kind === "upload" && sent.files).toHaveLength(3);

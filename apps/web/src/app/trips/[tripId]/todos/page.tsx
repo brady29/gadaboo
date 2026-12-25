@@ -1,6 +1,6 @@
 "use client";
 
-import type { TodoBody, TodoPatchBody, TodosView, TodoView } from "@gadaboo/contracts";
+import { endpoints, type TodoBody, type TodoPatchBody, type TodosView, type TodoView } from "@gadaboo/contracts";
 import { dueState, isComplete, shortDate, sortTodos } from "@gadaboo/rules";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
@@ -8,7 +8,7 @@ import { useState } from "react";
 import { BoardHeader, BoardStat, RequireAuth } from "@/components/shell";
 import { useToast } from "@/components/toast";
 import { Button, ErrorNote, Input, Label, Select, Spinner } from "@/components/ui";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import { useAuth } from "@/lib/auth";
 import { localToday } from "@/lib/local-date";
 import { useTodoList, useTrip } from "@/lib/queries";
@@ -33,11 +33,11 @@ function useTodos(tripId: string) {
   const onError = (e: unknown) => toast(errorText(e), "error");
   return {
     query,
-    add: useMutation({ mutationFn: (body: TodoBody) => api<TodoView>(`/trips/${tripId}/todos`, { method: "POST", body }), onSettled: done, onError }),
-    patch: useMutation({ mutationFn: ({ id, body }: { id: string; body: TodoPatchBody }) => api<TodoView>(`/todos/${id}`, { method: "PATCH", body }), onSettled: done, onError }),
+    add: useMutation({ mutationFn: (body: TodoBody) => call(endpoints.todos.create, { params: { id: tripId }, body }), onSettled: done, onError }),
+    patch: useMutation({ mutationFn: ({ id, body }: { id: string; body: TodoPatchBody }) => call(endpoints.todos.update, { params: { id }, body }), onSettled: done, onError }),
     // Ticks show straight away; the answer (or a refetch after an error) settles it.
     check: useMutation({
-      mutationFn: ({ id, done: d }: { id: string; done: boolean }) => api<TodoView>(`/todos/${id}/check`, { method: "POST", body: { done: d } }),
+      mutationFn: ({ id, done: d }: { id: string; done: boolean }) => call(endpoints.todos.check, { params: { id }, body: { done: d } }),
       onMutate: async ({ id, done: d }) => {
         await qc.cancelQueries({ queryKey: key });
         qc.setQueryData<TodosView>(key, (old) =>
@@ -58,7 +58,7 @@ function useTodos(tripId: string) {
       onSettled: done,
       onError,
     }),
-    remove: useMutation({ mutationFn: (id: string) => api<void>(`/todos/${id}`, { method: "DELETE" }), onSettled: done, onError }),
+    remove: useMutation({ mutationFn: (id: string) => call(endpoints.todos.remove, { params: { id } }), onSettled: done, onError }),
   };
 }
 

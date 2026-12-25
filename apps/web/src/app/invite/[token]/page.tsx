@@ -1,13 +1,14 @@
 "use client";
 
-import { hasRole, type InvitePreview, type Role } from "@gadaboo/contracts";
+import { endpoints, hasRole, type InvitePreview, type Role } from "@gadaboo/contracts";
 import { shortDate } from "@gadaboo/rules";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { BoardHeader, RequireAuth } from "@/components/shell";
 import { Button, ButtonLink, ErrorNote, Spinner } from "@/components/ui";
-import { ApiError, api } from "@/lib/api";
+import { ApiError } from "@/lib/api";
+import { call } from "@/lib/call";
 import { keys, useTrips } from "@/lib/queries";
 import { refreshAfter } from "@/lib/query-keys";
 
@@ -25,7 +26,7 @@ function Accept({ token, preview }: { token: string; preview: InvitePreview }) {
   // Whether this person is on the trip already (people open their own invite link to see that it works).
   const mine = useTrips().data?.find((t) => t.id === preview.trip.id);
   const accept = useMutation({
-    mutationFn: () => api<{ tripId: string }>(`/invites/${token}/accept`, { method: "POST" }),
+    mutationFn: () => call(endpoints.trips.acceptInvite, { params: { token } }),
     // Someone new gets a welcome on the trip's home page; someone who was on it already just goes there.
     onSuccess: ({ tripId }) => {
       // The list of trips now has one more in it.
@@ -58,7 +59,7 @@ function Accept({ token, preview }: { token: string; preview: InvitePreview }) {
 
 export default function InvitePage() {
   const { token } = useParams<{ token: string }>();
-  const preview = useQuery({ queryKey: keys.invite(token), queryFn: () => api<InvitePreview>(`/invites/${token}`) });
+  const preview = useQuery({ queryKey: keys.invite(token), queryFn: () => call(endpoints.trips.invitePreview, { params: { token } }) });
   return (
     <>
       <BoardHeader title={preview.data?.trip.name ?? "Invite"} doc={["Invite", preview.data?.trip.name]} width="max-w-xl" />

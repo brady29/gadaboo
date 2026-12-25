@@ -1,6 +1,6 @@
 "use client";
 
-import type { SetupStep, TripSetupDraft, TripSetupResult } from "@gadaboo/contracts";
+import { endpoints, type SetupStep, type TripSetupDraft, type TripSetupResult } from "@gadaboo/contracts";
 import { shortDate } from "@gadaboo/rules";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -11,7 +11,7 @@ import { useConfirm } from "@/components/confirm";
 import { CheckIcon } from "@/components/icons";
 import { BoardHeader, RequireAuth } from "@/components/shell";
 import { Button, ErrorNote, Panel, Spinner, SpinnerIcon, Tag } from "@/components/ui";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import { useTrip } from "@/lib/queries";
 import { PLANNER_NAME, useTripSetup } from "@/lib/setup";
 import { routeHref } from "@/lib/routes";
@@ -305,7 +305,7 @@ function Setup({ tripId }: { tripId: string }) {
   const trip = useTrip(tripId);
   const isOwner = trip.data?.role === "owner";
   const run = useMutation({
-    mutationFn: () => api<TripSetupResult>(`/trips/${tripId}/setup`, { method: "POST", body: {} }),
+    mutationFn: () => call(endpoints.trips.runSetup, { params: { id: tripId }, body: {} }),
     onSuccess: () => {
       // The plan changed the route, its ideas and areas: anything already loaded (the menu loads the route) is stale.
       refreshAfter(qc, { kind: "setup", tripId });

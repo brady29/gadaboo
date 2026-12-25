@@ -1,6 +1,6 @@
 "use client";
 
-import { acceptAttribute, INBOX_UPLOAD, type InboxItem } from "@gadaboo/contracts";
+import { acceptAttribute, INBOX_UPLOAD } from "@gadaboo/contracts";
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -8,7 +8,7 @@ import { SeedStartForm } from "@/components/seed-start";
 import { BoardHeader, RequireAuth } from "@/components/shell";
 import { useToast } from "@/components/toast";
 import { Button, ErrorNote, Spinner } from "@/components/ui";
-import { api, upload } from "@/lib/api";
+import { call, callUpload } from "@/lib/call";
 import { useAuth } from "@/lib/auth";
 import { prepareUploads } from "@/lib/image-resize";
 import { useTrips } from "@/lib/queries";
@@ -68,12 +68,12 @@ function ShareForm({ shared }: { shared: Shared }) {
     mutationFn: async (tripId: string) => {
       const request = shareRequest(tripId, text, files);
       if (!request) throw new Error("Nothing to send. Paste a link or choose a file.");
-      if (request.kind === "paste") return api<InboxItem[]>(request.path, { method: "POST", body: request.body });
+      if (request.kind === "paste") return call(request.endpoint, { params: request.params, body: request.body });
       const ready = await prepareUploads(request.files);
       const form = new FormData();
       for (const f of ready) form.append("files", f, f.name);
       if (request.text) form.append("text", request.text);
-      return upload<InboxItem[]>(request.path, form);
+      return callUpload(request.endpoint, { params: request.params, body: form });
     },
     onSuccess: async (items, tripId) => {
       await forgetShare().catch(() => undefined);

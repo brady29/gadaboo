@@ -200,7 +200,7 @@ export class User {
   /** Local runs only: sign in with a name through the local sign-in form. */
   async signInLocal(name: string) {
     if (!target.canWrite) throw new Error("Local sign-in only exists on a local run");
-    await this.page.goto("/");
+    await this.page.goto("/#sign-in");
     await this.page.getByLabel(WAY_IN.name).fill(name);
     await this.page.getByRole("button", { name: WAY_IN.signIn }).last().click();
     await expect(this.page.getByLabel(WAY_IN.name)).toHaveCount(0, { timeout: 20_000 });

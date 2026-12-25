@@ -156,3 +156,19 @@ test("two tabs open on My trips after sign-up make one first trip between them",
   expect((await trips.json()) as unknown[]).toHaveLength(1);
   await context.close();
 });
+
+test("a pasted list opens the questions with its cities picked, and makes the trip from them", async ({ page }) => {
+  await page.goto("/start");
+  await page.getByTestId("seed-text").fill("Five days of food in Tokyo and Osaka");
+  await page.getByTestId("seed-text").press("Tab");
+  await page.getByRole("form", { name: "Start from a link or a screenshot" }).locator('button[type="submit"]').click();
+  await expect(page).toHaveURL(/\/new\?seed=1$/, { timeout: 20_000 });
+  await expect(page.getByTestId("seed-banner")).toBeVisible();
+  await page.getByRole("button", { name: "Next: where to" }).click();
+  const picked = page.getByRole("list", { name: "Places picked" });
+  await expect(picked).toContainText("Tokyo");
+  await expect(picked).toContainText("Osaka");
+  for (const next of ["Next: dates", "Next: who's coming", "Next: comfort", "Draft our route"]) await page.getByRole("button", { name: next }).click();
+  await expect(page).toHaveURL(/\/trips\/[^/]+\/setup$/, { timeout: 20_000 });
+  await expect(page.getByTestId("setup-stops")).toContainText("Osaka", { timeout: 60_000 });
+});

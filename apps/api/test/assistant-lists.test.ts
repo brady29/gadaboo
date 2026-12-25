@@ -2,8 +2,13 @@ import { PROPOSAL_STALE_MESSAGE, type AssistantProposalResult, type AssistantTur
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RoundRequest } from "../src/ai";
 import { createScriptedAdapter, type ScriptStep } from "../src/ai/scripted";
+import { createRepositories } from "../src/repositories";
 import { cypher } from "../src/repositories/queries";
+import { createChangeSets, RunFailed } from "../src/services/changesets/service";
+import type { Op } from "../src/services/changesets/ops";
+import { createGuards } from "../src/services/guards";
 import { signIn, startHarness, type Harness } from "./harness";
+import { routeKit } from "./route-kit";
 
 /**
  * Lists of changes: checked in the order they run, each against the route the
@@ -436,5 +441,73 @@ describe("cards", () => {
     expect(early.text).toContain("Tokyo has only 4 days on this route.");
     expect(early.text).not.toContain(PROPOSAL_STALE_MESSAGE);
     expect((await t.get()).stops[0]!.planned).toEqual([]);
+  });
+});
+
+describe("something the run is about to change is already gone", () => {
+  const { landAfter } = routeKit(() => h);
+
+  /** The refusal a run of these operations ends with. The Route is as the run finds it, unless something lands in between. */
+  async function runRefusal(t: Trip, ops: Op[]) {
+    const repos = createRepositories(h.db);
+    const changeSets = createChangeSets({ repos, members: h.members, live: h.live, notify: () => undefined, log: h.app.log, guards: createGuards(repos) });
+    const session = await h.members.as({ id: me.id, name: "Lists Owner" });
+    const e = await changeSets.execute(session, { tripId: t.id, routeId: t.routeId, expectVersion: null, steps: ops.map((op) => ({ op })) }).then(() => null, (x: unknown) => x);
+    expect(e).toBeInstanceOf(RunFailed);
+    return (e as RunFailed).reason;
+  }
+
+  /** A held Leg's booking details are read just before it is removed: after the run's last look at the Route. */
+  async function holdLeg(t: Trip) {
+    expect((await me.api.patch(`/legs/${t.leg}`, { status: "held", version: (await t.get()).route.version })).status).toBe(200);
+  }
+  const deletedAfterTheLastLook = (t: Trip) =>
+    landAfter(
+      (query) => query === cypher("legs/private", h.db.dialect),
+      async () => {
+        const { version } = (await t.get()).route;
+        expect((await me.api.del(`/legs/${t.leg}?version=${version}`)).status).toBe(200);
+      },
+    );
+
+  it("a Leg someone deletes meanwhile is a conflict: the plan changed", async () => {
+    const t = await makeTrip("Leg gone, run");
+    await holdLeg(t);
+    const race = deletedAfterTheLastLook(t);
+    const reason = await runRefusal(t, [{ op: "delete_leg", legId: t.leg }]).finally(race.stop);
+    expect(race.landed()).toBe(true);
+    expect(reason).toMatchObject({ name: "MemberActionError", kind: "conflict", status: 409, details: { currentVersion: (await t.get()).route.version } });
+  });
+
+  it("a card for that Leg goes stale, with a 409", async () => {
+    const t = await makeTrip("Leg gone, card");
+    await holdLeg(t);
+    await me.api.put(`/trips/${t.id}/assistant/settings`, { askFirst: true });
+    const { turn, raw } = await ask(t, [{ kind: "remove_leg", legId: t.leg }], "propose_changes");
+    const card = turn.proposals?.[0];
+    expect(card, raw).toMatchObject({ status: "open" });
+    const race = deletedAfterTheLastLook(t);
+    const res = await me.api.post(`/trips/${t.id}/assistant/proposals/${card!.id}/apply`).finally(race.stop);
+    expect(race.landed()).toBe(true);
+    expect(res.status, res.text).toBe(409);
+    expect(res.body.error).toMatchObject({ code: "version_conflict", message: PROPOSAL_STALE_MESSAGE, details: { proposal: { id: card!.id, status: "stale" } } });
+  });
+
+  it("a hotel deleted since can't be taken off its Stop by an undo, which says so", async () => {
+    const t = await makeTrip("Hotel gone");
+    // The cards before this turned it on, for every Trip of this Member.
+    await me.api.put(`/trips/${t.id}/assistant/settings`, { askFirst: false });
+    const { result, raw } = await ask(t, [{ kind: "choose_stay", stopId: t.osa, hotelId: t.inn }]);
+    expect(result.applied, raw).toBe(true);
+    const { version } = (await t.get()).route;
+    expect((await me.api.del(`/hotels/${t.inn}`)).status).toBe(204);
+    const after = await t.get();
+    expect(after.route.version).toBe(version);
+    const sentence = "That hotel is no longer on the stop.";
+    expect(await runRefusal(t, [{ op: "delete_stay", stopId: t.osa, hotelId: t.inn }])).toMatchObject({ kind: "not_found", status: 404, message: sentence });
+    const undone = await undo(result.changeSetId);
+    expect(undone.status).toBe(409);
+    expect(undone.text).toContain(sentence);
+    expect(await t.get()).toEqual(after);
   });
 });

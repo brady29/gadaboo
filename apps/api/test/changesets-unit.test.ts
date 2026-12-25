@@ -338,14 +338,14 @@ describe("an operation's Route write", () => {
   ).map(([name, op]) => [name, op, view, facts]);
 
   it.each(ROUTE_OPS)("%s: what is previewed is what runs", (_name, op, at, known) => {
-    const write = writeFor(op, at)!;
+    const write = writeFor(op)!;
     expect(toWrite(at.route.id, previewEdit(write, known)! as SavedEdit)).toEqual(write);
   });
 
   it.each(ROUTE_OPS)("%s: its Preview changes the Route", (_name, op, at, known) => {
     const before = deriveRoute(at).view;
     // An edit the Preview can't show leaves the Route as it was.
-    expect(applyEdit(before, previewEdit(writeFor(op, before)!, known)!)).not.toEqual(before);
+    expect(applyEdit(before, previewEdit(writeFor(op)!, known)!)).not.toEqual(before);
   });
 
   it.each<[string, Op, RouteWrite]>([
@@ -371,7 +371,7 @@ describe("an operation's Route write", () => {
       { kind: "patchLeg", legId: "leg-1", body: { number: null } },
     ],
   ])("%s", (_what, op, write) => {
-    expect(writeFor(op, view)).toEqual(write);
+    expect(writeFor(op)).toEqual(write);
   });
 
   it("writeFor has nothing for an idea op or a restore", () => {
@@ -381,13 +381,13 @@ describe("an operation's Route write", () => {
       { op: "remove_activity", tripId: "asia-2027", activityId: "act-temple", title: "Fushimi Inari", comments: 0 },
       { op: "restore_stop", routeId: "route-main", position: 1, stop },
     ];
-    expect(others.map((op) => writeFor(op, view))).toEqual([null, null, null]);
+    expect(others.map((op) => writeFor(op))).toEqual([null, null, null]);
   });
 
   it("previewEdit has nothing for a Leg from or to a Hub it doesn't know", () => {
     const unknown = { ...facts, hubs: new Map([["a", hub("stn-kyoto", "Kyoto")]]) };
     for (const stopId of ["stop-osa", null]) {
-      expect(previewEdit(writeFor({ op: "add_leg", routeId: "route-main", stopId, leg: ticket }, view)!, unknown)).toBeNull();
+      expect(previewEdit(writeFor({ op: "add_leg", routeId: "route-main", stopId, leg: ticket })!, unknown)).toBeNull();
     }
     expect(previewEdit({ kind: "patchLeg", legId: "leg-1", body: { to: ref("stn-tokyo") } }, unknown)).toBeNull();
   });

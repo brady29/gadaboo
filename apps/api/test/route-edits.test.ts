@@ -739,7 +739,7 @@ describe("route edits: a Member action", () => {
     expect(await refusal(asOwner.write({ kind: "deleteStop", stopId: "stop-never-was" }, at))).toMatchObject({ kind: "gone", status: 404 });
     expect(await refusal(asOwner.write(plan("stop-never-was", walk), at))).toMatchObject({ kind: "gone", status: 404 });
     expect(await refusal(asOwner.write({ kind: "deleteLeg", legId: "leg-never-was" }, at))).toMatchObject({ kind: "not_found", status: 404, message: "Leg not found" });
-    expect(await refusal(asOwner.write({ kind: "removeStay", stopId, hotelId: elsewhere }, at))).toMatchObject({ kind: "not_found", status: 404, message: "Stay not found" });
+    expect(await refusal(asOwner.write({ kind: "removeStay", stopId, hotelId: elsewhere }, at))).toMatchObject({ kind: "not_found", status: 404, message: "That hotel is no longer on the stop." });
     const asStranger = await h.members.as({ id: stranger.id, name: "Edits Stranger" });
     expect(await refusal(asStranger.write({ kind: "deleteLeg", legId: before.homeLegs[0]!.id }, at))).toMatchObject({ kind: "not_found", message: "Leg not found" });
     expect(await route()).toEqual(before);
@@ -1000,6 +1000,34 @@ describe("route edits: refusals", () => {
     expect(stale).toMatchObject({ status: 409, code: "version_conflict", details: { currentVersion: version } });
     expect(answered(await sendEdit(editor.api, requestFor(version - 1, write)))).toEqual(stale);
 
+    expect(await route()).toEqual(before);
+  });
+});
+
+describe("route edits: a Member action on a Leg last seen somewhere", () => {
+  it("says a Leg gone at the same version is no longer there, at a Stop or home", async () => {
+    const asOwner = await h.members.as({ id: owner.id, name: "Edits Owner" });
+    const start = await route();
+    const { id: stopId } = start.stops[0]!;
+    const atStop = await asOwner.write({ kind: "addLeg", stopId, body: { ...flight, number: "GONE 1" } }, "latest");
+    const home = await asOwner.write({ kind: "addHomeLeg", routeId: MAIN, body: { ...flight, number: "GONE 2" } }, "latest");
+    // Straight from the database, so the Route's version stays as it is.
+    await h.db.query("MATCH (l:Leg) WHERE l.id IN $ids DETACH DELETE l", { ids: [atStop.added, home.added] });
+    const before = await route();
+    expect(before.route.version).toBe(home.version);
+    const at = { version: home.version };
+    for (const [legId, where, message] of [
+      [atStop.added!, stopId, "That leg is no longer on the stop."],
+      [home.added!, { home: MAIN }, "That leg is no longer on the route."],
+    ] as const) {
+      const writes: RouteWrite[] = [{ kind: "patchLeg", legId, body: { number: "NEVER" } }, { kind: "deleteLeg", legId }];
+      for (const write of writes) {
+        expect(await refusal(asOwner.write(write, at, where))).toMatchObject({ name: "MemberActionError", kind: "not_found", status: 404, message });
+        // The Route moved on: a conflict comes first.
+        expect(await refusal(asOwner.write(write, { version: home.version - 1 }, where))).toMatchObject({ kind: "conflict", status: 409 });
+      }
+    }
+    expect(await refusal(asOwner.write({ kind: "deleteLeg", legId: atStop.added! }, at, "stop-never-was"))).toMatchObject({ kind: "gone", message: "That stop is no longer on the route." });
     expect(await route()).toEqual(before);
   });
 });

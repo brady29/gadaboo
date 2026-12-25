@@ -174,9 +174,10 @@ export interface MemberSession {
   createRoute(tripId: string, draft: NewRoute): Promise<RouteView>;
   /**
    * Makes one Route write. added: the id of the stop or leg it made. A plan and an unplan make no version check,
-   * whatever `at` says.
+   * whatever `at` says. `where` is where the caller last saw the leg a write changes or removes. With it, a route that
+   * moved on is a conflict even when the leg is gone, and a leg gone from there at the same version is "not_found".
    */
-  write(write: RouteWrite, at: At): Promise<UpdatedRoute & { added: string | null }>;
+  write(write: RouteWrite, at: At, where?: LegTarget): Promise<UpdatedRoute & { added: string | null }>;
   addStop(routeId: string, draft: NewStop, at: At): Promise<UpdatedRoute & { stop: StopView }>;
   /**
    * Lays out a Route that has no stops (a conflict otherwise): the whole stop list, in order, with their nights, then
@@ -402,6 +403,13 @@ export function createMemberActions(ctx: MemberActionsContext) {
       }
     }
 
+    /** The hotel must still be on the stop. */
+    function needStay(view: RouteView, stopId: string, hotelId: string) {
+      if (!view.stops.find((s) => s.id === stopId)?.stays.some((s) => s.hotel.id === hotelId)) {
+        throw new MemberActionError("not_found", "That hotel is no longer on the stop.");
+      }
+    }
+
     const newLeg = (target: LegTarget, body: LegDraft): RouteWrite =>
       typeof target === "string" ? { kind: "addLeg", stopId: target, body } : { kind: "addHomeLeg", routeId: target.home, body };
 
@@ -476,6 +484,22 @@ export function createMemberActions(ctx: MemberActionsContext) {
       }
     }
 
+    const write: MemberSession["write"] = (write, at, where) =>
+      act(async () => {
+        const seen = write.kind === "patchLeg" || write.kind === "deleteLeg" ? where : undefined;
+        const routeId = await (seen ? routeOfLeg(seen) : routeOfWrite(write));
+        const make = async (version?: number) => {
+          const { view, added } = await apply(write, version);
+          return { ...written(view), added };
+        };
+        if (write.kind === "plan" || write.kind === "unplan") return make();
+        return onRoute(routeId, at, async (view, version) => {
+          if (seen && "legId" in write) needLeg(view, seen, write.legId);
+          if (write.kind === "removeStay") needStay(view, write.stopId, write.hotelId);
+          return make(version);
+        });
+      });
+
     const plan: MemberSession["plan"] = async (stopId, activityId, when, at) => {
       const routeId = await routeOfStop(stopId);
       const put = async () => written((await apply({ kind: "plan", stopId, activityId, body: when })).view);
@@ -525,17 +549,7 @@ export function createMemberActions(ctx: MemberActionsContext) {
         return act(() => send<RouteView>("POST", `/trips/${enc(tripId)}/routes`, body));
       },
 
-      write(write, at) {
-        return act(async () => {
-          const routeId = await routeOfWrite(write);
-          const make = async (version?: number) => {
-            const { view, added } = await apply(write, version);
-            return { ...written(view), added };
-          };
-          if (write.kind === "plan" || write.kind === "unplan") return make();
-          return onRoute(routeId, at, (_view, version) => make(version));
-        });
-      },
+      write,
 
       addStop(routeId, draft, at) {
         return act(() =>
@@ -669,15 +683,7 @@ export function createMemberActions(ctx: MemberActionsContext) {
         );
       },
 
-      async patchLeg(target, legId, patch, at) {
-        const routeId = await routeOfLeg(target);
-        return act(() =>
-          onRoute(routeId, at, async (view, version) => {
-            needLeg(view, target, legId);
-            return written((await apply({ kind: "patchLeg", legId, body: patch }, version)).view);
-          }),
-        );
-      },
+      patchLeg: (target, legId, patch, at) => write({ kind: "patchLeg", legId, body: patch }, at, target),
 
       async setStay(stopId, hotel, stay, at) {
         const routeId = await routeOfStop(stopId);
@@ -753,25 +759,15 @@ export function createMemberActions(ctx: MemberActionsContext) {
         });
       },
 
-      async removeLeg(target, legId, at) {
-        const routeId = await routeOfLeg(target);
-        return act(() =>
-          onRoute(routeId, at, async (view, version) => {
-            needLeg(view, target, legId);
-            return written((await apply({ kind: "deleteLeg", legId }, version)).view);
-          }),
-        );
-      },
+      removeLeg: (target, legId, at) => write({ kind: "deleteLeg", legId }, at, target),
 
       async removeStay(stopId, hotelId, at, restore) {
+        if (!restore) return write({ kind: "removeStay", stopId, hotelId }, at);
         const routeId = await routeOfStop(stopId);
         return act(() =>
           onRoute(routeId, at, async (view, version) => {
-            if (!view.stops.find((s) => s.id === stopId)?.stays.some((s) => s.hotel.id === hotelId)) {
-              throw new MemberActionError("not_found", "That hotel is no longer on the stop.");
-            }
-            const write: RouteWrite = restore ? { kind: "setStay", stopId, hotelId, body: { status: restore } } : { kind: "removeStay", stopId, hotelId };
-            return written((await apply(write, version)).view);
+            needStay(view, stopId, hotelId);
+            return written((await apply({ kind: "setStay", stopId, hotelId, body: { status: restore } }, version)).view);
           }),
         );
       },

@@ -83,7 +83,7 @@ export function previewEdit(write: RouteWrite, facts: PreviewFacts): RouteEdit |
 /** The Route after one change. Throws StaleChange when the change doesn't fit the Route, as running it would. */
 export function previewChange(view: RouteView, change: AssistantChange, facts: PreviewFacts): RouteView {
   return opsFor(change, view, view.route.tripId).reduce((now, op) => {
-    const write = writeFor(op, now);
+    const write = writeFor(op);
     const edit = write && previewEdit(write, facts);
     return edit ? applyEdit(now, edit) : now;
   }, view);

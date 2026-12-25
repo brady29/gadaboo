@@ -247,9 +247,8 @@ export function stayDraft(stay: Omit<StaySnapshot, "hotelId">) {
 /**
  * The Route write an operation makes. A Preview and a run both start from it, so what is previewed is what runs. Null
  * for an operation that is not one Route write: a new or removed idea, and a restored stop, which takes several.
- * `_view` is the route as it stands. No operation needs it today, as each one names its target by id.
  */
-export function writeFor(op: Op, _view: RouteView | null): RouteWrite | null {
+export function writeFor(op: Op): RouteWrite | null {
   switch (op.op) {
     case "patch_stop":
       return { kind: "patchStop", stopId: op.stopId, body: op.fields };

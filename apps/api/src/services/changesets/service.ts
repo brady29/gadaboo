@@ -14,8 +14,8 @@ import type { AuthUser } from "../../auth";
 import { AppError, notFound } from "../../errors";
 import { newId, nowIso } from "../../ids";
 import type { StoredChangeSet } from "../../repositories/changesets";
-import type { At, MemberSession } from "../members";
-import { bookedLosses, inverseOf, legDraft, legsLosingPrivate, opsFor, stayDraft, StaleChange, withNewLegIds, writeFor, type InverseExtra, type Op } from "./ops";
+import { MemberActionError, type At, type LegTarget, type MemberSession } from "../members";
+import { bookedLosses, findLeg, inverseOf, legDraft, legsLosingPrivate, opsFor, stayDraft, StaleChange, withNewLegIds, writeFor, type InverseExtra, type Op } from "./ops";
 
 /** How long an undo's claim holds before another undo may take it over (one that crashed part way). */
 const UNDO_CLAIM_MS = 2 * 60_000;
@@ -110,6 +110,11 @@ export function createChangeSets(ctx: ChangeSetsContext) {
   ): Promise<{ view: RouteView | null; note?: string; filledActivityId?: string } & Omit<InverseExtra, "privates">> {
     // Route writes are for the route as this run last saw it (no route: version 0, which nothing is at).
     const at: At = { version: view?.route.version ?? 0 };
+    /** Where the leg is on the route as this run last saw it: on a stop, or among the legs home. */
+    const legTarget = (legId: string): LegTarget => {
+      if (!view) throw new MemberActionError("gone", "That route is gone.");
+      return findLeg(view, legId)?.stopId ?? { home: view.route.id };
+    };
 
     switch (op.op) {
       case "create_activity": {
@@ -161,10 +166,14 @@ export function createChangeSets(ctx: ChangeSetsContext) {
       default: {
         // Every other operation is one Route write. A leg is always added, even next to one with the same number: an
         // undo puts back exactly what was there.
-        const { view: after, added } = await session.write(writeFor(op, view)!, at);
-        if (op.op === "add_stop") return { view: after, createdStopId: added ?? undefined };
-        if (op.op === "add_leg") return { view: after, createdLegId: added ?? undefined };
-        return { view: after };
+        const write = writeFor(op);
+        if (!write) throw new Error(`the operation ${op.op} has no Route write`);
+        const where = op.op === "patch_leg" || op.op === "delete_leg" ? legTarget(op.legId) : undefined;
+        const { view: after, added } = await session.write(write, at, where);
+        if (op.op !== "add_stop" && op.op !== "add_leg") return { view: after };
+        // Without its id, the undo would leave it on the route.
+        if (!added) throw new Error("nothing was added to the route");
+        return { view: after, ...(op.op === "add_stop" ? { createdStopId: added } : { createdLegId: added }) };
       }
     }
   }

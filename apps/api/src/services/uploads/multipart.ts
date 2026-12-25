@@ -1,5 +1,5 @@
 import multipart from "@fastify/multipart";
-import { MAX_PDF_PAGES, MB, type UploadKind, type UploadRuleView } from "@gadaboo/contracts";
+import { AGENT_UPLOAD, MAX_PDF_PAGES, MB, type UploadKind, type UploadRuleView } from "@gadaboo/contracts";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { AppError } from "../../errors";
 import { declaredMatches, isAudio, MIME, pdfPageCount, sniff } from "./sniff";
@@ -27,13 +27,12 @@ export const UPLOAD_RULES = {
   inbox: { accept: ["jpeg", "png", "webp", "heic", "pdf"], maxFiles: 3, maxBytes: 10 * MB, maxTotalBytes: 15 * MB, fields: ["text"], maxFieldChars: 20_000 },
   /** POST /seed: start a trip from a file (guests allowed). */
   seed: { accept: ["jpeg", "png", "webp", "heic", "pdf"], maxFiles: 1, maxBytes: 10 * MB, fields: ["text", "url"], maxFieldChars: 4_000 },
-  /** POST /trips/:id/assistant, multipart: one photo or one voice clip with the message. */
+  /** POST /trips/:id/assistant, multipart: photos and PDFs, or a voice clip, with the message. */
   assistant: {
-    accept: ["jpeg", "png", "webp", "heic", "webm", "mp4"],
-    maxFiles: 1,
-    maxBytes: 10 * MB,
+    ...AGENT_UPLOAD,
+    accept: [...AGENT_UPLOAD.accept, "webm", "mp4"],
     maxBytesByKind: { webm: 1 * MB, mp4: 1 * MB },
-    fields: ["message"],
+    fields: ["message", "chatId"],
     maxFieldChars: 4_000,
   },
   /** POST /trips/:id/chat, multipart: up to 4 photos. */

@@ -36,7 +36,7 @@ CREATE CONSTRAINT geocode_cache_key IF NOT EXISTS FOR (n:GeocodeCache) REQUIRE n
 // Calendar feeds: one private link per member per trip, stored only as a token hash.
 CREATE CONSTRAINT calendar_feed_token_hash IF NOT EXISTS FOR (n:CalendarFeed) REQUIRE n.tokenHash IS UNIQUE;
 
-// Trip assistant: one thread per member per trip ((:User)-[:ASKED]->(:AssistantThread)).
+// Trip assistant: a member's private chats on a trip ((:User)-[:ASKED]->(:AssistantThread)).
 CREATE CONSTRAINT assistant_thread_id IF NOT EXISTS FOR (n:AssistantThread) REQUIRE n.id IS UNIQUE;
 
 // Flight prices: one FlightPrice per provider, route, departure date and snapshot day; one run counter per day.
@@ -87,6 +87,8 @@ CREATE CONSTRAINT usage_id IF NOT EXISTS FOR (n:Usage) REQUIRE n.id IS UNIQUE;
 // Files Gadaboo keeps for a trip (chat photos): the bytes are in the uploads bucket, the node says whose they are.
 CREATE CONSTRAINT upload_id IF NOT EXISTS FOR (n:Upload) REQUIRE n.id IS UNIQUE;
 CREATE INDEX upload_trip IF NOT EXISTS FOR (n:Upload) ON (n.tripId);
+// Files sent in a private chat with the agent carry its AssistantThread id.
+CREATE INDEX upload_chat IF NOT EXISTS FOR (n:Upload) ON (n.chatId);
 
 // Change sets: every change the agent makes to a route, with its inverse for undo
 // ((:User)-[:MADE]->(:ChangeSet)-[:ON]->(:Route)). The reminders job forgets them after 30 days.

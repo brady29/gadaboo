@@ -14,10 +14,50 @@ import type { FoundPlace } from "./inbox";
 
 export const ASSISTANT_MAX_MESSAGE = 2000;
 
-export const assistantAskBody = z.object({
-  message: z.string().trim().min(1, "Ask a question").max(ASSISTANT_MAX_MESSAGE, `Keep questions under ${ASSISTANT_MAX_MESSAGE} characters`),
-});
-export type AssistantAskBody = z.infer<typeof assistantAskBody>;
+/** The chat a member's older conversation became, and the one a trip starts with. */
+export const FIRST_CHAT = "main";
+/** A chat's id within one member's chats on one trip. The web makes it; the API keeps it on the first question. */
+export const agentChatId = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/, "That isn't a chat");
+/** The longest name of a chat. */
+export const AGENT_CHAT_TITLE = 60;
+
+export const assistantAskBody = z
+  .object({
+    message: z.string().trim().max(ASSISTANT_MAX_MESSAGE, `Keep questions under ${ASSISTANT_MAX_MESSAGE} characters`).default(""),
+    /** Which chat it goes in; left out, the trip's latest. */
+    chatId: agentChatId.optional(),
+    /** Ask the chat's last question again, in place of its answer (`message` is then left out). See `canRetry`. */
+    retry: z.boolean().optional(),
+  })
+  .refine((b) => b.retry || b.message.length > 0, { message: "Ask a question", path: ["message"] });
+export type AssistantAskBody = z.input<typeof assistantAskBody>;
+
+/** One of my private chats with the agent. */
+export interface AgentChat {
+  id: string;
+  tripId: string;
+  /** From its first question, until it is renamed. */
+  title: string;
+  updatedAt: string;
+}
+
+/** GET /assistant/chats: my chats on every trip I'm on, the latest first. */
+export interface AgentChatList {
+  chats: AgentChat[];
+}
+
+/** PATCH /trips/:id/assistant/chats/:chatId */
+export const renameChatBody = z.object({ title: z.string().trim().min(1, "Give the chat a name").max(AGENT_CHAT_TITLE, `Keep the name under ${AGENT_CHAT_TITLE} characters`) });
+export type RenameChatBody = z.infer<typeof renameChatBody>;
+
+/** A photo or PDF sent with a question. */
+export interface AssistantAttachment {
+  /** For GET /files/:id, which answers only the member who sent it; null when this server couldn't keep it. */
+  fileId: string | null;
+  name: string;
+  kind: "image" | "pdf";
+  bytes: number;
+}
 
 /** Things in the trip an answer is about; they render as chips and filter the map. */
 export interface AssistantRefs {
@@ -61,6 +101,8 @@ export interface AssistantTurn {
   changes?: AssistantChangeCard[];
   /** Member turns: how it was asked. "voice": the text is what Gadaboo heard; "photo": a photo went with it. */
   input?: AssistantInput;
+  /** Member turns: the photos and PDFs that went with it. */
+  attachments?: AssistantAttachment[];
   /** Editors and owners: bookings read from a photo (a booking screenshot), each offered with "Save as booking". */
   bookings?: AssistantBookingOffer[];
   /** Viewers: changes written up for an editor, which the member can post in trip chat ("Ask the editors in chat"). */
@@ -85,8 +127,11 @@ export interface AssistantBookingOffer {
   note?: string | null;
 }
 
-/** GET /trips/:id/assistant: my thread on this trip, and whether I can ask. */
+/** GET /trips/:id/assistant?chat=: one of my chats on this trip (the latest when none is named), and whether I can ask. */
 export interface AssistantThread {
+  chatId: string;
+  /** Null for a chat nobody has written in yet. */
+  title: string | null;
   enabled: boolean;
   /** Why asking is off: the demo account, or the assistant is switched off here. */
   reason: "demo" | "off" | null;
@@ -109,6 +154,21 @@ export interface AssistantSettings {
   directChanges: boolean;
 }
 
+/**
+ * Whether the last answer can be asked for again. Not once it changed the plan, had a suggestion applied or posted,
+ * or offered a booking: a second go could do the same thing twice.
+ */
+export function canRetry(turns: readonly AssistantTurn[]): boolean {
+  const [question, answer] = turns.slice(-2);
+  if (question?.role !== "user" || answer?.role !== "assistant") return false;
+  return !(
+    answer.changes?.some((c) => c.status === "applied") ||
+    answer.proposals?.some((p) => p.status === "applied") ||
+    answer.bookings?.length ||
+    answer.suggestionsPosted
+  );
+}
+
 /** The message box's hint for members who can change the plan. */
 export const ASSISTANT_PLACEHOLDER = "Tell me what to change, or ask anything";
 
@@ -118,7 +178,8 @@ export type AssistantEvent =
   | { type: "transcript"; text: string }
   | { type: "text"; text: string }
   | { type: "tool"; name: string; label: string }
-  | { type: "done"; turn: AssistantTurn; usedToday: number }
+  /** The answer, and the question as it was kept (its files now have ids). */
+  | { type: "done"; turn: AssistantTurn; question?: AssistantTurn; usedToday: number }
   | { type: "error"; message: string };
 
 /** Voice messages to the agent and trip chat are cut off at this many seconds. */

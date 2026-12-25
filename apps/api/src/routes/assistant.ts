@@ -1,8 +1,13 @@
 import {
+  agentChatId,
   ASSISTANT_MAX_MESSAGE,
   assistantAskBody,
   assistantSettingsBody,
+  canRetry,
   PROPOSAL_STALE_MESSAGE,
+  renameChatBody,
+  type AgentChat,
+  type AgentChatList,
   type AssistantEvent,
   type AssistantProposalResult,
   type AssistantSettings,
@@ -13,11 +18,13 @@ import { z } from "zod";
 import type { AppContext } from "../app";
 import { AppError } from "../errors";
 import type { InlineMedia } from "../services/assistant/service";
-import { isAudio, multipartScope, readUploads, uploadBodyLimit, UPLOAD_RULES } from "../services/uploads";
+import { isAudio, multipartScope, readUploads, uploadBodyLimit, UPLOAD_RULES, type UploadedFile } from "../services/uploads";
 import { parseWebOrigins } from "../origins";
 
 const idParams = z.object({ id: z.string().min(1) });
 const proposalParams = z.object({ id: z.string().min(1), proposalId: z.string().min(1).max(80) });
+const chatParams = z.object({ id: z.string().min(1), chatId: agentChatId });
+const threadQuery = z.object({ chat: agentChatId.optional() });
 const HEARTBEAT_MS = 15_000;
 /** The demo account is read-only; this is what it sees instead of the generic message. */
 const DEMO_MESSAGE = "Asking the assistant is off for the demo account, so public visitors don't run up a bill. Here's an example conversation instead.";
@@ -31,12 +38,33 @@ export function assistantRoutes(app: FastifyInstance, ctx: AppContext) {
   const chatOn = config.CHAT === "on";
   const allowed = parseWebOrigins(config.WEB_ORIGIN);
 
-  /** My thread on this trip, and whether I can ask. */
+  /** My chats on every trip I'm on, the latest first. */
+  app.get("/assistant/chats", async (req): Promise<AgentChatList> => ({ chats: await assistant.chats(ctx.user(req)) }));
+
+  /** One of my chats on this trip (`?chat=`, else the latest), and whether I can ask. */
   app.get("/trips/:id/assistant", async (req): Promise<AssistantThread> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const { role } = await guards.trip(user, id, "viewer");
-    return assistant.thread(user, id, role);
+    return assistant.thread(user, id, role, ctx.parse(threadQuery, req.query).chat);
+  });
+
+  /** Rename one of my chats. */
+  app.patch("/trips/:id/assistant/chats/:chatId", { config: { demoMessage: DEMO_MESSAGE } }, async (req): Promise<AgentChat> => {
+    const user = ctx.user(req);
+    const { id, chatId } = ctx.parse(chatParams, req.params);
+    const { title } = ctx.parse(renameChatBody, req.body);
+    await guards.trip(user, id, "viewer");
+    return assistant.renameChat(user, id, chatId, title);
+  });
+
+  /** Delete one of my chats, and the files sent in it. */
+  app.delete("/trips/:id/assistant/chats/:chatId", { config: { demoMessage: DEMO_MESSAGE } }, async (req, reply) => {
+    const user = ctx.user(req);
+    const { id, chatId } = ctx.parse(chatParams, req.params);
+    await guards.trip(user, id, "viewer");
+    await assistant.deleteChat(user, id, chatId);
+    reply.status(204);
   });
 
   /**
@@ -78,7 +106,7 @@ export function assistantRoutes(app: FastifyInstance, ctx: AppContext) {
     return assistant.settings(user, role, askFirst);
   });
 
-  /** Clears my thread (today's question count stays). */
+  /** Deletes my latest chat (today's question count stays); web builds from before there were many chats call this. */
   app.delete("/trips/:id/assistant", { config: { demoMessage: DEMO_MESSAGE } }, async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
@@ -92,10 +120,13 @@ export function assistantRoutes(app: FastifyInstance, ctx: AppContext) {
    * `text` deltas, `tool` activity lines, then `done` with the stored turn
    * (references, citations) or `error`.
    *
-   * As multipart/form-data (feature 15) it takes the `message` and one photo or one voice clip (up to 30 seconds,
-   * 1 MB). A clip is transcribed first: the first event is `transcript`, with what was heard, which then stands for
-   * the message, and changes it leads to are marked as made by voice. A photo goes with the message to Gemini, and a
-   * booking in it is offered with "Save as booking".
+   * `chatId` names the chat (the latest when left out); a new one starts with its first question. `retry` asks the
+   * chat's last question again and replaces its answer.
+   *
+   * As multipart/form-data it takes the `message`, the `chatId`, and up to 3 photos and PDFs or one voice clip (up to
+   * 30 seconds, 1 MB). Files can come without a message, and are kept with the question. A clip is transcribed first: the first event is `transcript`, with what was heard, which then stands for
+   * the message, and changes it leads to are marked as made by voice. Files go with the message to Gemini, and a
+   * booking in one is offered with "Save as booking".
    */
   multipartScope(app, (scope) => {
     scope.post(
@@ -115,21 +146,32 @@ export function assistantRoutes(app: FastifyInstance, ctx: AppContext) {
         const { role } = await guards.trip(user, id, "viewer");
 
         let message = "";
+        let chat: string | undefined;
+        let retry = false;
         let clip: InlineMedia | null = null;
-        let photo: InlineMedia | null = null;
+        let files: UploadedFile[] = [];
         if (req.isMultipart()) {
-          const { files, fields } = await readUploads(req, UPLOAD_RULES.assistant);
-          message = (fields.message ?? "").trim();
+          const sent = await readUploads(req, UPLOAD_RULES.assistant);
+          message = (sent.fields.message ?? "").trim();
+          chat = sent.fields.chatId ? ctx.parse(agentChatId, sent.fields.chatId) : undefined;
           if (message.length > ASSISTANT_MAX_MESSAGE) throw new AppError(400, "bad_request", `Keep questions under ${ASSISTANT_MAX_MESSAGE} characters`);
-          const file = files[0];
-          if (file && isAudio(file.kind)) clip = { mimeType: file.mimeType, data: file.bytes.toString("base64") };
-          else if (file) photo = { mimeType: file.mimeType, data: file.bytes.toString("base64") };
-          if (!clip && !message) throw new AppError(400, "bad_request", photo ? "Say what you'd like to know about the photo." : "Ask a question");
+          const voice = sent.files.find((f) => isAudio(f.kind));
+          if (voice) clip = { mimeType: voice.mimeType, data: voice.bytes.toString("base64") };
+          files = sent.files.filter((f) => !isAudio(f.kind));
+          if (!clip && !message && !files.length) throw new AppError(400, "bad_request", "Ask a question");
         } else {
-          message = ctx.parse(assistantAskBody, req.body).message;
+          const body = ctx.parse(assistantAskBody, req.body);
+          message = body.message;
+          chat = body.chatId;
+          retry = body.retry ?? false;
         }
 
-        const prepared = await assistant.prepare(user, id);
+        const prepared = await assistant.prepare(user, id, chat);
+        const last = retry ? prepared.turns.at(-2) : undefined;
+        if (retry) {
+          if (!last || !canRetry(prepared.turns)) throw new AppError(400, "bad_request", "That answer can't be tried again. Ask a new question instead.");
+          message = last.text;
+        }
         // One agent turn from today's allowance (429 "ai_limit" when it's used up).
         await ctx.ai.charge(user, "agent");
         await assistant.count(user, id);
@@ -167,7 +209,7 @@ export function assistantRoutes(app: FastifyInstance, ctx: AppContext) {
               message = heard;
             }
             const name = prepared.detail.members.find((m) => m.id === user.id)?.name ?? user.name ?? null;
-            const bookings = photo ? assistant.offerBookings(user, id, role, photo, message, name) : undefined;
+            const bookings = files.length ? assistant.offerBookings(user, id, role, files, message, name) : undefined;
             await assistant.ask(
               {
                 user,
@@ -176,9 +218,10 @@ export function assistantRoutes(app: FastifyInstance, ctx: AppContext) {
                 message,
                 send,
                 signal: controller.signal,
-                via: clip ? "voice" : "agent",
-                ...(clip ? { input: "voice" as const } : photo ? { input: "photo" as const } : {}),
-                photo,
+                via: clip || last?.input === "voice" ? "voice" : "agent",
+                ...(clip ? { input: "voice" as const } : last?.input ? { input: last.input } : files.some((f) => f.kind !== "pdf") ? { input: "photo" as const } : {}),
+                files,
+                retry,
                 ...(bookings ? { bookings } : {}),
                 suggest: chatOn,
               },

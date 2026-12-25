@@ -8,7 +8,7 @@ const idParams = z.object({ id: z.string().uuid() });
 const signedQuery = z.object({ exp: z.string().max(12), sig: z.string().max(64) });
 
 /**
- * Files kept for a trip (chat photos). GET /files/:id answers members of the file's trip with a short-lived URL to
+ * Files kept for a trip (chat photos, and what members send the agent). GET /files/:id answers members of the file's trip with a short-lived URL to
  * read it from: a signed Cloud Storage URL, or (without a bucket) this API's /files/:id/raw with a signature.
  */
 export function fileRoutes(app: FastifyInstance, ctx: AppContext) {
@@ -23,6 +23,8 @@ export function fileRoutes(app: FastifyInstance, ctx: AppContext) {
     if (!file) throw notFound("File");
     // Not a member: the same 404 as a file that doesn't exist.
     await guards.trip(user, file.tripId, "viewer");
+    // Sent to the agent in a private chat: only its sender, whoever else is on the trip.
+    if (file.chatId && file.createdBy !== user.id) throw notFound("File");
     const signed = await ctx.files.signedUrl(file, { apiBase: publicBase(req) });
     reply.header("cache-control", "private, no-store");
     return { ...signed, contentType: file.contentType };

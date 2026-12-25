@@ -186,6 +186,7 @@ describe("the file store", () => {
           save: async (_data, options) => void saved.push({ path: `${name}/${path}`, contentType: options.contentType }),
           getSignedUrl: async (options) => [`https://storage.example/${name}/${path}?v=${options.version}&expires=${options.expires}`],
           delete: async () => undefined,
+          download: async () => [Buffer.from(path)] as [Buffer],
         }),
       }),
     };
@@ -193,6 +194,8 @@ describe("the file store", () => {
     const file = await store.save({ tripId: "t1", by: "u1", bytes: Buffer.from("x"), contentType: "image/jpeg", ext: "jpg" });
     expect(saved).toEqual([{ path: `proj-trippr-uploads/trips/t1/${file.id}.jpg`, contentType: "image/jpeg" }]);
     expect((await store.signedUrl(file, { apiBase: "https://api.example" })).url).toBe(`https://storage.example/proj-trippr-uploads/trips/t1/${file.id}.jpg?v=v4&expires=300000`);
+    // For the agent, which sends a file again with a follow-up question.
+    expect((await store.read(file))?.toString()).toBe(`trips/t1/${file.id}.jpg`);
     // The API never serves a bucket's files itself.
     expect(await store.readSigned(file.id, "999999999", "x")).toBeNull();
     await store.removeTrip("t1");

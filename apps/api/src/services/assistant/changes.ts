@@ -393,10 +393,16 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
     return { note: result.notes.join(" ") || null, target, view: kind === "add_activity" ? undefined : (result.after ?? undefined), changeSetId };
   }
 
-  /** Saves a change to the member's thread, on top of whatever is stored now. */
-  async function save(user: AuthUser, tripId: string, change: (turns: AssistantTurn[]) => AssistantTurn[]): Promise<AssistantTurn[]> {
-    const next = change(await repo.turns(user.id, tripId));
-    await repo.save(user.id, tripId, next);
+  /** The member's chat on this trip that holds a suggestion. */
+  const holding = async (user: AuthUser, tripId: string, proposalId: string) =>
+    (await repo.onTrip(user.id, tripId)).find((c) => findProposal(c.turns, proposalId)) ?? null;
+
+  /** Saves a change to one of the member's chats, on top of whatever is stored now. A chat deleted since stays deleted. */
+  async function save(user: AuthUser, tripId: string, chatId: string, change: (turns: AssistantTurn[]) => AssistantTurn[]): Promise<AssistantTurn[]> {
+    const { turns } = await repo.chat(user.id, tripId, chatId);
+    if (!turns.length) return turns;
+    const next = change(turns);
+    await repo.save(user.id, tripId, chatId, next);
     return next;
   }
 
@@ -479,7 +485,8 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
      * failed with the API's message.
      */
     async apply(user: AuthUser, tripId: string, proposalId: string): Promise<AssistantProposal> {
-      const proposal = findProposal(await repo.turns(user.id, tripId), proposalId);
+      const chat = await holding(user, tripId, proposalId);
+      const proposal = chat && findProposal(chat.turns, proposalId);
       if (!proposal) throw notFound("Suggestion");
       if (proposal.status === "applied" || proposal.status === "stale") return proposal;
       if (proposal.status !== "open") throw badRequest(proposal.status === "dismissed" ? "That suggestion was dismissed. Ask again." : "That suggestion couldn't be applied. Ask again.");
@@ -495,7 +502,7 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
         applied.kind === "add_activity" && p.change.kind === "add_activity" && p.change.cityCode === applied.cityCode;
       const onSameRoute = (p: AssistantProposal) => Boolean(outcome?.view && proposal.routeId) && p.routeId === proposal.routeId && p.version === proposal.version;
       if (result.status === "applied" && outcome) {
-        const siblings = (await repo.turns(user.id, tripId))
+        const siblings = (await repo.chat(user.id, tripId, chat.chatId)).turns
           .flatMap((t) => t.proposals ?? [])
           .filter((p) => p.id !== proposalId && p.status === "open" && (onSameRoute(p) || sameCityIdea(p)));
         try {
@@ -505,7 +512,7 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
           ctx.log.warn({ err }, "assistant before/after refresh failed");
         }
       }
-      const saved = await save(user, tripId, (turns) => {
+      const saved = await save(user, tripId, chat.chatId, (turns) => {
         // A second click that lost the race keeps the first one's result.
         let next = updateProposal(turns, proposalId, (stored) => (stored.status === "open" ? result : stored));
         for (const [id, diff] of diffs) next = updateProposal(next, id, (stored) => (stored.status === "open" ? { ...stored, diff } : stored));
@@ -517,19 +524,19 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
     },
 
     async dismiss(user: AuthUser, tripId: string, proposalId: string): Promise<AssistantProposal> {
-      const turns = await repo.turns(user.id, tripId);
-      const proposal = findProposal(turns, proposalId);
+      const chat = await holding(user, tripId, proposalId);
+      const proposal = chat && findProposal(chat.turns, proposalId);
       if (!proposal) throw notFound("Suggestion");
       if (proposal.status !== "open" && proposal.status !== "stale") return proposal;
       const result: AssistantProposal = { ...proposal, status: "dismissed" };
-      const saved = await save(user, tripId, (latest) =>
+      const saved = await save(user, tripId, chat.chatId, (latest) =>
         updateProposal(latest, proposalId, (stored) => (stored.status === "open" || stored.status === "stale" ? result : stored)),
       );
       return findProposal(saved, proposalId) ?? result;
     },
 
     /** Marks open suggestions stale where their route moved on; saves when anything changed. */
-    async refresh(user: AuthUser, tripId: string, turns: AssistantTurn[]): Promise<AssistantTurn[]> {
+    async refresh(user: AuthUser, tripId: string, chatId: string, turns: AssistantTurn[]): Promise<AssistantTurn[]> {
       const ids = openRouteIds(turns);
       if (!ids.length) return turns;
       const versions = new Map<string, number | null>();
@@ -541,7 +548,7 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
       );
       const next = markStale(turns, versions);
       if (!next) return turns;
-      await repo.save(user.id, tripId, next);
+      await repo.save(user.id, tripId, chatId, next);
       return next;
     },
   };

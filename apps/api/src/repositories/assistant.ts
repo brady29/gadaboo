@@ -1,54 +1,94 @@
-import type { AssistantTurn } from "@gadaboo/contracts";
+import { AGENT_CHAT_TITLE, FIRST_CHAT, type AgentChat, type AssistantTurn } from "@gadaboo/contracts";
 import type { GraphClient } from "../db/graph";
 import { nowIso } from "../ids";
 import { cypher } from "./queries";
 
 /**
- * (:User)-[:ASKED]->(:AssistantThread {id, tripId, messagesJson, updatedAt, day, dayCount}).
- * One thread per member per trip, private to that member. `day`/`dayCount`
- * count today's questions for the daily limit; clearing a thread keeps them.
+ * (:User)-[:ASKED]->(:AssistantThread {id, tripId, title, messagesJson, updatedAt, day, dayCount}).
+ * One node per chat, private to that member. `day`/`dayCount` count the questions asked on a trip that day (on its
+ * first chat); the daily limit itself is the AI budget's.
+ *
+ * A chat's node id is made of the trip, the member and the chat's own id, so an id taken from a request can only ever
+ * name one of the asking member's chats on that trip. The first chat has no third part: it is the one conversation
+ * members had before there were many.
  */
+export const threadId = (tripId: string, userId: string, chatId: string) => (chatId === FIRST_CHAT ? `${tripId}:${userId}` : `${tripId}:${userId}:${chatId}`);
+/** The chat's own id, from its node id. */
+export const chatKey = (tripId: string, userId: string, id: string) => id.slice(threadId(tripId, userId, FIRST_CHAT).length + 1) || FIRST_CHAT;
+
+export interface StoredChat {
+  chatId: string;
+  title: string | null;
+  turns: AssistantTurn[];
+}
+
+function parseTurns(json: string | null | undefined): AssistantTurn[] {
+  if (!json) return [];
+  try {
+    const parsed = JSON.parse(json) as unknown;
+    return Array.isArray(parsed) ? (parsed as AssistantTurn[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** A chat's name: its first question (or the file sent without one), on one line, cut at a word. */
+export function chatTitle(turns: AssistantTurn[]): string | null {
+  const first = turns.find((t) => t.role === "user") ?? turns[0];
+  const text = (first?.text || first?.attachments?.[0]?.name || "").replace(/\s+/g, " ").trim();
+  if (!text) return null;
+  return text.length <= AGENT_CHAT_TITLE ? text : `${text.slice(0, AGENT_CHAT_TITLE - 1).replace(/\s+\S*$/, "")}…`;
+}
+const UNNAMED = "Chat";
+
+interface ThreadRow {
+  id: string;
+  title?: string | null;
+  messagesJson?: string | null;
+}
+
 export function assistantRepository(db: GraphClient) {
   const q = (name: string) => cypher(name, db.dialect);
-  const threadId = (tripId: string, userId: string) => `${tripId}:${userId}`;
+  const read = { readOnly: true };
+  const stored = (tripId: string, userId: string, row: ThreadRow): StoredChat => {
+    const turns = parseTurns(row.messagesJson);
+    return { chatId: chatKey(tripId, userId, row.id), title: row.title ?? chatTitle(turns), turns };
+  };
 
   return {
-    async turns(userId: string, tripId: string): Promise<AssistantTurn[]> {
-      const [row] = await db.query<{ thread: { messagesJson?: string | null } | null }>(
-        q("assistant/thread-get"),
-        { id: threadId(tripId, userId) },
-        { readOnly: true },
-      );
-      const json = row?.thread?.messagesJson;
-      if (!json) return [];
-      try {
-        const parsed = JSON.parse(json) as unknown;
-        return Array.isArray(parsed) ? (parsed as AssistantTurn[]) : [];
-      } catch {
-        return [];
-      }
+    /** The member's chats on one trip, the latest first. Empty ones are left out. */
+    async onTrip(userId: string, tripId: string): Promise<StoredChat[]> {
+      const rows = await db.query<{ thread: ThreadRow }>(q("assistant/threads"), { userId, tripId }, read);
+      return rows.map((r) => stored(tripId, userId, r.thread));
     },
 
-    async usedToday(userId: string, day: string): Promise<number> {
-      const [row] = await db.query<{ used: number | null }>(q("assistant/usage-today"), { userId, day }, { readOnly: true });
-      return Number(row?.used ?? 0);
+    /** One chat, or without an id the latest on the trip; empty when nothing is in it yet. */
+    async chat(userId: string, tripId: string, chatId?: string): Promise<StoredChat> {
+      if (!chatId) return (await this.onTrip(userId, tripId))[0] ?? { chatId: FIRST_CHAT, title: null, turns: [] };
+      const [row] = await db.query<{ thread: ThreadRow | null }>(q("assistant/thread-get"), { id: threadId(tripId, userId, chatId) }, read);
+      return row?.thread ? stored(tripId, userId, row.thread) : { chatId, title: null, turns: [] };
     },
 
-    /** Counts one question (creating the thread if needed); returns today's count on this trip. */
+    /** Every chat on the trips the member is on, the latest first. */
+    async all(userId: string): Promise<AgentChat[]> {
+      const rows = await db.query<ThreadRow & { tripId: string; updatedAt: string | null }>(q("assistant/chats"), { userId }, read);
+      return rows.map((r) => ({
+        id: chatKey(r.tripId, userId, r.id),
+        tripId: r.tripId,
+        title: r.title ?? chatTitle(parseTurns(r.messagesJson)) ?? UNNAMED,
+        updatedAt: r.updatedAt ?? "",
+      }));
+    },
+
+    /** Counts one question (creating the first chat if needed); returns today's count on this trip. */
     async count(userId: string, tripId: string, day: string): Promise<number> {
-      const [row] = await db.query<{ count: number }>(q("assistant/count"), {
-        id: threadId(tripId, userId),
-        userId,
-        tripId,
-        day,
-        now: nowIso(),
-      });
+      const [row] = await db.query<{ count: number }>(q("assistant/count"), { id: threadId(tripId, userId, FIRST_CHAT), userId, tripId, day, now: nowIso() });
       return Number(row?.count ?? 0);
     },
 
     /** The member's "Ask me first" setting; off unless they turned it on. */
     async askFirst(userId: string): Promise<boolean> {
-      const [row] = await db.query<{ askFirst: unknown }>(q("assistant/settings-get"), { userId }, { readOnly: true });
+      const [row] = await db.query<{ askFirst: unknown }>(q("assistant/settings-get"), { userId }, read);
       return row?.askFirst === true;
     },
 
@@ -56,8 +96,28 @@ export function assistantRepository(db: GraphClient) {
       await db.query(q("assistant/settings-set"), { userId, askFirst });
     },
 
-    async save(userId: string, tripId: string, turns: AssistantTurn[]) {
-      await db.query(q("assistant/thread-save"), { id: threadId(tripId, userId), userId, tripId, messagesJson: JSON.stringify(turns), now: nowIso() });
+    /** Replaces a chat's turns. `added`: something new was said in it, which makes it the latest. */
+    async save(userId: string, tripId: string, chatId: string, turns: AssistantTurn[], { added = false }: { added?: boolean } = {}) {
+      await db.query(q("assistant/thread-save"), {
+        id: threadId(tripId, userId, chatId),
+        userId,
+        tripId,
+        messagesJson: JSON.stringify(turns),
+        title: chatTitle(turns),
+        touch: added,
+        now: nowIso(),
+      });
+    },
+
+    /** Null when the member has no such chat. */
+    async rename(userId: string, tripId: string, chatId: string, title: string): Promise<AgentChat | null> {
+      const [row] = await db.query<{ updatedAt: string | null }>(q("assistant/thread-rename"), { userId, id: threadId(tripId, userId, chatId), title });
+      return row ? { id: chatId, tripId, title, updatedAt: row.updatedAt ?? "" } : null;
+    },
+
+    /** False when the member has no such chat. */
+    async remove(userId: string, tripId: string, chatId: string): Promise<boolean> {
+      return (await db.query(q("assistant/thread-delete"), { userId, id: threadId(tripId, userId, chatId) })).length > 0;
     },
   };
 }

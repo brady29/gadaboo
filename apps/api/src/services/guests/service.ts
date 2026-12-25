@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { GUEST_LIFETIME_DAYS, hasRole, type ClaimResult } from "@gadaboo/contracts";
 import type { Repositories } from "../../repositories";
+import { chatKey, threadId } from "../../repositories/assistant";
 import type { FileStore } from "../uploads";
 import { movePersonInLedger } from "../../routes/expenses";
 
@@ -23,9 +25,10 @@ export async function claimGuest(repos: Repositories, guestId: string, userId: s
   const comments = await repos.guests.moveWrites(guestId, userId);
   let threads = 0;
   for (const t of await repos.guests.threads(guestId)) {
-    const newId = `${t.tripId}:${userId}`;
-    // An account that already asked about this trip keeps its own thread; the guest's goes with the guest.
-    if (await repos.guests.threadExists(newId)) continue;
+    // The chat's own id on the trip stays, unless the account has a chat by that id there already.
+    const key = chatKey(t.tripId, guestId, t.id);
+    const same = threadId(t.tripId, userId, key);
+    const newId = (await repos.guests.threadExists(same)) ? threadId(t.tripId, userId, randomUUID()) : same;
     await repos.guests.moveThread(guestId, userId, t.id, newId);
     threads++;
   }
@@ -48,7 +51,7 @@ export async function deleteStaleGuests(
   repos: Repositories,
   now: Date,
   log: Log,
-  options: { dryRun?: boolean; files?: Pick<FileStore, "removeTrip"> | null } = {},
+  options: { dryRun?: boolean; files?: Pick<FileStore, "removeTrip" | "removeChat"> | null } = {},
 ): Promise<number> {
   const before = new Date(now.getTime() - GUEST_LIFETIME_DAYS * 86_400_000).toISOString();
   let deleted = 0;
@@ -64,6 +67,10 @@ export async function deleteStaleGuests(
           await repos.trips.remove(trip.id);
           await options.files?.removeTrip(trip.id).catch((err: unknown) => log.warn({ tripId: trip.id, err: String(err) }, "couldn't remove a deleted guest trip's files"));
         } else await repos.trips.removeMember(trip.id, guestId);
+      }
+      // On a trip that stays, what they sent the agent goes with their chats.
+      for (const chat of await repos.guests.threads(guestId)) {
+        await options.files?.removeChat(chat.id).catch((err: unknown) => log.warn({ err: String(err) }, "couldn't remove a deleted guest's files"));
       }
       await repos.guests.remove(guestId);
       deleted++;

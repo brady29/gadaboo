@@ -245,10 +245,10 @@ describe("photos to the agent", () => {
     expect((res.events.at(-1)!.data.turn as AssistantTurn).bookings).toBeUndefined();
   });
 
-  it("still takes plain JSON questions, and needs words with a photo", async () => {
+  it("still takes plain JSON questions, and a photo without words", async () => {
     steps = [() => ({ text: "Hi." })];
     expect((await editor.api.post(`/trips/${TRIP}/assistant`, { message: "Hello?" })).status).toBe(200);
     const bare = await send(editor.token, [{ name: "photo", filename: "x.jpg", type: "image/jpeg", data: await jpeg() }]);
-    expect(bare.status).toBe(400);
+    expect(bare.status).toBe(200);
   });
 });

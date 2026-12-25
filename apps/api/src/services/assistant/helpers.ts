@@ -2,6 +2,7 @@ import type {
   AssistantCitation,
   AssistantRefLabel,
   AssistantRefs,
+  AssistantAttachment,
   AssistantTurn,
   BookingItem,
   BookingsResult,
@@ -512,6 +513,19 @@ export function withSuggestions(turn: AssistantTurn): string {
   return notes.length ? `${turn.text}\n\n${notes.join("\n")}` : turn.text;
 }
 
+/** A question's words plus the names of the files sent with it, for later questions that don't send them again. */
+const withFileNames = (turn: AssistantTurn): string =>
+  turn.attachments?.length ? `${turn.text}\n\n[Files sent with this: ${turn.attachments.map((a) => a.name).join(", ")}]`.trim() : turn.text;
+
+/** How many questions back the last files sent are sent to the model again. */
+export const FILES_KEPT_FOR = 3;
+
+/** The files a new question can still be about: the last ones sent, when that was within the last few questions. */
+export function recentFiles(turns: AssistantTurn[]): AssistantAttachment[] {
+  const questions = turns.filter((t) => t.role === "user").slice(-FILES_KEPT_FOR);
+  return questions.reverse().find((t) => t.attachments?.length)?.attachments ?? [];
+}
+
 /**
  * Earlier questions and answers as plain text, the last `max` messages,
  * starting with a question. Tool calls and thinking from earlier answers are
@@ -519,14 +533,14 @@ export function withSuggestions(turn: AssistantTurn): string {
  * history small and free of thought signatures tied to another request.
  */
 export function historyMessages(turns: AssistantTurn[], max = HISTORY_TURNS): HistoryTurn[] {
-  const usable = turns.filter((t) => t.text.trim().length > 0);
+  const usable = turns.filter((t) => t.text.trim().length > 0 || Boolean(t.attachments?.length));
   let recent = usable.slice(-max);
   while (recent.length && recent[0]!.role !== "user") recent = recent.slice(1);
   const out: HistoryTurn[] = [];
   for (const t of recent) {
     const role = t.role === "user" ? "member" : "model";
     const last = out.at(-1);
-    const text = withSuggestions(t);
+    const text = role === "member" ? withFileNames(t) : withSuggestions(t);
     // Keep roles alternating: merge two in a row (an answer that failed leaves a lone question).
     if (last && last.role === role) last.text = `${last.text}\n\n${text}`;
     else out.push({ role, text });

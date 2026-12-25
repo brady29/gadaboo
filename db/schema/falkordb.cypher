@@ -41,7 +41,7 @@ GRAPH.CONSTRAINT CREATE UNIQUE NODE GeocodeCache PROPERTIES 1 key;
 // Calendar feeds: one private link per member per trip, stored only as a token hash.
 GRAPH.CONSTRAINT CREATE UNIQUE NODE CalendarFeed PROPERTIES 1 tokenHash;
 
-// Trip assistant: one thread per member per trip ((:User)-[:ASKED]->(:AssistantThread)).
+// Trip assistant: a member's private chats on a trip ((:User)-[:ASKED]->(:AssistantThread)).
 GRAPH.CONSTRAINT CREATE UNIQUE NODE AssistantThread PROPERTIES 1 id;
 
 // Flight prices: one FlightPrice per provider, route, departure date and snapshot day; one run counter per day.
@@ -92,6 +92,8 @@ GRAPH.CONSTRAINT CREATE UNIQUE NODE Usage PROPERTIES 1 id;
 // Files Gadaboo keeps for a trip (chat photos): the bytes are in the uploads bucket, the node says whose they are.
 GRAPH.CONSTRAINT CREATE UNIQUE NODE Upload PROPERTIES 1 id;
 CREATE INDEX FOR (n:Upload) ON (n.tripId);
+// Files sent in a private chat with the agent carry its AssistantThread id.
+CREATE INDEX FOR (n:Upload) ON (n.chatId);
 
 // Change sets: every change the agent makes to a route, with its inverse for undo
 // ((:User)-[:MADE]->(:ChangeSet)-[:ON]->(:Route)). The reminders job forgets them after 30 days.

@@ -29,13 +29,17 @@ export interface SignedUrl {
 export interface FileStore {
   where: "bucket" | "local";
   /** Keeps `bytes` for the trip. */
-  save(input: { tripId: string; by: string; bytes: Buffer; contentType: string; ext: string }): Promise<StoredUpload>;
+  save(input: { tripId: string; by: string; bytes: Buffer; contentType: string; ext: string; chatId?: string | null }): Promise<StoredUpload>;
   find(id: string): Promise<StoredUpload | null>;
+  /** The bytes, for the API's own use; null when they are gone. */
+  read(file: StoredUpload): Promise<Buffer | null>;
   /** A URL anyone holding it can read the file at, until it expires. `apiBase` is this API's public address. */
   signedUrl(file: StoredUpload, options: { apiBase: string; ttlSeconds?: number }): Promise<SignedUrl>;
   /** The bytes, for /files/:id/raw (local folder only); null when the signature is wrong or expired. */
   readSigned(id: string, exp: string, sig: string): Promise<{ file: StoredUpload; bytes: Buffer } | null>;
   remove(id: string): Promise<void>;
+  /** Removes every file sent in one private chat with the agent. */
+  removeChat(chatId: string): Promise<void>;
   /** Removes the bytes of every file kept for a trip (its folder in the bucket or the local folder). */
   removeTrip(tripId: string): Promise<void>;
 }
@@ -48,6 +52,7 @@ export interface GcsUploadsClient {
       save(data: Buffer, options: { contentType: string; resumable: boolean; metadata?: Record<string, unknown> }): Promise<unknown>;
       getSignedUrl(options: { version: "v4"; action: "read"; expires: number }): Promise<[string]>;
       delete(options?: { ignoreNotFound: boolean }): Promise<unknown>;
+      download(): Promise<[Buffer]>;
     };
   };
 }
@@ -79,7 +84,7 @@ export function createFileStore({ db, secret, bucket, dir, now = Date.now }: Fil
 
   return {
     where: bucket ? "bucket" : "local",
-    async save({ tripId, by, bytes, contentType, ext }) {
+    async save({ tripId, by, bytes, contentType, ext, chatId = null }) {
       if (!EXT.test(ext)) throw new Error(`Bad file extension: ${ext}`);
       const id = randomUUID();
       const path = `trips/${encodeURIComponent(tripId)}/${id}.${ext}`;
@@ -89,11 +94,20 @@ export function createFileStore({ db, secret, bucket, dir, now = Date.now }: Fil
         await mkdir(dirname(local(path)), { recursive: true });
         await writeFile(local(path), bytes);
       }
-      const file: StoredUpload = { id, tripId, path, contentType, bytes: bytes.length, createdBy: by, createdAt: nowIso() };
+      const file: StoredUpload = { id, tripId, path, contentType, bytes: bytes.length, createdBy: by, createdAt: nowIso(), chatId };
       await repo.create(file);
       return file;
     },
     find: (id) => repo.get(id),
+    async read(file) {
+      try {
+        if (!bucket) return await readFile(local(file.path));
+        const [bytes] = await bucket.client.bucket(bucket.name).file(file.path).download();
+        return bytes;
+      } catch {
+        return null;
+      }
+    },
     async signedUrl(file, { apiBase, ttlSeconds = SIGNED_URL_SECONDS }) {
       const expires = now() + ttlSeconds * 1000;
       if (bucket) {
@@ -121,6 +135,9 @@ export function createFileStore({ db, secret, bucket, dir, now = Date.now }: Fil
       else await rm(local(file.path), { force: true });
       await repo.remove(id);
     },
+    async removeChat(chatId) {
+      for (const id of await repo.inChat(chatId)) await this.remove(id);
+    },
     async removeTrip(tripId) {
       const folder = `trips/${encodeURIComponent(tripId)}`;
       if (bucket) await bucket.client.bucket(bucket.name).deleteFiles({ prefix: `${folder}/`, force: true });
@@ -146,7 +163,7 @@ export async function openFileStore(config: Config, db: GraphClient, client?: Gc
  * Keeps a photo for a trip (chat photos, feature 7): cleaned first (upright, at most 2048 px, JPEG, no EXIF).
  * Throws when there's nowhere to keep it.
  */
-export async function saveTripImage(store: FileStore, input: { tripId: string; by: string; bytes: Buffer }): Promise<StoredUpload> {
+export async function saveTripImage(store: FileStore, input: { tripId: string; by: string; bytes: Buffer; chatId?: string | null }): Promise<StoredUpload> {
   const clean = await cleanImage(input.bytes);
-  return store.save({ tripId: input.tripId, by: input.by, bytes: clean.bytes, contentType: clean.mimeType, ext: "jpg" });
+  return store.save({ tripId: input.tripId, by: input.by, bytes: clean.bytes, contentType: clean.mimeType, ext: "jpg", chatId: input.chatId ?? null });
 }

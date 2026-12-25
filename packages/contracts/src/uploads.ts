@@ -19,6 +19,9 @@ export interface UploadRuleView {
 /** Images and PDFs for the trip inbox: 3 files, 10 MB each. */
 export const INBOX_UPLOAD: UploadRuleView = { accept: ["jpeg", "png", "webp", "heic", "pdf"], maxFiles: 3, maxBytes: 10 * MB };
 
+/** Photos and PDFs for one message to the agent: 3 files, 10 MB each, 15 MB together. */
+export const AGENT_UPLOAD = { accept: ["jpeg", "png", "webp", "heic", "pdf"], maxFiles: 3, maxBytes: 10 * MB, maxTotalBytes: 15 * MB } as const satisfies UploadRuleView & { maxTotalBytes: number };
+
 /** PDFs longer than this are refused. */
 export const MAX_PDF_PAGES = 20;
 

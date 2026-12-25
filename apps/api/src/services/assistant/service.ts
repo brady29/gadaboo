@@ -1,6 +1,10 @@
 import {
+  canRetry,
   hasRole,
   NOTHING_HEARD,
+  FIRST_CHAT,
+  type AgentChat,
+  type AssistantAttachment,
   type AssistantBookingOffer,
   type AssistantChangeCard,
   type AssistantCitation,
@@ -19,11 +23,12 @@ import {
 import { ModelError, tool, type AnyTool, type Attachment, type Model, type ModelErrorReason } from "../../ai";
 import type { AppContext } from "../../app";
 import type { AuthUser } from "../../auth";
-import { AppError } from "../../errors";
+import { AppError, notFound } from "../../errors";
 import { nowIso } from "../../ids";
-import { assistantRepository } from "../../repositories/assistant";
+import { assistantRepository, threadId } from "../../repositories/assistant";
+import { saveTripImage, type FileStore, type UploadedFile } from "../uploads";
 import type { MemberSession } from "../members";
-import { buildSnapshot, dedupeCitations, historyMessages, parseRefs, RefsSplitter, Seen, STORED_TURNS } from "./helpers";
+import { buildSnapshot, dedupeCitations, historyMessages, parseRefs, recentFiles, RefsSplitter, Seen, STORED_TURNS } from "./helpers";
 import { createProposals, type ChangeContext, type ProposalsContext, type ProposeContext } from "./changes";
 import {
   CHANGE_DESCRIPTION,
@@ -75,13 +80,20 @@ Changing the plan
 - The change tools act only on this trip, as the member asking. Without them (viewers), say briefly what an editor could change in the app.
 
 Style
-- Short and direct: lead with the answer, then a few short lines or a brief list. Plain text, no tables or headings.
+- Short and direct: lead with the answer, then a few short lines or a brief list. No tables or headings.
 - Dates like "Tue 12 May", prices in Canadian dollars, cities by name.
 
 References
 - End every answer with one line listing the stops, activities, tickets (legs), hotels and cities the answer is about, using only ids from the snapshot or tool results, in exactly this form and with nothing after it:
 <refs>{"stopIds":[],"activityIds":[],"legIds":[],"hotelIds":[],"cityCodes":[]}</refs>
 - Leave a list empty when nothing of that kind is mentioned.`;
+
+/** The private chat shows light formatting (the web's answer text); trip chat shows plain text. */
+export const FORMATTED_STYLE = `Formatting: you may use **bold** for the few words that matter most, lists with each item on its own line starting "- " (or "1. " when the order matters), and links as [words](https://address). Nothing else: no headings, tables, code or HTML.`;
+const PLAIN_STYLE = "Formatting: plain text only, no markdown.";
+
+/** What the model is told when files came without words. */
+const FILES_ONLY = "(Sent without a message. Look at the files: say briefly what they are and what they mean for this trip.)";
 
 /** Gemini is asked for the words of a voice message, and nothing else, before the answer starts. */
 export const TRANSCRIBE_PROMPT = `You transcribe voice messages that members of a group trip send to Gadaboo, their trip planner. Write down exactly what the speaker says, in the language they speak, with normal punctuation. Keep place names as said. Don't answer, summarise or add anything. If there are no words, reply with nothing.`;
@@ -112,9 +124,11 @@ export interface AskInput {
   via?: ChangeSetVia;
   /** How the member asked (kept on their turn). */
   input?: AssistantInput;
-  /** A photo sent with the question. */
-  photo?: InlineMedia | null;
-  /** Bookings read from that photo, still being read while the answer streams. */
+  /** Photos and PDFs sent with the question; they're kept with it. */
+  files?: UploadedFile[];
+  /** Asks the chat's last question again: this answer takes the place of the last one (`message` is that question's). */
+  retry?: boolean;
+  /** Bookings read from those files, still being read while the answer streams. */
   bookings?: Promise<AssistantBookingOffer[]>;
   /** Whether a viewer's agent gets suggest_to_editors (trip chat is on). */
   suggest?: boolean;
@@ -126,6 +140,8 @@ export interface Prepared {
   read: MemberSession["read"];
   detail: TripDetail;
   current: RouteView | null;
+  /** The chat asked in, and what is in it. */
+  chatId: string;
   turns: AssistantTurn[];
 }
 
@@ -146,7 +162,7 @@ const FAILURE: Record<ModelErrorReason, string> = {
 /** How the answer ended up, as the model gave it: not worth an error log. */
 const ANSWERED: ReadonlySet<ModelErrorReason> = new Set(["refused", "cut_off", "malformed", "empty", "aborted"]);
 
-/** A photo or a voice clip sent with a question, as base64. */
+/** A photo, PDF or voice clip as the model takes it. */
 export interface InlineMedia {
   mimeType: string;
   /** base64 */
@@ -170,7 +186,7 @@ const attachment = (media: InlineMedia): Attachment => ({ mediaType: media.mimeT
  * member applies or dismisses (see changes.ts).
  */
 export function createAssistant(
-  ctx: ProposalsContext & Pick<AppContext, "config" | "db" | "ai" | "inbox" | "inboxReader">,
+  ctx: ProposalsContext & Pick<AppContext, "config" | "db" | "ai" | "inbox" | "inboxReader" | "files">,
   model: Model | null,
 ) {
   const { config } = ctx;
@@ -211,20 +227,88 @@ export function createAssistant(
     return turns.map((t) => (t.bookings?.length ? { ...t, bookings: t.bookings.map(state) } : t));
   }
 
+  const fileStoreId = (user: AuthUser, tripId: string, chatId: string) => threadId(tripId, user.id, chatId);
+
+  /** Keeps the files sent with a question. One that can't be kept is still named in the chat. */
+  async function keepFiles(files: UploadedFile[], user: AuthUser, tripId: string, chatId: string): Promise<AssistantAttachment[]> {
+    const store = ctx.files;
+    const keep = async (file: UploadedFile, store: FileStore): Promise<string> => {
+      const owner = { tripId, by: user.id, bytes: file.bytes, chatId: fileStoreId(user, tripId, chatId) };
+      const raw = () => store.save({ ...owner, contentType: file.mimeType, ext: file.kind });
+      if (file.kind === "pdf") return (await raw()).id;
+      // Photos are cleaned (upright, no location). HEIC can't be read here, so it is kept as it came: only its sender can open it.
+      return (file.kind === "heic" ? await raw() : await saveTripImage(store, owner)).id;
+    };
+    return Promise.all(
+      files.map(async (file) => {
+        const kind = file.kind === "pdf" ? ("pdf" as const) : ("image" as const);
+        const fileId = store
+          ? await keep(file, store).catch((err: unknown) => {
+              ctx.log.warn({ err }, "assistant: a file couldn't be kept");
+              return null;
+            })
+          : null;
+        return { fileId, name: file.filename || (kind === "pdf" ? "Document.pdf" : "Photo"), kind, bytes: file.bytes.length };
+      }),
+    );
+  }
+
+  /** Kept files as the model takes them; one that is gone is left out. */
+  async function readFiles(kept: AssistantAttachment[], user: AuthUser, tripId: string, chatId: string): Promise<Attachment[]> {
+    const store = ctx.files;
+    if (!store) return [];
+    const read = await Promise.all(
+      kept.map(async ({ fileId }) => {
+        const file = fileId ? await store.find(fileId) : null;
+        if (!file || file.createdBy !== user.id || file.chatId !== fileStoreId(user, tripId, chatId)) return null;
+        const bytes = await store.read(file);
+        return bytes ? attachment({ mimeType: file.contentType, data: bytes.toString("base64") }) : null;
+      }),
+    );
+    return read.filter((a) => a !== null);
+  }
+
+  /** Removes the files of messages that are no longer kept. */
+  async function dropFiles(turns: AssistantTurn[]) {
+    for (const { fileId } of turns.flatMap((t) => t.attachments ?? [])) {
+      if (fileId) await ctx.files?.remove(fileId).catch((err: unknown) => ctx.log.warn({ err }, "assistant: a file couldn't be removed"));
+    }
+  }
+
+  /** The member's chat on this trip with a turn that passes `test`. */
+  const chatWith = async (user: AuthUser, tripId: string, test: (t: AssistantTurn) => boolean) =>
+    (await repo.onTrip(user.id, tripId)).find((c) => c.turns.some(test)) ?? null;
+
   return {
     enabled,
 
-    async thread(user: AuthUser, tripId: string, role?: Role): Promise<AssistantThread> {
-      if (user.isDemo) return { enabled: false, reason: "demo", dailyLimit: limit(user), usedToday: 0, turns: [], canPropose: false, askFirst: false, directChanges: false };
-      const [stored, usedToday, askFirst] = await Promise.all([repo.turns(user.id, tripId), ctx.ai.used(user, "agent"), repo.askFirst(user.id)]);
+    /** My chats on every trip I'm on, the latest first. */
+    chats: async (user: AuthUser): Promise<AgentChat[]> => (user.isDemo ? [] : repo.all(user.id)),
+
+    async renameChat(user: AuthUser, tripId: string, chatId: string, title: string): Promise<AgentChat> {
+      const chat = await repo.rename(user.id, tripId, chatId, title);
+      if (!chat) throw notFound("Chat");
+      return chat;
+    },
+
+    /** Deletes one of my chats and the files sent in it. Today's question count stays. */
+    async deleteChat(user: AuthUser, tripId: string, chatId: string): Promise<void> {
+      if (!(await repo.remove(user.id, tripId, chatId))) throw notFound("Chat");
+      await ctx.files?.removeChat(fileStoreId(user, tripId, chatId));
+    },
+
+    /** One of my chats on this trip; the latest when none is named. */
+    async thread(user: AuthUser, tripId: string, role?: Role, chat?: string): Promise<AssistantThread> {
+      if (user.isDemo) return { chatId: FIRST_CHAT, title: null, enabled: false, reason: "demo", dailyLimit: limit(user), usedToday: 0, turns: [], canPropose: false, askFirst: false, directChanges: false };
+      const [{ chatId, title, turns: stored }, usedToday, askFirst] = await Promise.all([repo.chat(user.id, tripId, chat), ctx.ai.used(user, "agent"), repo.askFirst(user.id)]);
       const propose = canPropose(user, role);
       // Suggestions whose route changed since are shown as stale; a member who is no longer an editor sees none.
       const turns = await withBookingStates(
         propose
-          ? await withChangeStates(await proposals.refresh(user, tripId, stored))
+          ? await withChangeStates(await proposals.refresh(user, tripId, chatId, stored))
           : stored.map(({ proposals: _hidden, changes: _made, bookings: _offered, ...t }) => t),
       );
-      return { enabled, reason: enabled ? null : "off", dailyLimit: limit(user), usedToday, turns, canPropose: propose, askFirst, directChanges: propose && directOn && !askFirst };
+      return { chatId, title, enabled, reason: enabled ? null : "off", dailyLimit: limit(user), usedToday, turns, canPropose: propose, askFirst, directChanges: propose && directOn && !askFirst };
     },
 
     /** The member's own "Ask me first" setting. */
@@ -236,20 +320,22 @@ export function createAssistant(
     applyProposal: (user: AuthUser, tripId: string, proposalId: string) => proposals.apply(user, tripId, proposalId),
     dismissProposal: (user: AuthUser, tripId: string, proposalId: string) => proposals.dismiss(user, tripId, proposalId),
 
+    /** Deletes the latest chat (what Clear did before there were many chats). */
     async clear(user: AuthUser, tripId: string) {
-      if ((await repo.turns(user.id, tripId)).length) await repo.save(user.id, tripId, []);
+      const { chatId, turns } = await repo.chat(user.id, tripId);
+      if (turns.length) await this.deleteChat(user, tripId, chatId);
     },
 
     usedToday: (user: AuthUser) => ctx.ai.used(user, "agent"),
 
     /** Loads what every question needs, before the stream opens (so failures are normal JSON errors). */
-    async prepare(user: AuthUser, tripId: string): Promise<Prepared> {
+    async prepare(user: AuthUser, tripId: string, chat?: string): Promise<Prepared> {
       const session = await ctx.members.as({ id: user.id, name: user.name ?? null, isDemo: user.isDemo });
       const detail = await session.trip(tripId);
       const current = await session.currentRoute(tripId);
       // Changes undone since show as undone, so the model knows on the next question.
-      const turns = await withChangeStates(await repo.turns(user.id, tripId));
-      return { read: session.read, detail, current, turns };
+      const stored = await repo.chat(user.id, tripId, chat);
+      return { read: session.read, detail, current, chatId: stored.chatId, turns: await withChangeStates(stored.turns) };
     },
 
     count: (user: AuthUser, tripId: string) => repo.count(user.id, tripId, today()),
@@ -282,11 +368,12 @@ export function createAssistant(
     },
 
     /**
-     * Tickets and hotel bookings in a photo sent to the agent, read the way the trip inbox reads them. They wait in
+     * Tickets and hotel bookings in photos and PDFs sent to the agent, read the way the trip inbox reads them. They wait in
      * the Inbox as pending items, offered in the answer with "Save as booking". Editors only; [] when there are none.
      */
-    async offerBookings(user: AuthUser, tripId: string, role: Role, photo: InlineMedia, message: string, name: string | null): Promise<AssistantBookingOffer[]> {
-      if (!canPropose(user, role) || ctx.inboxReader.name !== "gemini" || !photo.mimeType.startsWith("image/")) return [];
+    async offerBookings(user: AuthUser, tripId: string, role: Role, files: UploadedFile[], message: string, name: string | null): Promise<AssistantBookingOffer[]> {
+      if (!canPropose(user, role) || ctx.inboxReader.name !== "gemini" || !files.length) return [];
+      const base64 = (f: UploadedFile) => f.bytes.toString("base64");
       try {
         const items = await ctx.inbox.receive({
           tripId,
@@ -295,7 +382,8 @@ export function createAssistant(
           fromName: name,
           subject: null,
           text: message,
-          images: [{ name: "photo", mediaType: photo.mimeType as "image/jpeg", base64: photo.data }],
+          pdfs: files.filter((f) => f.kind === "pdf").map((f) => ({ name: f.filename || "document.pdf", base64: base64(f) })),
+          images: files.filter((f) => f.kind !== "pdf").map((f) => ({ name: f.filename || "photo", mediaType: f.mimeType as "image/jpeg", base64: base64(f) })),
           sender: { id: user.id, name, role },
           trusted: true,
           offer: true,
@@ -304,7 +392,7 @@ export function createAssistant(
           .filter((i) => i.kind === "leg" || i.kind === "stay")
           .map((i) => ({ inboxItemId: i.id, kind: i.kind as "leg" | "stay", summary: i.summary, status: "open" as const, note: i.stopLabel ? `For ${i.stopLabel}` : null }));
       } catch (err) {
-        ctx.log.warn({ err }, "assistant: reading a booking from a photo failed");
+        ctx.log.warn({ err }, "assistant: reading a booking from a file failed");
         return [];
       }
     },
@@ -314,9 +402,15 @@ export function createAssistant(
       const { user, tripId, role, message, send, signal } = input;
       const group = input.mode === "group";
       const via = input.via ?? "agent";
-      const { read, detail, current } = prepared;
-      // In trip chat the agent reads the chat, not this member's private thread.
-      const turns = group ? [] : prepared.turns;
+      const { read, detail, current, chatId } = prepared;
+      // Trying again: the last question and answer step aside, and the question is asked afresh.
+      const again = input.retry ? prepared.turns.slice(-2) : [];
+      // In trip chat the agent reads the chat, not this member's private one.
+      const turns = group ? [] : prepared.turns.slice(0, prepared.turns.length - again.length);
+      const files = input.files ?? [];
+      const earlier = group || files.length ? [] : (again[0]?.attachments ?? recentFiles(turns));
+      const media = files.length ? files.map((f) => attachment({ mimeType: f.mimeType, data: f.bytes.toString("base64") })) : await readFiles(earlier, user, tripId, chatId);
+      const words = message || FILES_ONLY;
       const seen = new Seen();
       const snapshot = buildSnapshot(detail, current, seen);
       const name = detail.members.find((m) => m.id === user.id)?.name ?? user.name ?? "a member";
@@ -368,7 +462,7 @@ export function createAssistant(
           // Members wait on a phone: a short think, then the answer.
           effort: "low",
           instructions: [
-            SYSTEM_PROMPT,
+            `${SYSTEM_PROMPT}\n\n${group ? PLAIN_STYLE : FORMATTED_STYLE}`,
             // The trip snapshot changes only when the trip does, so with the instructions it makes a stable prefix
             // that Gemini's implicit caching can reuse.
             `Trip snapshot:\n${snapshot}`,
@@ -379,7 +473,7 @@ export function createAssistant(
             ...(input.input === "voice" ? [VOICE_NOTE] : []),
           ],
           history: historyMessages(turns),
-          input: input.photo ? [attachment(input.photo), message] : message,
+          input: media.length ? [...media, words] : words,
           tools: [
             ...assistantTools(toolCtx),
             // The change tools only for editors and owners: a viewer's model never sees them. They run after the
@@ -474,40 +568,50 @@ export function createAssistant(
         ...(suggested.length ? { suggestions: suggested } : {}),
         ...(bookings.length ? { bookings } : {}),
       };
+      const question: AssistantTurn = again[0] ?? { role: "user", text: message, at: now, ...(input.input ? { input: input.input } : {}) };
       if (!group) {
-        // Re-read the thread: a suggestion may have been applied or dismissed while this answer streamed.
-        const latest = await repo.turns(user.id, tripId);
-        const question: AssistantTurn = { role: "user", text: message, at: now, ...(input.input ? { input: input.input } : {}) };
-        await repo.save(user.id, tripId, [...latest, question, answer].slice(-STORED_TURNS));
+        // Re-read the chat: a suggestion may have been applied or dismissed while this answer streamed.
+        const { turns: latest } = await repo.chat(user.id, tripId, chatId);
+        // Deleted while this was being answered: it stays deleted. A second try that came to nothing leaves the first.
+        if (!(prepared.turns.length && !latest.length) && !(again.length && !text)) {
+          if (files.length) question.attachments = await keepFiles(files, user, tripId, chatId);
+          // The answer being tried again goes, unless it was acted on meanwhile or something was asked after it.
+          const kept = again.length && latest.at(-1)?.at === again[1]!.at && canRetry(latest) ? latest.slice(0, -2) : latest;
+          const next = [...kept, question, answer];
+          await repo.save(user.id, tripId, chatId, next.slice(-STORED_TURNS), { added: true });
+          await dropFiles(next.slice(0, -STORED_TURNS));
+        }
       }
       const usedToday = await ctx.ai.used(user, "agent");
       if (error && !text) send({ type: "error", message: error });
-      send({ type: "done", turn: answer, usedToday });
+      send({ type: "done", turn: answer, ...(group ? {} : { question }), usedToday });
       return answer;
     },
 
     /**
      * Marks a viewer's suggestions as posted in trip chat and gives them back (POST /trips/:id/chat/suggestions).
-     * Only suggestions on this member's own thread, not posted before.
+     * Only suggestions in this member's own chats, not posted before.
      */
     async takeSuggestions(user: AuthUser, tripId: string, ids: string[], messageId: string): Promise<AssistantProposal[]> {
-      const stored = await repo.turns(user.id, tripId);
-      const turn = stored.find((t) => !t.suggestionsPosted && t.suggestions?.some((p) => ids.includes(p.id)));
-      if (!turn) return [];
+      const open = (t: AssistantTurn) => !t.suggestionsPosted && Boolean(t.suggestions?.some((p) => ids.includes(p.id)));
+      const chat = await chatWith(user, tripId, open);
+      const turn = chat?.turns.find(open);
+      if (!chat || !turn) return [];
       const picked = turn.suggestions!.filter((p) => ids.includes(p.id));
       await repo.save(
         user.id,
         tripId,
-        stored.map((t) => (t === turn ? { ...t, suggestionsPosted: messageId } : t)),
+        chat.chatId,
+        chat.turns.map((t) => (t === turn ? { ...t, suggestionsPosted: messageId } : t)),
       );
       return picked;
     },
 
     /** Marks a turn's suggestions unposted again (the chat message couldn't be written). */
     async releaseSuggestions(user: AuthUser, tripId: string, messageId: string) {
-      const stored = await repo.turns(user.id, tripId);
-      if (!stored.some((t) => t.suggestionsPosted === messageId)) return;
-      await repo.save(user.id, tripId, stored.map((t) => (t.suggestionsPosted === messageId ? { ...t, suggestionsPosted: null } : t)));
+      const chat = await chatWith(user, tripId, (t) => t.suggestionsPosted === messageId);
+      if (!chat) return;
+      await repo.save(user.id, tripId, chat.chatId, chat.turns.map((t) => (t.suggestionsPosted === messageId ? { ...t, suggestionsPosted: null } : t)));
     },
 
     /** Applies a suggestion card from trip chat as `user` (an editor). */
@@ -520,7 +624,7 @@ export function createAssistant(
     /**
      * The agent's tools for an AI app the member connected (MCP): the same read tools as the agent, the trip snapshot
      * it reads, and a way to suggest changes. Suggestions go through the agent's checks and land as cards in the
-     * member's own thread with Apply and Dismiss (editors), or as suggestions to post in trip chat (viewers). Nothing
+     * member's latest chat with Apply and Dismiss (editors), or as suggestions to post in trip chat (viewers). Nothing
      * from an AI app changes the plan until the member applies it in Gadaboo.
      */
     async appTools(user: AuthUser, tripId: string, role: Role, client: string): Promise<{ snapshot: string; tools: AnyTool[] }> {
@@ -550,7 +654,9 @@ export function createAssistant(
             tools: [client],
             ...(forEditors ? { suggestions: made } : { proposals: made }),
           };
-          await repo.save(user.id, tripId, [...(await repo.turns(user.id, tripId)), turn].slice(-STORED_TURNS));
+          const { chatId, turns } = await repo.chat(user.id, tripId);
+          await repo.save(user.id, tripId, chatId, [...turns, turn].slice(-STORED_TURNS), { added: true });
+          await dropFiles([...turns, turn].slice(0, -STORED_TURNS));
         }
         return result;
       };

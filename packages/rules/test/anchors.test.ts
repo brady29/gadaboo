@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allRefundable, describeAnchors, describeNights, editImpact, fixesFor, planInsert, planNights, routeAnchors, runChecks, searchNights, type RuleLeg, type RuleStop } from "../src";
+import { allRefundable, describeAnchors, describeNights, editImpact, fixesFor, keepBookings, planInsert, planNights, routeAnchors, runChecks, searchNights, type RuleLeg, type RuleStop } from "../src";
 
 const START = "2027-05-10";
 const jp = { countryIso: "JP", countryName: "Japan", visaRule: null };
@@ -266,5 +266,19 @@ describe("refundable bookings", () => {
     expect(allRefundable(anchors, "2027-03-15")).toBe(true);
     expect(allRefundable(anchors, "2027-04-02")).toBe(false);
     expect(allRefundable(routeAnchors(route()).filter((a) => a.legId === "l-cx"), "2027-03-15")).toBe(false);
+  });
+});
+
+describe("keepBookings", () => {
+  const nightsAt = (stops: RuleStop[], id: string, nights: number) => stops.map((s) => (s.id === id ? { ...s, nights } : s));
+
+  it("finds the stop that can make up the nights, nearest first, leaving out the ones named", () => {
+    const longer = nightsAt(route(), "tyo", 5);
+    expect(keepBookings(START, route(), longer, { nearStopId: "tyo", except: ["tyo"] })).toEqual([{ stopId: "hak", nights: 0 }]);
+    expect(keepBookings(START, route(), longer, { except: ["tyo", "hak"] })).toEqual([]);
+  });
+
+  it("has nothing to offer when no booking moved", () => {
+    expect(keepBookings(START, route(), nightsAt(route(), "hkg", 5))).toEqual([]);
   });
 });

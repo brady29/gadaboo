@@ -7,11 +7,15 @@
 // (On Neo4j a shared place can end up held by no trip, if its other trip lets go of it at the same moment. That is
 // harmless: catalogue places are MERGEd by id, so the next trip to load that city links it again.)
 //  1. its routes, with their stops, the tickets into them and the tickets home;
-//  2. its library (ideas and their comments, areas and the catalogue hotels in them, its own hotels, expenses,
-//     to-dos). Anything another trip also holds (a catalogue place loaded into both) stays for that trip;
+//  2. its library (ideas with their comments and the photos found for them, areas and the catalogue hotels in them, its
+//     own hotels, expenses, to-dos, bookings, guides and the reports on them). Anything another trip also holds (a
+//     catalogue place loaded into both) stays for that trip;
 //  3. what points at it (inbox items and messages, invites, linked chats and Instagram accounts, members' calendar feeds,
-//     assistant threads, suggestion and reminder records, trip chat messages and the records of its kept files), then
-//     the trip itself with its memberships. The files' bytes are removed after this, by the file store (DELETE /trips/:id).
+//     assistant threads, suggestion and reminder records, trip chat messages, the records of its kept files, its change
+//     sets and its share links, those of routes deleted earlier too), then the trip itself with its memberships. Mail a
+//     member had held and then added here stays theirs, without the trip's id. The files' bytes are removed after this,
+//     by the file store (DELETE /trips/:id).
+// What belongs to a trip is listed in repositories/ownership.ts; test/ownership.test.ts fails when this misses some.
 // Each WITH keeps the lists so far and collects one new one under its own name (Neo4j won't mix a collect with the
 // variables it groups by), and the lists are only joined once nothing more is collected.
 MATCH (t:Trip {id: $tripId})
@@ -43,8 +47,8 @@ OPTIONAL MATCH (t)-[:HAS_ROUTE]->(:Route)-[:HAS_STOP]->(:Stop)-[:ARRIVES_VIA]->(
 WITH t, routes, own, stops, collect(DISTINCT l) AS legsIn
 OPTIONAL MATCH (t)-[:HAS_ROUTE]->(:Route)-[:RETURNS_VIA]->(h:Leg)
 WITH t, routes, own, stops, legsIn, collect(DISTINCT h) AS legsHome
-OPTIONAL MATCH (t)<-[:FOR]-(y)<-[:ON]-(cm:Comment)
-WHERE y IN own
+OPTIONAL MATCH (t)<-[:FOR]-(y)<-[:ON]-(cm)
+WHERE y IN own AND (cm:Comment OR cm:GuideReport)
 WITH t, routes, own, stops, legsIn, legsHome, collect(DISTINCT cm) AS comments
 OPTIONAL MATCH (t)<-[:FOR]-(z)<-[:IN]-(ch:Hotel)
 WHERE z IN own AND ch.catalogue = true
@@ -69,7 +73,17 @@ OPTIONAL MATCH (msg:Message {tripId: $tripId})
 WITH t, routes, own, stops, legsIn, legsHome, comments, hotels, inbox, invites, chats, igs, feeds, threads, shown, sent, collect(DISTINCT msg) AS messages
 OPTIONAL MATCH (up:Upload {tripId: $tripId})
 WITH t, routes, own, stops, legsIn, legsHome, comments, hotels, inbox, invites, chats, igs, feeds, threads, shown, sent, messages, collect(DISTINCT up) AS uploads
-WITH t, routes, own, stops, legsIn + legsHome AS legs, comments, hotels, inbox + invites + chats + igs + feeds + threads + shown + sent + messages + uploads AS gone
+OPTIONAL MATCH (cs:ChangeSet {tripId: $tripId})
+WITH t, routes, own, stops, legsIn, legsHome, comments, hotels, inbox, invites, chats, igs, feeds, threads, shown, sent, messages, uploads, collect(DISTINCT cs) AS changes
+OPTIONAL MATCH (sh:Share {tripId: $tripId})
+WITH t, routes, own, stops, legsIn, legsHome, comments, hotels, inbox, invites, chats, igs, feeds, threads, shown, sent, messages, uploads, changes, collect(DISTINCT sh) AS shares
+OPTIONAL MATCH (mc:MediaCache)
+WHERE mc.id IN [n IN own | n.id]
+WITH t, routes, own, stops, legsIn, legsHome, comments, hotels, inbox, invites, chats, igs, feeds, threads, shown, sent, messages, uploads, changes, shares, collect(DISTINCT mc) AS media
+OPTIONAL MATCH (hm:HeldMessage {tripId: $tripId})
+WITH t, routes, own, stops, legsIn, legsHome, comments, hotels, inbox, invites, chats, igs, feeds, threads, shown, sent, messages, uploads, changes, shares, media, collect(DISTINCT hm) AS held
+WITH t, routes, own, stops, legsIn + legsHome AS legs, comments, hotels, held, inbox + invites + chats + igs + feeds + threads + shown + sent + messages + uploads + changes + shares + media AS gone
+FOREACH (n IN held | SET n.tripId = null)
 FOREACH (n IN legs | DETACH DELETE n)
 FOREACH (n IN stops | DETACH DELETE n)
 FOREACH (n IN routes | DETACH DELETE n)

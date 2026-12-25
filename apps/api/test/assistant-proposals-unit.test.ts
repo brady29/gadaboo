@@ -2,9 +2,9 @@ import type { AssistantProposal, AssistantTurn, Hub, RouteView } from "@gadaboo/
 import { describe, expect, it } from "vitest";
 import { jsonSchemaOf } from "../src/ai/json";
 import { historyMessages, withSuggestions } from "../src/services/assistant/helpers";
+import { checkProposal } from "../src/services/assistant/check";
 import {
   advanceVersions,
-  checkProposal,
   describeAddStop,
   describeLeg,
   describeNights,

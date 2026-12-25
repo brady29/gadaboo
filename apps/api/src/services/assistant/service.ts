@@ -296,7 +296,7 @@ export function createAssistant(
           subject: null,
           text: message,
           images: [{ name: "photo", mediaType: photo.mimeType as "image/jpeg", base64: photo.data }],
-          sender: { id: user.id, name, role },
+          sender: { id: user.id, name, role, guest: Boolean(user.guest) },
           trusted: true,
           offer: true,
         });

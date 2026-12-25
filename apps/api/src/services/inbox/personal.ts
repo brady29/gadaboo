@@ -238,6 +238,11 @@ export function createPersonalInbox(ctx: PersonalInboxContext, inbox: Inbox, mai
       log.info("inbound email for an unknown username");
       return;
     }
+    // An address comes with an account. A guest who chose a username before that was so gets one by signing up.
+    if (owner.guest) {
+      log.info("inbound email for a guest's username");
+      return;
+    }
     const fromOwner = sameEmail(mail.from, owner.email);
     const verified = senderVerified(mail.headers, mail.from);
     const theirs = fromOwner && verified;
@@ -281,7 +286,7 @@ export function createPersonalInbox(ctx: PersonalInboxContext, inbox: Inbox, mai
       return;
     }
 
-    const member = fromOwner ? { id: owner.id, name: owner.name, role: trip.role } : mail.from ? await repos.inbox.memberByEmail(trip.id, mail.from) : null;
+    const member = fromOwner ? { id: owner.id, name: owner.name, role: trip.role, guest: false } : mail.from ? await repos.inbox.memberByEmail(trip.id, mail.from) : null;
     const result = await inbox.receive({
       tripId: trip.id,
       source: "email",
@@ -303,7 +308,7 @@ export function createPersonalInbox(ctx: PersonalInboxContext, inbox: Inbox, mai
     const [messages, trips] = await Promise.all([repos.inbox.heldMessages(me.id), candidates(me.id)]);
     return {
       username: me.username ?? null,
-      address: me.username && config.INBOX_USER_DOMAIN ? `${me.username}@${config.INBOX_USER_DOMAIN}` : null,
+      address: me.username && !me.guest && config.INBOX_USER_DOMAIN ? `${me.username}@${config.INBOX_USER_DOMAIN}` : null,
       messages: messages.map(({ userId: _u, items: _i, text: _t, verified: _v, travellers: _tr, ...m }) => m),
       trips: trips.map((t) => ({ id: t.id, name: t.name, startDate: t.start, endDate: t.end })),
     };
@@ -328,7 +333,7 @@ export function createPersonalInbox(ctx: PersonalInboxContext, inbox: Inbox, mai
       fromName: held.fromName,
       subject: held.subject,
       text: held.text ?? "",
-      sender: { id: me.id, name: me.name, role: trip.role },
+      sender: { id: me.id, name: me.name, role: trip.role, guest: Boolean(me.guest) },
       trusted: true,
       ...(held.items ? { read: rescale(held.items, held.travellers, trip.travellers) } : {}),
     });

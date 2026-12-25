@@ -29,7 +29,12 @@ export interface Sender {
   id: string;
   name: string | null;
   role: Role | null;
+  /** Guests have a smaller AI allowance. */
+  guest: boolean;
 }
+
+/** Whose AI allowance reading a message comes out of; null for someone Gadaboo doesn't know. */
+const readerOf = (sender: Sender | null) => sender && { id: sender.id, guest: sender.guest };
 
 export interface Incoming {
   tripId: string;
@@ -296,7 +301,6 @@ export function createInbox(ctx: InboxContext, options: { linkPreviews: typeof f
   }
 
   async function addLeg(session: MemberSession, stop: StopView, s: LegSuggestion): Promise<{ note: string; legId: string | null }> {
-    const before = new Set(stop.legs.map((l) => l.id));
     const from = await hubFor("from", s);
     const to = await hubFor("to", s);
     const added = await session.addLeg(
@@ -317,8 +321,7 @@ export function createInbox(ctx: InboxContext, options: { linkPreviews: typeof f
       "latest",
     );
     if (added.existed) return { note: `${s.number} is already on ${stopLabel(stop)}.`, legId: null };
-    const legId = added.view.stops.find((st) => st.id === stop.id)?.legs.find((l) => !before.has(l.id))?.id ?? null;
-    return { note: `Added to ${stopLabel(stop)} as ${s.status}.`, legId };
+    return { note: `Added to ${stopLabel(stop)} as ${s.status}.`, legId: added.legId };
   }
 
   async function addStay(
@@ -348,16 +351,13 @@ export function createInbox(ctx: InboxContext, options: { linkPreviews: typeof f
       "latest",
     );
     if (added.existed) {
-      const kept = added.view.stops.find((st) => st.id === stop.id)?.stays.find((st) => normalTitle(st.hotel.name) === normalTitle(s.hotelName));
-      return { note: `${s.hotelName} is already ${kept?.status ?? "booked"} for ${stopLabel(stop)}.`, hotelId: null, previousStatus: null };
+      return { note: `${s.hotelName} is already ${added.previousStatus ?? "booked"} for ${stopLabel(stop)}.`, hotelId: null, previousStatus: null };
     }
-    const hotelId = added.view.stops.find((st) => st.id === stop.id)?.stays.find((st) => normalTitle(st.hotel.name) === normalTitle(s.hotelName))?.hotel.id ?? null;
-    const previousStatus = stop.stays.find((st) => st.hotel.id === hotelId)?.status ?? null;
     const dates =
       s.checkIn && s.checkOut && (s.checkIn !== stop.arrive || s.checkOut !== stop.depart)
         ? ` The booking is ${shortDay(s.checkIn)} to ${shortDay(s.checkOut)}; the stop is ${shortDay(stop.arrive)} to ${shortDay(stop.depart)}.`
         : "";
-    return { note: `Added to ${stopLabel(stop)} as ${s.status}.${dates}`, hotelId, previousStatus };
+    return { note: `Added to ${stopLabel(stop)} as ${s.status}.${dates}`, hotelId: added.hotelId, previousStatus: added.previousStatus };
   }
 
   const pinNote = (pin: Pin) => (pin === "check" ? " Check the pin on the map." : pin === "not_found" ? " Couldn't find it on the map." : "");
@@ -517,7 +517,7 @@ export function createInbox(ctx: InboxContext, options: { linkPreviews: typeof f
   /** Reads one message and stores what it found; trusted editors' finds are added straight away. */
   /** Reads one message, with its Gemini calls (the reader and the lookups) counted as one read for the sender. */
   function receive(msg: Incoming): Promise<InboxItem[]> {
-    return ctx.ai.run(msg.sender ? { id: msg.sender.id } : null, "read", () => receiveNow(msg));
+    return ctx.ai.run(readerOf(msg.sender), "read", () => receiveNow(msg));
   }
 
   async function receiveNow(msg: Incoming): Promise<InboxItem[]> {
@@ -557,7 +557,7 @@ export function createInbox(ctx: InboxContext, options: { linkPreviews: typeof f
     else try {
       // Only Gemini costs anything. Over the allowance, a paste or upload gets the 429; an email or a Telegram
       // message (which can't be answered that way) becomes an item that says why it wasn't read.
-      if (ctx.inboxReader.name === "gemini") await ctx.ai.charge(msg.sender ? { id: msg.sender.id } : null, "read");
+      if (ctx.inboxReader.name === "gemini") await ctx.ai.charge(readerOf(msg.sender), "read");
       found = (await ctx.inboxReader.read({ from: msg.from, subject: msg.subject, text, links: previews, pdfs: msg.pdfs ?? [], images: msg.images ?? [] }, rctx)).items;
     } catch (e) {
       if (msg.offer) {

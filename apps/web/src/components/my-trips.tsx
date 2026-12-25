@@ -11,6 +11,7 @@ import { useToast } from "@/components/toast";
 import { ActionMenu, Button, ErrorNote, Spinner, Tag } from "@/components/ui";
 import { api, storage } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { useTripMadeElsewhere, waitingAnswers } from "@/lib/first-trip-once";
 import { localToday } from "@/lib/local-date";
 import { fetchedThisVisit } from "@/lib/persist";
 import { forgetTrip, useRoute, useTrip, useTrips } from "@/lib/queries";
@@ -24,7 +25,7 @@ import { FirstTripAutoPlan, FirstTripWelcome } from "@/components/first-trip";
 import { tripTile } from "@/lib/routes";
 import { loadSeed } from "@/lib/seed";
 import { refreshAfter } from "@/lib/query-keys";
-import { canAutoPlan, loadDraft, type SignupDraft } from "@/lib/signup-draft";
+import { canAutoPlan, type SignupDraft } from "@/lib/signup-draft";
 
 const today = () => localToday();
 /** Set on this device once an account has had a trip, so an empty list later says "welcome back", not "first trip". */
@@ -357,7 +358,7 @@ function Trips() {
   // Signed up from the welcome page: what they answered there (where they are based, where to, when, how many)
   // waits on this device, and the trip form opens with it.
   const [draft, setDraft] = useState<SignupDraft | null>(null);
-  useEffect(() => setDraft(loadDraft()), []);
+  useEffect(() => setDraft(waitingAnswers()), []);
   // When those answers are enough to plan from (somewhere to go, and a start still ahead or none given, which is
   // pencilled in), a brand-new account doesn't get the form at all: the first trip is made from them and the planner
   // agent starts on it. Guests too ("Plan a trip" after answering): the banner offers them an account to keep it.
@@ -377,11 +378,16 @@ function Trips() {
     setDraft(kept);
     setAutoFailed(true);
   }, []);
-  // Another tab took the answers and is making the trip: this one shows the list, which the refresh fills in.
+  // Another tab made the trip from the answers: this one shows the list, which the refresh fills in.
   const autoPlanTaken = useCallback(() => {
     setAutoPlan(null);
     refreshAfter(qc, { kind: "tripList" });
   }, [qc]);
+  // Another tab made it while the form here was still open with the same answers: the form says so and links to it.
+  const madeElsewhere = useTripMadeElsewhere(draft);
+  useEffect(() => {
+    if (madeElsewhere) refreshAfter(qc, { kind: "tripList" });
+  }, [madeElsewhere, qc]);
   return (
     <>
       <BoardHeader title="My trips" width="max-w-6xl" meta={<span className="text-amber-soft/80">Signed in as {me?.name}</span>} />
@@ -408,7 +414,7 @@ function Trips() {
         ) : null}
         {autoPlan ? <FirstTripAutoPlan draft={autoPlan} onFailed={autoPlanFailed} onTaken={autoPlanTaken} /> : null}
         {firstVisit && !autoPlan && !autoPlanNow ? <FirstTripWelcome name={me?.name} returning={returning} /> : null}
-        {autoFailed ? (
+        {autoFailed && !madeElsewhere ? (
           <p className="rounded-2xl border border-warn/40 bg-card px-4 py-3 text-sm" role="alert" data-testid="first-trip-autoplan-failed">
             I couldn&apos;t make your trip just now. Your answers are filled in below: check them and make the trip from the last step.
           </p>

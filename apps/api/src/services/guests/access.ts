@@ -6,45 +6,14 @@ import type { Repositories } from "../../repositories";
 
 /**
  * What a guest (spec feature 2) can't do without an account. Guests can plan, edit, vote and ask the agent on their
- * own trips; inviting, calendar feeds, the inbox email address, Telegram and sharing answer 403 `sign_up_needed`, and
- * the web opens the sign-up sheet on that code.
+ * own trips; inviting, calendar feeds, the inbox email address, Telegram, Instagram and sharing answer 403
+ * `sign_up_needed`, and the web opens the sign-up sheet on that code. A route says so where it is declared, with
+ * `config: { needsAccount: true }` (checked in app.ts), or calls `requireAccount` in its handler.
  */
 
 export const SIGN_UP_MESSAGE = "Sign up to keep this trip and do that. It takes a minute, and everything you planned comes with you.";
 
 export const signUpNeeded = (message = SIGN_UP_MESSAGE) => new AppError(403, "sign_up_needed", message);
-
-/**
- * Routes a guest token can't call, as "<METHOD> <route pattern>". The preHandler checks every request against this
- * list, so a new account-only route only needs adding here (or a `requireAccount` call in its handler).
- */
-export const GUEST_BLOCKED_ROUTES: ReadonlySet<string> = new Set([
-  // Inviting people, and joining someone else's trip.
-  "POST /trips/:id/invites",
-  "POST /invites/:token/accept",
-  // Changing who is on a trip.
-  "PUT /trips/:id/members/:userId",
-  // Calendar feeds.
-  "GET /trips/:id/calendar",
-  "POST /trips/:id/calendar",
-  "DELETE /trips/:id/calendar",
-  // The trip's inbox email address.
-  "POST /trips/:id/inbox/address",
-  // Telegram.
-  "GET /trips/:id/telegram",
-  "POST /trips/:id/telegram/code",
-  "DELETE /trips/:id/telegram/chats/:chatId",
-  // Nudging other people to vote.
-  "POST /trips/:id/votes/remind",
-  // Sharing a route's public link (spec feature 13).
-  "POST /routes/:id/share",
-  "DELETE /routes/:id/share",
-  // Moving a guest needs a real account on the other side.
-  "POST /auth/claim",
-]);
-
-/** Whether a guest may call this route. */
-export const guestMayCall = (method: string, route: string | undefined) => !GUEST_BLOCKED_ROUTES.has(`${method.toUpperCase()} ${route ?? ""}`);
 
 /** Throws `sign_up_needed` for a guest; for routes that decide inside the handler. */
 export function requireAccount(user: AuthUser, message?: string): void {

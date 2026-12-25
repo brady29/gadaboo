@@ -112,7 +112,7 @@ export function shareRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Make the public link (201), or change whether it shows names and is listed in the gallery. */
-  app.post("/routes/:id/share", async (req, reply): Promise<ShareStatus> => {
+  app.post("/routes/:id/share", { config: { needsAccount: true } }, async (req, reply): Promise<ShareStatus> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     await guards.route(user, id, "owner");
@@ -138,7 +138,7 @@ export function shareRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Revoke the link: the page then says the trip isn't shared any more. Sharing again makes a new link. */
-  app.delete("/routes/:id/share", async (req, reply) => {
+  app.delete("/routes/:id/share", { config: { needsAccount: true } }, async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     await guards.route(user, id, "owner");

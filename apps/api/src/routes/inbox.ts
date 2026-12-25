@@ -140,7 +140,7 @@ export function inboxRoutes(app: FastifyInstance, ctx: AppContext) {
       fromName: user.name ?? null,
       subject: body.subject ?? null,
       text: body.text,
-      sender: { id: user.id, name: user.name ?? null, role },
+      sender: { id: user.id, name: user.name ?? null, role, guest: Boolean(user.guest) },
       trusted: true,
     });
     reply.status(201);
@@ -170,7 +170,7 @@ export function inboxRoutes(app: FastifyInstance, ctx: AppContext) {
         images: files
           .filter((f) => f.kind !== "pdf")
           .map((f) => ({ name: f.filename || "photo", mediaType: f.mimeType as "image/jpeg" | "image/png" | "image/webp" | "image/heic", base64: f.bytes.toString("base64") })),
-        sender: { id: user.id, name: user.name ?? null, role },
+        sender: { id: user.id, name: user.name ?? null, role, guest: Boolean(user.guest) },
         trusted: true,
       });
       reply.status(201);
@@ -179,7 +179,7 @@ export function inboxRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** A new address for the trip; the old one (and the older +token one) stops working. Owner only. */
-  app.post("/trips/:id/inbox/address", async (req): Promise<{ address: string | null }> => {
+  app.post("/trips/:id/inbox/address", { config: { needsAccount: true } }, async (req): Promise<{ address: string | null }> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     await guards.trip(user, id, "owner");

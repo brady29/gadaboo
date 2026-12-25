@@ -8,6 +8,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { GlobeIcon } from "./icons";
 import { LineMap } from "./line-map";
+import type { MapTrouble } from "./map/use-maplibre";
 import { Button } from "./ui";
 
 const RouteMap = dynamic(() => import("./route-map"), {
@@ -23,9 +24,17 @@ const scrollToStop = (stopId: string) => {
   document.getElementById(`stop-${stopId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
 };
 
+const NO_MAP: Record<MapTrouble, string> = {
+  "no-webgl": "This browser can't draw the map, so here's the route as a line.",
+  failed: "I couldn't load the map, so here's the route as a line.",
+  stopped: "The map stopped drawing in this browser, so here's the route as a line.",
+};
+
 /** The route as a map or as a line diagram, the choice remembered on this device. */
 export function MapOrLine({ view, pinned }: { view: RouteView; pinned: Set<string> }) {
   const [mode, setMode] = useState<"map" | "line">("map");
+  // No map to show: the line stands in for it. Not a choice, so it isn't remembered; picking Map again tries again.
+  const [noMap, setNoMap] = useState<MapTrouble | null>(null);
   const [globe, setGlobe] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const closeGlobe = () => {
@@ -41,6 +50,7 @@ export function MapOrLine({ view, pinned }: { view: RouteView; pinned: Set<strin
   }, []);
   const pick = (m: "map" | "line") => {
     setMode(m);
+    setNoMap(null);
     try {
       localStorage.setItem("trippr.mapView", m);
     } catch {
@@ -97,8 +107,13 @@ export function MapOrLine({ view, pinned }: { view: RouteView; pinned: Set<strin
           }}
         />
       ) : null}
-      {mode === "map" ? (
-        <RouteMap stops={view.stops} className="h-56" />
+      {mode === "map" && noMap ? (
+        <p className="text-xs text-ink-soft" role="status" data-testid="map-unavailable">
+          {NO_MAP[noMap]}
+        </p>
+      ) : null}
+      {mode === "map" && !noMap ? (
+        <RouteMap stops={view.stops} className="h-56" onUnavailable={setNoMap} />
       ) : (
         <div className="rounded-2xl border border-line bg-card p-2">
           <LineMap lines={[{ stops: view.stops, color: "var(--color-ink)" }]} pinned={pinned} onStation={scrollToStop} playKey={playKey} label={`Line map of ${view.route.name}`} />

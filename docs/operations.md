@@ -117,6 +117,25 @@ To restore a disk snapshot instead (the VM itself is gone), create a disk from
 the newest snapshot, create the VM from it with the same static internal IP,
 and the API reconnects on its own (it retries while the database boots).
 
+### Clearing out what old trip deletes left
+
+Until December 2026, deleting a trip left some records behind: its change sets (whose undo data can hold a booking
+reference), share links, reports on its guides and the photos found for its ideas. Deleting a trip now takes them all,
+so this is needed once, after the version with that fix is live. It counts them first and changes nothing:
+
+```bash
+pnpm db:leftovers
+```
+
+If the numbers look right, take a backup (section 1), then remove them. That can't be undone:
+
+```bash
+pnpm db:leftovers --delete
+```
+
+Production's database is only reachable inside the VPC, so run it there as a job from the API's image, set up as the
+reminders job is (section 5) with `--args dist/leftovers.js`, and `--args dist/leftovers.js,--delete` the second time.
+
 ## 4. The restore drill
 
 The daily job's `--drill` proves every backup can be restored, but it restores
@@ -581,8 +600,8 @@ To turn it off, clear the variable and deploy again.
   when the owner turns on "Show names", as first name and initial. `apps/api/test/shares.test.ts` checks every
   field against the allow-list: add a field to the view and the test together, or the test fails.
 - **Slugs.** 10 characters from the same random tokens as invites. "Stop sharing" sets `revokedAt`: the page then
-  says the trip isn't shared any more (410). Sharing again makes a new slug. A deleted trip or route counts as
-  revoked.
+  says the trip isn't shared any more (410). Sharing again makes a new slug. A deleted route counts as revoked; a
+  deleted trip takes its share records with it, so its links answer 404.
 - **Search engines.** `/t/<slug>` is `noindex` unless the owner lists it in the gallery. The API also sends
   `x-robots-tag: noindex` on the JSON.
 - **Rate limits.** Share pages are limited per page (`RATE_LIMIT_PUBLIC_PER_MINUTE` x 6 for each slug, since the
@@ -617,14 +636,16 @@ other local tokens.
 
 - **What guests can do.** Plan, edit, vote, comment, record expenses and ask the agent on their own trips, within
   the guest AI allowances. Up to 2 trips each. The city, dates and liked ideas from the homepage's demo come along (kept on the
-  device): the ideas get the guest's vote once the trip is planned. Inviting people, accepting an invite, calendar feeds, the inbox
-  email address and Telegram answer 403 `sign_up_needed`, and the web opens the sign-up sheet. The list is
-  `GUEST_BLOCKED_ROUTES` in `apps/api/src/services/guests/access.ts`; `requireAccount(user)` does the same inside a
+  device): the ideas get the guest's vote once the trip is planned. Inviting people, accepting an invite, reminding
+  others to vote, calendar feeds, the inbox email address, choosing a username (it is an email address too), sharing
+  a route, Telegram and Instagram answer 403 `sign_up_needed`, and the web opens the sign-up sheet. Each such route
+  says so where it is declared, with `config: { needsAccount: true }`; `requireAccount(user)` does the same inside a
   handler.
 - **Signing up.** The web sends the new account's token to `POST /auth/claim` with the guest token in the body. The
   guest's memberships (the higher role wins), votes, comments, agent threads, change sets, who made what, to-dos,
-  expenses (as the ledger merge does) and taste quiz move to the account, and the guest is deleted. Sending it
-  again is harmless.
+  expenses (as the ledger merge does), taste quiz, saved places, price watches, chat position, bookings, calendar
+  links and settings move to the account, and the guest is deleted. `apps/api/src/repositories/ownership.ts` lists
+  what belongs to a person and to a trip. Sending it again is harmless.
 - **Cleanup.** The daily reminders job (section 5) deletes guests not seen for 30 days, with the trips only they
   are on; the run's summary counts them as `guestsDeleted`. The web's banner warns from day 20. A dry run
   (`--dry-run`) only logs them.

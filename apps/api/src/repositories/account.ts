@@ -17,7 +17,11 @@ export function accountRepository(db: GraphClient) {
       await run("account/applied-by", { tripId, userId });
       await run("account/chat-lines", { tripId, userId });
     },
-    forgetShown: (userId: string) => run("account/shown", { userId }),
+    /** Records about them, and their id wherever a trip that stays still has it. */
+    async forgetIds(userId: string): Promise<void> {
+      const params = { userId, quoted: JSON.stringify(userId) };
+      for (const name of ["account/shown", "account/notices", "account/changesets", "account/mentions", "account/vote-round"]) await run(name, params);
+    },
     /** Files that were only theirs: chat photos, not documents the group shares. */
     files: async (userId: string) => (await db.query<{ id: string }>(cypher("account/files", db.dialect), { userId })).map((r) => r.id),
     remove: (userId: string) => run("account/delete", { userId, hash: deletedKey(userId), at: Math.floor(Date.now() / 1000) }),

@@ -1,7 +1,8 @@
 import type { RouteView } from "@gadaboo/contracts";
 import { describe, expect, it } from "vitest";
 import { z } from "zod/v4";
-import { askFirstReason, changePlanInput, CHANGE_TOOL_NAME, checkProposal, parseChangeInput, pastTense, type ProposalFacts } from "../src/services/assistant/proposals";
+import { checkProposal } from "../src/services/assistant/check";
+import { askFirstReason, changePlanInput, CHANGE_TOOL_NAME, parseChangeInput, pastTense, type ProposalFacts } from "../src/services/assistant/proposals";
 import { bookedLosses, inverseOf, legDraft, opsFor, stayDraft, StaleChange, type Op } from "../src/services/changesets/ops";
 import { changeSummary, homeShift, undoVersion } from "../src/services/changesets/service";
 import type { StoredChangeSet } from "../src/repositories/changesets";

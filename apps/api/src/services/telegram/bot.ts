@@ -224,7 +224,7 @@ export function createTelegramBot(ctx: Pick<AppContext, "repos" | "config" | "in
       text: config.TELEGRAM_BOT_USERNAME ? text.replace(new RegExp(`@${config.TELEGRAM_BOT_USERNAME}\\b`, "gi"), "").trim() : text,
       images,
       // Applied as the member who linked the chat; if they're a viewer (or left), items wait for an editor.
-      sender: link.userId ? { id: link.userId, name: link.userName, role: link.role } : null,
+      sender: link.userId ? { id: link.userId, name: link.userName, role: link.role, guest: link.userGuest === true } : null,
       trusted: Boolean(link.role),
       // In a group the bot can't tell which member sent it, so an expense waits for whoever paid to accept it.
       payerKnown: !group,

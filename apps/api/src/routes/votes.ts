@@ -124,7 +124,7 @@ export function voteRoutes(app: FastifyInstance, ctx: AppContext) {
   }
 
   /** Nudges members who haven't finished voting, at most once a day each. */
-  app.post("/trips/:id/votes/remind", async (req): Promise<{ sent: number; already: number; unreachable: number }> => {
+  app.post("/trips/:id/votes/remind", { config: { needsAccount: true } }, async (req): Promise<{ sent: number; already: number; unreachable: number }> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     await guards.trip(user, id, "editor");

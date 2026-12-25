@@ -9,11 +9,12 @@ import { useEffect, useRef } from "react";
 import { api } from "@/lib/api";
 import { countStep } from "@/lib/funnel";
 import { useAuth } from "@/lib/auth";
+import { answersRequestId, makeFirstTrip } from "@/lib/first-trip-once";
 import { localToday } from "@/lib/local-date";
 import { saveLikedIdeas } from "@/lib/liked-ideas";
 import { signupTripDraft, tripBody, type NewTripBody } from "@/lib/new-trip";
 import { keys, refreshAfter } from "@/lib/query-keys";
-import { autoPlanDates, claimDraft, draftIdeas, draftTripName, saveDraft, type SignupDraft } from "@/lib/signup-draft";
+import { autoPlanDates, draftIdeas, draftTripName, type SignupDraft } from "@/lib/signup-draft";
 import { START_TRIP_EVENT } from "./new-trip";
 import { Button, Spinner } from "./ui";
 
@@ -100,9 +101,9 @@ export function seedNewTrip(qc: ReturnType<typeof useQueryClient>, id: string, b
 /**
  * Straight after sign-up (or after "Plan a trip" as a guest), when the welcome page's answers are enough to plan from
  * (lib/signup-draft canAutoPlan): makes the first trip from them and opens its setup page, where the planner agent
- * starts on its own. The answers are claimed off this device before the trip is sent (claimDraft), so a reload or a
- * second open tab can't make it twice: a tab that finds them already taken calls `onTaken`. If making it fails, the
- * answers are put back and go to `onFailed`, which opens the new-trip form with them filled in. The card stays up
+ * starts on its own. The answers are taken off this device before the trip is sent (lib/first-trip-once), so a reload
+ * or a second open tab can't make it twice: a tab that finds them already used calls `onTaken`. If making it fails,
+ * the answers are put back and go to `onFailed`, which opens the new-trip form with them filled in. The card stays up
  * until the setup page opens.
  */
 export function FirstTripAutoPlan({
@@ -121,27 +122,27 @@ export function FirstTripAutoPlan({
   const create = useMutation({
     mutationFn: async (claimed: SignupDraft) => {
       const body = tripBody(signupTripDraft(claimed, localToday()));
-      const made = await api<{ id: string; routeId: string }>("/trips", { method: "POST", body });
-      countStep("draft_made");
-      return { body, made };
+      const send = () => api<{ id: string; routeId: string }>("/trips", { method: "POST", body: { ...body, requestId: answersRequestId(claimed) } });
+      const result = await makeFirstTrip(claimed, send, { onlyIfWaiting: true });
+      if (result.outcome === "made") countStep("draft_made");
+      return { body, made: result.outcome === "made" ? result.trip : null };
     },
-    onSuccess: ({ body, made: { id } }, claimed) => {
+    onSuccess: ({ body, made }, claimed) => {
+      if (!made) return onTaken();
+      const { id } = made;
       saveLikedIdeas(id, draftIdeas(claimed));
       seedNewTrip(qc, id, body, me);
       router.replace(`/trips/${id}/setup`);
       refreshAfter(qc, { kind: "tripList" });
     },
-    onError: (_error, claimed) => {
-      saveDraft(claimed);
-      onFailed(claimed);
-    },
+    onError: (_error, claimed) => onFailed(claimed),
   });
   const { mutate } = create;
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    void claimDraft().then((claimed) => (claimed ? mutate(claimed) : onTaken()));
-  }, [mutate, onTaken]);
+    mutate(draft);
+  }, [mutate, draft]);
   const where = draftTripName(draft).replace(/ trip$/, "");
   const dates = autoPlanDates(draft, localToday());
   return (

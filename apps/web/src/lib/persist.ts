@@ -79,12 +79,22 @@ export function snapshot(client: QueryClient, now = Date.now()): DehydratedState
   return { ...state, queries };
 }
 
+/**
+ * A copy is written up to two seconds after a change, so one from the last moments of the visit before can miss the
+ * very last change. Taken as fresh (providers.tsx: 15 seconds), a page reloaded straight after a change or an Undo
+ * would keep showing what was there before it. Copies this new are shown at once and checked with the API.
+ */
+const RECHECK_MS = 60_000;
+
 export async function restore(client: QueryClient, userId: string): Promise<{ savedAt: number } | null> {
   const saved = await readSaved(userId);
   if (!saved) return null;
   // hydrate never overwrites newer answers already in the cache. Answers an older version saved and this one skips
   // stay out.
-  hydrate(client, { ...saved.state, queries: saved.state.queries.filter((q) => !skipped(q.queryKey)) });
+  const queries = saved.state.queries
+    .filter((q) => !skipped(q.queryKey))
+    .map((q) => (Date.now() - q.state.dataUpdatedAt < RECHECK_MS ? { ...q, state: { ...q.state, isInvalidated: true } } : q));
+  hydrate(client, { ...saved.state, queries });
   return { savedAt: saved.savedAt };
 }
 

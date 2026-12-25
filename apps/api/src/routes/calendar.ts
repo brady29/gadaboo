@@ -40,7 +40,7 @@ export function calendarRoutes(app: FastifyInstance, ctx: AppContext) {
   };
 
   /** Whether I have a feed for this trip and what it includes. Never the token. */
-  app.get("/trips/:id/calendar", async (req): Promise<CalendarFeedStatus> => {
+  app.get("/trips/:id/calendar", { config: { needsAccount: true } }, async (req): Promise<CalendarFeedStatus> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const { role } = await guards.trip(user, id, "viewer");
@@ -54,7 +54,7 @@ export function calendarRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Create my feed, or make a new link (the old one stops working). */
-  app.post("/trips/:id/calendar", async (req, reply): Promise<CalendarFeedLink> => {
+  app.post("/trips/:id/calendar", { config: { needsAccount: true } }, async (req, reply): Promise<CalendarFeedLink> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const { role } = await guards.trip(user, id, "viewer");
@@ -68,7 +68,7 @@ export function calendarRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Turn my feed off. */
-  app.delete("/trips/:id/calendar", async (req, reply) => {
+  app.delete("/trips/:id/calendar", { config: { needsAccount: true } }, async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     await guards.trip(user, id, "viewer");

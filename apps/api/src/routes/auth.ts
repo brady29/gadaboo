@@ -19,7 +19,7 @@ import { DEMO_USER_ID } from "../demo";
 import { AppError, badRequest, forbidden, notFound } from "../errors";
 import { newId, nowIso } from "../ids";
 import { providerInfo, resolveBookingProvider } from "../services/booking/provider";
-import { guestsOpen } from "../services/guests/access";
+import { guestsOpen, requireAccount } from "../services/guests/access";
 import { claimGuest } from "../services/guests/service";
 import { verifyTurnstile } from "../services/guests/turnstile";
 
@@ -38,7 +38,7 @@ export function inboxAddressOf(username: string | null | undefined, domain: stri
 export function authRoutes(app: FastifyInstance, ctx: AppContext, options: { turnstileFetch?: typeof fetch } = {}) {
   const { config, repos, auth } = ctx;
   const bookingProvider = providerInfo(resolveBookingProvider(config));
-  const withAddress = (me: Me): Me => ({ ...me, inboxAddress: inboxAddressOf(me.username, config.INBOX_USER_DOMAIN) });
+  const withAddress = (me: Me): Me => ({ ...me, inboxAddress: me.guest ? null : inboxAddressOf(me.username, config.INBOX_USER_DOMAIN) });
 
   /** Tells the web app which sign-in options this deployment offers. */
   app.get("/auth/config", async () => ({
@@ -112,7 +112,7 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext, options: { tur
    * guest's trips, votes, comments, agent threads, change sets, taste quiz and expenses move to the account, and the
    * guest is deleted.
    */
-  app.post("/auth/claim", async (req): Promise<ClaimResult> => {
+  app.post("/auth/claim", { config: { needsAccount: true } }, async (req): Promise<ClaimResult> => {
     const user = ctx.user(req);
     if (user.isDemo) throw forbidden("The demo account can't keep a guest's trips");
     const { guestToken } = ctx.parse(claimBody, req.body);
@@ -153,11 +153,12 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext, options: { tur
 
   /**
    * Lets an external sign-in (whose token may carry no name) set a display name, and anyone choose their username.
-   * A username someone else has is a 409.
+   * A username someone else has is a 409. A username is an email address too, which takes an account.
    */
   app.patch("/me", { config: { demoMessage: "The demo account can't change its profile" } }, async (req) => {
     const user = ctx.user(req);
     const { username, passports, displayCurrency, ...rest } = ctx.parse(updateMeBody, req.body);
+    if (username !== undefined) requireAccount(user, "Sign up to choose a username. It gives you an email address for your bookings.");
     await repos.profiles.set(user.id, { passports, displayCurrency });
     let me = await repos.users.update(user.id, rest);
     if (username !== undefined && username !== me?.username) {

@@ -6,6 +6,7 @@ import {
   type AssistantProposal,
   type AssistantTurn,
   type FoundPlace,
+  type Hotel,
   type Hub,
   type Leg,
   type LegMode,
@@ -13,6 +14,7 @@ import {
   type RouteView,
   type StopView,
   deriveRoute,
+  isPendingId,
 } from "@gadaboo/contracts";
 import {
   addDays,
@@ -21,19 +23,17 @@ import {
   buildItinerary,
   dayDate,
   daysBetween,
-  describeNights as describeNightsRule,
   editImpact,
   listNames,
-  planInsert,
-  planNights,
   safeWebUrl,
   stopDayCount,
   type ArriveMode,
-  type RuleStop,
 } from "@gadaboo/rules";
 import { z } from "zod/v4";
 import { jsonSchemaOf } from "../../ai/json";
 import { isSameIdea } from "../members";
+import { joinNote } from "../changesets/ops";
+import { previewChange, type PreviewFacts } from "../changesets/preview";
 
 /**
  * Changes to the plan (editors only), the pure part: the change_plan and
@@ -124,7 +124,7 @@ export const proposalSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("remove_stop"), stopId: id }).describe("Remove a stop from the route, with its tickets and plans"),
   z
     .object({ kind: z.literal("reorder_stops"), stopIds: z.array(id).min(2).max(100).describe("Every stop id of the route, each once, in the new order") })
-    .describe("Change the order of the stops"),
+    .describe("Change the order of the stops. In a list with add_stop, put this first"),
   z
     .object({
       kind: z.literal("move_nights"),
@@ -192,7 +192,7 @@ const KINDS_TEXT =
 
 export const PROPOSE_DESCRIPTION = `Suggest up to ${ASSISTANT_MAX_PROPOSALS} changes to the trip. This changes nothing: each suggestion becomes a card with Apply and Dismiss buttons for the member, and Apply makes the change as them. ${KINDS_TEXT} Use ids from the snapshot or tool results. Invalid suggestions come back with the reason. Booked tickets and hotels fix their dates: a nights change or new stop that would move one comes back with a trade that keeps it, so suggest the trade unless the member asked to move the booking.`;
 
-export const CHANGE_DESCRIPTION = `Change the trip's plan as the member, through the same checks as the app. Give every change for one request in one call (it is saved, and undone, as one change). Small changes are made straight away and the result says applied: true, with the route as it is now. Some changes always need the member's approval first: removing a stop, removing more than 3 nights, moving a booked ticket or hotel or a must-do, going past the latest return date, another route than the current one (unless the member named it), or more than ${ASSISTANT_MAX_PROPOSALS} changes at once. Those come back as cards with applied: false and the reason, and nothing changes until the member applies them. ${KINDS_TEXT} Use ids from the snapshot or tool results. Invalid changes come back with the reason. Booked tickets and hotels fix their dates: a nights change or new stop that would move one comes back with a trade that keeps it, so make the trade unless the member asked to move the booking.`;
+export const CHANGE_DESCRIPTION = `Change the trip's plan as the member, through the same checks as the app. Give every change for one request in one call (it is saved, and undone, as one change). They are made in the order given, each on the route the ones before it leave, and dates and bookings are judged on the route at the end; if one can't be made, none are, and it comes back with the reason. Small changes are made straight away and the result says applied: true, with the route as it is now. Some changes always need the member's approval first: removing a stop, removing more than 3 nights, moving a booked ticket or hotel or a must-do, going past the latest return date, another route than the current one (unless the member named it), or more than ${ASSISTANT_MAX_PROPOSALS} changes at once. Those come back as cards with applied: false and the reason, and nothing changes until the member applies them. ${KINDS_TEXT} Use ids from the snapshot or tool results. Booked tickets and hotels fix their dates: a nights change or new stop that would move one comes back with a trade that keeps it, so make the trade unless the member asked to move the booking.`;
 
 export const SUGGEST_DESCRIPTION = `This member can't change the plan. When they want a change, write up to ${ASSISTANT_MAX_PROPOSALS} changes with this tool: it changes nothing, and each becomes a card the member can post in trip chat for an editor to apply (in trip chat itself, the cards are posted straight away). ${KINDS_TEXT} Use ids from the snapshot or tool results. Invalid changes come back with the reason.`;
 
@@ -270,13 +270,13 @@ export const parseChangeInput = (input: unknown) =>
 /** What a suggestion is checked against: the route and library as the editor sees them. */
 export interface ProposalFacts {
   view: RouteView;
-  activities: (Pick<LibraryActivity, "id" | "title" | "cityCode" | "cityName"> & { tags?: string[] })[];
+  activities: (Pick<LibraryActivity, "id" | "title" | "cityCode" | "cityName"> & { tags?: string[]; url?: string | null })[];
   /** Known cities by code (upper case). */
-  cities: Map<string, { code: string; name: string }>;
+  cities: PreviewFacts["cities"];
   /** Hubs found for leg ends, by hubKey. */
   hubs: Map<string, Hub>;
   /** The trip's hotels by id, for choose_stay. */
-  hotels?: Map<string, { id: string; name: string; cityCode: string; cityName?: string }>;
+  hotels?: Map<string, Pick<Hotel, "id" | "name" | "cityCode"> & Partial<Hotel>>;
 }
 
 export const hubKind = (mode: LegMode) => (mode === "flight" ? "airport" : "station");
@@ -419,8 +419,8 @@ export function pastTense(summary: string): string {
 
 /** A stop's notes hold at most this many characters (the API's limit). */
 export const NOTES_MAX = 2000;
-/** The stop's notes with one more line. */
-export const joinNote = (notes: string | null | undefined, note: string) => (notes?.trim() ? `${notes.trimEnd()}\n${note}` : note);
+/** The most nights a stop can have (the API's limit). */
+export const NIGHTS_MAX = 120;
 
 export const MUST_DO_TAG = "must-do";
 const isMustDo = (facts: ProposalFacts, activityId: string) => facts.activities.find((a) => a.id === activityId)?.tags?.includes(MUST_DO_TAG) ?? false;
@@ -435,60 +435,7 @@ export function findLeg(view: RouteView, legId: string): { leg: Leg; stop: StopV
   return home ? { leg: home, stop: null } : null;
 }
 
-const movesBookings = (moved: string[]) => `It moves ${listNames(moved)} off ${moved.length === 1 ? "its" : "their"} booked dates.`;
-
-const withNightsRules = (rules: RuleStop[], changes: { stopId: string; nights: number }[]) =>
-  rules.map((r) => {
-    const c = changes.find((x) => x.stopId === r.id);
-    return c ? { ...r, nights: c.nights } : r;
-  });
-
-/** The stops in the order given; stops the order doesn't name (new ones) keep their place after the one before. */
-function reorderRules(rules: RuleStop[], order: string[]): RuleStop[] {
-  const byId = new Map(rules.map((r) => [r.id, r]));
-  const named = order.flatMap((x) => (byId.has(x) ? [byId.get(x)!] : []));
-  const rest = rules.filter((r) => !order.includes(r.id));
-  return [...named, ...rest];
-}
-
-/** Bookings whose dates the edited stops no longer keep. */
-function movedBookings(view: RouteView, after: RuleStop[]): string[] {
-  const { stops, home } = deriveRoute(view).rules;
-  return bookingNames(editImpact(view.trip.startDate, stops, after, home).breaks);
-}
-
-/** The route's stops (as the date rules see them) after a list of checked changes, in order. */
-export function simulateStops(view: RouteView, changes: AssistantChange[], cityName: (code: string) => string = (c) => c): RuleStop[] {
-  let stops: RuleStop[] = deriveRoute(view).rules.stops;
-  changes.forEach((c, i) => {
-    switch (c.kind) {
-      case "set_nights":
-        stops = withNightsRules(stops, [{ stopId: c.stopId, nights: c.nights }]);
-        break;
-      case "move_nights": {
-        const from = stops.find((s) => s.id === c.fromStopId);
-        const to = stops.find((s) => s.id === c.toStopId);
-        if (from && to) stops = withNightsRules(stops, [{ stopId: from.id, nights: Math.max(from.nights - c.nights, 0) }, { stopId: to.id, nights: to.nights + c.nights }]);
-        break;
-      }
-      case "add_stop": {
-        const at = c.afterStopId ? stops.findIndex((s) => s.id === c.afterStopId) + 1 : stops.length;
-        const added: RuleStop = { id: `new-${i}`, nights: c.nights, cityName: cityName(c.cityCode), countryIso: "", countryName: "", visaRule: null };
-        stops = [...stops.slice(0, at), added, ...stops.slice(at)];
-        break;
-      }
-      case "remove_stop":
-        stops = stops.filter((s) => s.id !== c.stopId);
-        break;
-      case "reorder_stops":
-        stops = reorderRules(stops, c.stopIds);
-        break;
-      default:
-        break;
-    }
-  });
-  return stops;
-}
+export const movesBookings = (moved: string[]) => `It moves ${listNames(moved)} off ${moved.length === 1 ? "its" : "their"} booked dates.`;
 
 /** A direct change with more than this many changes always asks first. */
 export const DIRECT_MAX_CHANGES = ASSISTANT_MAX_PROPOSALS;
@@ -507,7 +454,7 @@ const mentions = (question: string, name: string) => name.trim().length > 0 && q
  */
 export function askFirstReason(
   checked: Pick<CheckedProposal, "change" | "risk">[],
-  facts: Pick<ProposalFacts, "view" | "cities">,
+  facts: ProposalFacts,
   context: { currentRouteId: string | null; question: string },
 ): string | null {
   const { view } = facts;
@@ -518,8 +465,7 @@ export function askFirstReason(
   if (touchesRoute && context.currentRouteId && view.route.id !== context.currentRouteId && !mentions(context.question, view.route.name) && !context.question.includes(view.route.id)) {
     return `It changes the route "${view.route.name}", not the current one.`;
   }
-  const changes = checked.map((c) => c.change);
-  const after = simulateStops(view, changes, (code) => facts.cities.get(code.toUpperCase())?.name ?? code);
+  const after = deriveRoute(checked.reduce((now, c) => previewChange(now, c.change, facts), deriveRoute(view).view)).rules.stops;
   const nightsBefore = new Map(view.stops.map((s) => [s.id, s.nights]));
   const removed = after.reduce((sum, s) => sum + Math.max((nightsBefore.get(s.id) ?? s.nights) - s.nights, 0), 0);
   if (removed > DIRECT_MAX_NIGHTS_REMOVED) return `It removes ${plural(removed, "night")}.`;
@@ -534,16 +480,36 @@ export function askFirstReason(
   return null;
 }
 
+/** Why a change can't be made. `already`: the trip is that way as it is, so leaving the change out does no harm. */
+export interface Refusal {
+  reason: string;
+  already?: true;
+}
+
 /**
- * Checks one suggestion against the route and library the editor sees.
- * Returns the exact change Apply will send and the words on the card, or the
- * reason it was dropped (which the model reads).
+ * Checks one suggestion against the route and library in `facts`: the exact
+ * change Apply will send and the words on the card, or the reason it can't be
+ * made (which the model reads). What a list does to the dates as a whole
+ * (booked tickets and hotels) is judged by checkChanges, in check.ts.
  */
-export function checkProposal(p: ProposalInput, facts: ProposalFacts): CheckedProposal | { reason: string } {
+export function checkFit(p: ProposalInput, facts: ProposalFacts): CheckedProposal | Refusal {
   const { view } = facts;
   const routeBound = { routeId: view.route.id, version: view.route.version };
-  const stopOf = (stopId: string) => view.stops.find((s) => s.id === stopId);
-  const noStop = (stopId: string) => ({ reason: `There is no stop ${stopId} on the route "${view.route.name}" (${view.route.id}).` });
+  // Stops and ideas that changes before this one add have no id the model could know, so none can be named.
+  const newStops = view.stops.filter((s) => isPendingId(s.id)).map((s) => s.city.name);
+  const stopOf = (stopId: string) => (isPendingId(stopId) ? undefined : view.stops.find((s) => s.id === stopId));
+  const activityOf = (activityId: string) => (isPendingId(activityId) ? undefined : facts.activities.find((a) => a.id === activityId));
+  const noStop = (stopId: string) => ({
+    reason:
+      `There is no stop ${stopId} on the route "${view.route.name}" (${view.route.id}).` +
+      (newStops.length ? ` ${listNames(newStops)}, which this list adds, can only be changed in another call, once it has an id.` : ""),
+  });
+  const noActivity = (activityId: string) => ({
+    reason:
+      `There is no activity ${activityId} in this trip.` +
+      (facts.activities.some((a) => isPendingId(a.id)) ? " An idea this list adds can only be planned in another call, once it has an id." : ""),
+  });
+  const tooLong = (cityName: string) => ({ reason: `${cityName} can't have more than ${NIGHTS_MAX} nights.` });
   const city = (cityCode: string) => facts.cities.get(cityCode.toUpperCase());
 
   switch (p.kind) {
@@ -557,7 +523,8 @@ export function checkProposal(p: ProposalInput, facts: ProposalFacts): CheckedPr
         if (!url) return { reason: "url must be a public https link." };
       }
       const dup = facts.activities.find((a) => a.cityCode === c.code && isSameIdea(a, { title, url }));
-      if (dup) return { reason: `"${dup.title}" is already an idea in ${c.name} (activity id ${dup.id}). Suggest plan_activity to plan it instead.` };
+      if (dup && isPendingId(dup.id)) return { reason: `This list already adds "${dup.title}" to ${c.name}'s ideas.`, already: true };
+      if (dup) return { already: true, reason: `"${dup.title}" is already an idea in ${c.name} (activity id ${dup.id}). Suggest plan_activity to plan it instead.` };
       const tags = [...new Set((p.tags ?? []).map((t) => t.trim().toLowerCase()).filter((t) => t.length <= 24 && TAG.test(t)))];
       return {
         kind: p.kind,
@@ -572,8 +539,8 @@ export function checkProposal(p: ProposalInput, facts: ProposalFacts): CheckedPr
     case "plan_activity": {
       const stop = stopOf(p.stopId);
       if (!stop) return noStop(p.stopId);
-      const activity = facts.activities.find((a) => a.id === p.activityId);
-      if (!activity) return { reason: `There is no activity ${p.activityId} in this trip.` };
+      const activity = activityOf(p.activityId);
+      if (!activity) return noActivity(p.activityId);
       if (activity.cityCode !== stop.city.code) {
         return { reason: `${activity.title} is in ${activity.cityName}, but stop ${stop.id} is ${stop.city.name}. Plan it at a stop in ${activity.cityName}.` };
       }
@@ -585,7 +552,7 @@ export function checkProposal(p: ProposalInput, facts: ProposalFacts): CheckedPr
         (p.day === undefined || p.day === current.day) &&
         (p.startTime === undefined || p.startTime === current.startTime) &&
         (p.durationMin === undefined || p.durationMin === current.durationMin);
-      if (same) return { reason: `${activity.title} is already planned in ${stop.city.name}${current.day ? ` on day ${current.day}` : ""}${current.startTime ? ` at ${current.startTime}` : ""}.` };
+      if (same) return { already: true, reason: `${activity.title} is already planned in ${stop.city.name}${current.day ? ` on day ${current.day}` : ""}${current.startTime ? ` at ${current.startTime}` : ""}.` };
       const date = p.day ? addDays(stop.arrive, p.day - 1) : null;
       const dayIndex = date ? (buildItinerary(view.stops, view.homeLegs).days.find((d) => d.date === date)?.index ?? null) : null;
       return {
@@ -616,29 +583,12 @@ export function checkProposal(p: ProposalInput, facts: ProposalFacts): CheckedPr
     case "set_nights": {
       const stop = stopOf(p.stopId);
       if (!stop) return noStop(p.stopId);
-      if (stop.nights === p.nights) return { reason: `${stop.city.name} already has ${plural(p.nights, "night")}.` };
-      // Booked tickets and hotels fix their dates: protect them unless the member asked to move them.
-      const { stops: rules, home } = deriveRoute(view).rules;
-      const plan = planNights(view.trip.startDate, rules, stop.id, p.nights - stop.nights, home);
-      const moved = bookingNames(plan.shift.impact.breaks);
-      if (moved.length && !p.moveBookings) {
-        const trade = plan.trades[0];
-        const other = trade && view.stops.find((s) => s.id === trade.withStopId);
-        return {
-          reason:
-            `That would move ${listNames(moved)} off ${moved.length === 1 ? "its" : "their"} booked dates. ` +
-            (trade && other
-              ? `To keep every booking, suggest it together with set_nights for ${other.city.name} (${other.id}) to ${trade.changes.find((c) => c.stopId === other.id)!.nights} (${describeNightsRule(rules, trade.changes)}). `
-              : "No trade with another stop keeps every booking. ") +
-            "Only suggest moving the booking if the member asked for that, and then set moveBookings: true.",
-        };
-      }
+      if (stop.nights === p.nights) return { reason: `${stop.city.name} already has ${plural(p.nights, "night")}.`, already: true };
       return {
         kind: p.kind,
         change: { kind: "set_nights", stopId: stop.id, nights: p.nights },
-        summary: describeNights(stop.city.name, stop.nights, p.nights) + (moved.length ? ` (moves ${listNames(moved)} off ${moved.length === 1 ? "its" : "their"} booked dates)` : ""),
+        summary: describeNights(stop.city.name, stop.nights, p.nights),
         ...routeBound,
-        ...(moved.length ? { risk: movesBookings(moved) } : {}),
       };
     }
 
@@ -647,35 +597,11 @@ export function checkProposal(p: ProposalInput, facts: ProposalFacts): CheckedPr
       if (!c) return { reason: `There is no city ${p.cityCode.toUpperCase()}.` };
       const after = p.afterStopId ? stopOf(p.afterStopId) : null;
       if (p.afterStopId && !after) return noStop(p.afterStopId);
-      const { stops: rules, home } = deriveRoute(view).rules;
-      const position = after ? view.stops.indexOf(after) + 1 : view.stops.length;
-      const plan = planInsert<RuleStop>(
-        view.trip.startDate,
-        rules,
-        // Anchors only need the dates; the country matters for visa checks, which this doesn't run.
-        { id: "new", nights: p.nights, cityName: c.name, countryIso: "", countryName: "", visaRule: null },
-        position,
-        home,
-      );
-      const moved = bookingNames(plan.impact.breaks);
-      if (moved.length && !p.moveBookings) {
-        const trade = plan.trades[0];
-        const other = trade && view.stops.find((s) => s.id === trade.withStopId);
-        return {
-          reason:
-            `Adding ${plural(p.nights, "night")} in ${c.name} there would move ${listNames(moved)} off ${moved.length === 1 ? "its" : "their"} booked dates. ` +
-            (trade && other
-              ? `To keep every booking, also suggest set_nights for ${other.city.name} (${other.id}) to ${other.nights - p.nights}. `
-              : "No single stop can give up the nights without moving a booking. ") +
-            "Only suggest moving the booking if the member asked for that, and then set moveBookings: true.",
-        };
-      }
       return {
         kind: p.kind,
         change: { kind: "add_stop", cityCode: c.code, afterStopId: after?.id ?? null, nights: p.nights },
-        summary: describeAddStop(c.name, p.nights, after ? after.city.name : null) + (moved.length ? ` (moves ${listNames(moved)} off ${moved.length === 1 ? "its" : "their"} booked dates)` : ""),
+        summary: describeAddStop(c.name, p.nights, after ? after.city.name : null),
         ...routeBound,
-        ...(moved.length ? { risk: movesBookings(moved) } : {}),
       };
     }
 
@@ -706,7 +632,7 @@ export function checkProposal(p: ProposalInput, facts: ProposalFacts): CheckedPr
       const number = p.number?.trim() || null;
       const day = p.departAt?.slice(0, 10);
       if (number && stop.legs.some((l) => l.number === number && (!day || (l.departAt ?? "").startsWith(day)))) {
-        return { reason: `${number} is already on the way to ${stop.city.name}.` };
+        return { already: true, reason: `${number} is already on the way to ${stop.city.name}.` };
       }
       return {
         kind: p.kind,
@@ -741,20 +667,25 @@ export function checkProposal(p: ProposalInput, facts: ProposalFacts): CheckedPr
     }
 
     case "reorder_stops": {
+      if (newStops.length) {
+        return {
+          reason:
+            `This list adds ${listNames(newStops)}, which has no id to put in the order yet. ` +
+            "Put reorder_stops before add_stop in the list, with the stops already on the route: add_stop's afterStopId then says where the new one goes.",
+        };
+      }
       const current = view.stops.map((s) => s.id);
       const given = new Set(p.stopIds);
       if (given.size !== p.stopIds.length || given.size !== current.length || !current.every((sid) => given.has(sid))) {
         return { reason: `stopIds must list every stop of the route exactly once, in the new order: ${current.join(", ")}.` };
       }
-      if (p.stopIds.every((sid, i) => sid === current[i])) return { reason: "The stops are already in that order." };
-      const moved = movedBookings(view, reorderRules(deriveRoute(view).rules.stops, p.stopIds));
+      if (p.stopIds.every((sid, i) => sid === current[i])) return { reason: "The stops are already in that order.", already: true };
       const names = view.stops.map((s) => ({ id: s.id, cityName: s.city.name }));
       return {
         kind: p.kind,
         change: { kind: "reorder_stops", stopIds: [...p.stopIds] },
-        summary: describeReorder(names, p.stopIds) + (moved.length ? ` (moves ${listNames(moved)} off ${moved.length === 1 ? "its" : "their"} booked dates)` : ""),
+        summary: describeReorder(names, p.stopIds),
         ...routeBound,
-        ...(moved.length ? { risk: movesBookings(moved) } : {}),
       };
     }
 
@@ -766,24 +697,12 @@ export function checkProposal(p: ProposalInput, facts: ProposalFacts): CheckedPr
       if (from.id === to.id) return { reason: "fromStopId and toStopId are the same stop." };
       const n = p.nights ?? 1;
       if (from.nights < n) return { reason: `${from.city.name} has only ${plural(from.nights, "night")}.` };
-      const changes = [
-        { stopId: from.id, nights: from.nights - n },
-        { stopId: to.id, nights: to.nights + n },
-      ];
-      const moved = movedBookings(view, withNightsRules(deriveRoute(view).rules.stops, changes));
-      if (moved.length && !p.moveBookings) {
-        return {
-          reason:
-            `That would move ${listNames(moved)} off ${moved.length === 1 ? "its" : "their"} booked dates. ` +
-            "Only move the booking if the member asked for that, and then set moveBookings: true.",
-        };
-      }
+      if (to.nights + n > NIGHTS_MAX) return tooLong(to.city.name);
       return {
         kind: p.kind,
         change: { kind: "move_nights", fromStopId: from.id, toStopId: to.id, nights: n },
-        summary: describeMoveNights(n, from.city.name, to.city.name) + (moved.length ? ` (moves ${listNames(moved)} off ${moved.length === 1 ? "its" : "their"} booked dates)` : ""),
+        summary: describeMoveNights(n, from.city.name, to.city.name),
         ...routeBound,
-        ...(moved.length ? { risk: movesBookings(moved) } : {}),
       };
     }
 
@@ -792,7 +711,7 @@ export function checkProposal(p: ProposalInput, facts: ProposalFacts): CheckedPr
       if (!stop) return noStop(p.stopId);
       const note = p.arriveNote?.trim() || undefined;
       if (stop.arriveMode === p.arriveMode && (note === undefined || note === (stop.arriveNote ?? ""))) {
-        return { reason: `The group already gets to ${stop.city.name} by ${MODE_LABEL[p.arriveMode]}.` };
+        return { already: true, reason: `The group already gets to ${stop.city.name} by ${MODE_LABEL[p.arriveMode]}.` };
       }
       return {
         kind: p.kind,
@@ -819,8 +738,8 @@ export function checkProposal(p: ProposalInput, facts: ProposalFacts): CheckedPr
     case "schedule_activity": {
       const stop = stopOf(p.stopId);
       if (!stop) return noStop(p.stopId);
-      const activity = facts.activities.find((a) => a.id === p.activityId);
-      if (!activity) return { reason: `There is no activity ${p.activityId} in this trip.` };
+      const activity = activityOf(p.activityId);
+      if (!activity) return noActivity(p.activityId);
       if (activity.cityCode !== stop.city.code) {
         return { reason: `${activity.title} is in ${activity.cityName}, but stop ${stop.id} is ${stop.city.name}. Plan it at a stop in ${activity.cityName}.` };
       }
@@ -837,7 +756,7 @@ export function checkProposal(p: ProposalInput, facts: ProposalFacts): CheckedPr
       const current = stop.planned.find((a) => a.id === activity.id);
       const same =
         current && day === current.day && (p.startTime === undefined || p.startTime === current.startTime) && (p.durationMin === undefined || p.durationMin === current.durationMin);
-      if (same) return { reason: `${activity.title} is already planned in ${stop.city.name} on day ${day}${current.startTime ? ` at ${current.startTime}` : ""}.` };
+      if (same) return { already: true, reason: `${activity.title} is already planned in ${stop.city.name} on day ${day}${current.startTime ? ` at ${current.startTime}` : ""}.` };
       const date = addDays(stop.arrive, day - 1);
       const dayIndex = buildItinerary(view.stops, view.homeLegs).days.find((d) => d.date === date)?.index ?? null;
       return {
@@ -898,7 +817,7 @@ export function checkProposal(p: ProposalInput, facts: ProposalFacts): CheckedPr
       if (!hotel) return { reason: `There is no hotel ${p.hotelId} in this trip.` };
       if (hotel.cityCode !== stop.city.code) return { reason: `${hotel.name} is in ${hotel.cityName ?? hotel.cityCode}, not ${stop.city.name}.` };
       const mine = stop.stays.find((st) => st.hotel.id === hotel.id);
-      if (mine?.status === "chosen" || mine?.status === "booked") return { reason: `${hotel.name} is already ${mine.status} for ${stop.city.name}.` };
+      if (mine?.status === "chosen" || mine?.status === "booked") return { already: true, reason: `${hotel.name} is already ${mine.status} for ${stop.city.name}.` };
       const booked = stop.stays.find((st) => st.status === "booked" && st.hotel.id !== hotel.id);
       return {
         kind: p.kind,
@@ -913,7 +832,7 @@ export function checkProposal(p: ProposalInput, facts: ProposalFacts): CheckedPr
       const stop = stopOf(p.stopId);
       if (!stop) return noStop(p.stopId);
       const note = p.note.trim();
-      if ((stop.notes ?? "").split("\n").some((line) => line.trim() === note)) return { reason: `${stop.city.name}'s notes already say that.` };
+      if ((stop.notes ?? "").split("\n").some((line) => line.trim() === note)) return { reason: `${stop.city.name}'s notes already say that.`, already: true };
       if (joinNote(stop.notes, note).length > NOTES_MAX) return { reason: `${stop.city.name}'s notes are full (${NOTES_MAX} characters).` };
       return { kind: p.kind, change: { kind: "add_note", stopId: stop.id, note }, summary: describeNote(stop.city.name, note), ...routeBound };
     }

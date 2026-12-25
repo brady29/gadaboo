@@ -226,6 +226,11 @@ export type Change =
   | { kind: "handy"; tripId: string }
   /** My passports: the entry checks on every Route I see are worked out for them. */
   | { kind: "passports" }
+  /**
+   * Nobody was listening for a while (the live stream ended and has opened again), so any live change may have been
+   * missed. `routeIds`: the Trip's Routes this device knows of; other Trips' haven't changed for it.
+   */
+  | { kind: "missed"; tripId: string; routeIds: readonly string[] }
   /** My own taste answers, which show in every Trip I am on. */
   | { kind: "taste" };
 
@@ -306,9 +311,25 @@ function table(change: Change): QueryKey[] {
       return [keys.handy(change.tripId)];
     case "passports":
       return [keys.all.routes, keys.all.compares, keys.all.trips, keys.all.todos];
+    case "missed":
+      return missedKeys(change.tripId, change.routeIds);
     case "taste":
       return [keys.all.tripTastes];
   }
+}
+
+/** What a live change can turn into (see useTripLive), apart from chat, which carries its message with it. */
+const LIVE_KINDS = ["route", "trip", "members", "idea", "stayOptions", "booking", "inbox", "expenses", "todos", "history", "groupVotes", "packing", "documents", "handy"] as const;
+
+/** All that a live change could have refreshed, taken from the rules above so the two can't drift apart. */
+function missedKeys(tripId: string, routeIds: readonly string[]): QueryKey[] {
+  const swept: QueryKey[] = [keys.all.routes, keys.all.libraries];
+  return [
+    ...routeIds.flatMap((id) => [keys.route(id), keys.library(id)]),
+    ...LIVE_KINDS.flatMap((kind) => table({ kind, tripId })).filter((key) => !swept.some((k) => same(k, key))),
+    keys.chat(tripId),
+    keys.chatUnread(tripId),
+  ];
 }
 
 const same = (a: QueryKey, b: QueryKey) => JSON.stringify(a) === JSON.stringify(b);

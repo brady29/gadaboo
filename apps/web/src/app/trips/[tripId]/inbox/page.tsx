@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useRef, useState } from "react";
 import { useConfirm } from "@/components/confirm";
+import { openSignUp } from "@/components/guest";
 import { MapsLink } from "@/components/maps-link";
 import { PlaceLinks } from "@/components/place-links";
 import { BoardHeader, BoardStat, RequireAuth } from "@/components/shell";
@@ -415,6 +416,18 @@ function PasteBox({ tripId, linksOnly, canEdit }: { tripId: string; linksOnly: b
   );
 }
 
+/** Linking a chat or an account needs a Gadaboo account, so a guest gets this in the panel and nothing is asked of the API. */
+function GuestLinkNote({ app }: { app: string }) {
+  return (
+    <p className="text-sm text-ink-soft">
+      <button className="font-medium text-ink underline underline-offset-2" onClick={openSignUp}>
+        Sign up
+      </button>{" "}
+      to send things here from {app}. Everything you planned comes with you.
+    </p>
+  );
+}
+
 /**
  * The Instagram bot: each member messages Gadaboo's Instagram account once
  * with their code, then shares Reels and posts to it, captions and all.
@@ -422,8 +435,8 @@ function PasteBox({ tripId, linksOnly, canEdit }: { tripId: string; linksOnly: b
 function InstagramPanel({ tripId }: { tripId: string }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const ready = useAuth().status === "signedIn";
-  const q = useQuery({ queryKey: keys.instagram(tripId), queryFn: () => api<InstagramStatus>(`/trips/${tripId}/instagram`), enabled: ready });
+  const { status, isGuest } = useAuth();
+  const q = useQuery({ queryKey: keys.instagram(tripId), queryFn: () => api<InstagramStatus>(`/trips/${tripId}/instagram`), enabled: status === "signedIn" && !isGuest });
   const set = (data: InstagramStatus) => qc.setQueryData(keys.instagram(tripId), data);
   const newCode = useMutation({
     mutationFn: () => api<InstagramStatus>(`/trips/${tripId}/instagram/code`, { method: "POST" }),
@@ -451,7 +464,7 @@ function InstagramPanel({ tripId }: { tripId: string }) {
         </svg>
         Share from Instagram
       </div>
-      {q.isPending ? <Spinner /> : null}
+      {isGuest ? <GuestLinkNote app="Instagram" /> : q.isPending ? <Spinner /> : null}
       {t && !t.enabled ? (
         <p className="text-sm text-ink-soft" data-testid="instagram-off">
           Not available yet: Gadaboo&apos;s Instagram account isn&apos;t connected. Once it is, you can send Reels to it straight from Instagram, and
@@ -511,8 +524,8 @@ function InstagramPanel({ tripId }: { tripId: string }) {
 function TelegramPanel({ tripId }: { tripId: string }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const ready = useAuth().status === "signedIn";
-  const q = useQuery({ queryKey: keys.telegram(tripId), queryFn: () => api<TelegramStatus>(`/trips/${tripId}/telegram`), enabled: ready });
+  const { status, isGuest } = useAuth();
+  const q = useQuery({ queryKey: keys.telegram(tripId), queryFn: () => api<TelegramStatus>(`/trips/${tripId}/telegram`), enabled: status === "signedIn" && !isGuest });
   const set = (data: TelegramStatus) => qc.setQueryData(keys.telegram(tripId), data);
   const newCode = useMutation({
     mutationFn: () => api<TelegramStatus>(`/trips/${tripId}/telegram/code`, { method: "POST" }),
@@ -548,7 +561,7 @@ function TelegramPanel({ tripId }: { tripId: string }) {
         </svg>
         Share from Telegram
       </div>
-      {q.isPending ? <Spinner /> : null}
+      {isGuest ? <GuestLinkNote app="Telegram" /> : q.isPending ? <Spinner /> : null}
       {t && !t.enabled ? (
         <p className="text-sm text-ink-soft" data-testid="telegram-off">
           Not available yet: Gadaboo&apos;s Telegram bot isn&apos;t connected. Once it is, you can add it to your group chat and share reels and links there,

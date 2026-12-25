@@ -308,7 +308,7 @@ export function createInstagramBot(ctx: Pick<AppContext, "repos" | "config" | "i
       linkTitles,
       images,
       // Applied as the member who linked the account; if they're a viewer (or left), items wait for an editor.
-      sender: link.userId ? { id: link.userId, name: link.userName, role: link.role } : null,
+      sender: link.userId ? { id: link.userId, name: link.userName, role: link.role, guest: link.userGuest === true } : null,
       trusted: Boolean(link.role),
       // A direct message is one person, so they paid for a receipt they send.
       payerKnown: true,

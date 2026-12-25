@@ -46,7 +46,9 @@ export async function movePersonInLedger(repos: Pick<Repositories, "expenses">, 
   for (let round = 0; round < 5; round++) {
     let stale = false;
     for (const e of await repos.expenses.list(tripId)) {
-      if (e.paidBy !== guestId && !e.shares.some((s) => s.personId === guestId)) continue;
+      // Someone in the split for nothing has no share, but is still named in it.
+      const inSplit = !e.split ? [] : e.split.mode === "equal" ? e.split.people : (e.split.mode === "shares" ? e.split.weights : e.split.amounts).map((x) => x.personId);
+      if (e.paidBy !== guestId && !e.shares.some((s) => s.personId === guestId) && !inSplit.includes(guestId)) continue;
       // If both were in the split, their shares add up.
       const merged = new Map<string, number>();
       for (const s of e.shares) {

@@ -112,23 +112,6 @@ export function saveDraft(draft: SignupDraft, now = Date.now()) {
 
 export const clearDraft = () => storage.set(KEY, null);
 
-/**
- * Takes the draft off this device and hands it back, or null when it is gone. When the browser has Web Locks, it
- * does this under a lock that every tab of the app shares, so if two tabs both loaded the draft, only one of them gets
- * it (and only one makes a trip from it). Without Web Locks it reads and clears in one step, which narrows the window
- * to almost nothing.
- */
-export async function claimDraft(): Promise<SignupDraft | null> {
-  const take = () => {
-    const draft = loadDraft();
-    if (draft) clearDraft();
-    return draft;
-  };
-  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
-  if (!locks) return take();
-  return locks.request(`${KEY}.claim`, take);
-}
-
 /** With no start date given, the first trip starts this many days out: far enough to plan, near enough to feel real. */
 export const PENCILLED_LEAD_DAYS = 56;
 /** With only "home by" given, the pencilled start is this many days before it (or today, when that is sooner). */

@@ -103,8 +103,9 @@ export async function deleteAccount(
     await filesGone(log, () => files?.remove(fileId));
   }
   await repos.account.unassign(userId);
-  await repos.account.forgetShown(userId);
-  // Who made an idea or a to-do is only an id by now; it goes too.
+  await repos.account.forgetIds(userId);
+  // Who made an idea or a to-do, undid a change or shared a link is only an id by now; it goes too.
+  await repos.guests.moveNamed(userId, "deleted");
   await repos.guests.moveCreatedBy(userId, "deleted");
   await repos.account.remove(userId);
   return result;

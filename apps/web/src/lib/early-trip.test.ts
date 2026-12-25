@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./api";
-import { EMPTY_DRAFT, type SignupDraft } from "./signup-draft";
+import { EMPTY_DRAFT, loadDraft, saveDraft, type SignupDraft } from "./signup-draft";
 
 const api = vi.hoisted(() => vi.fn());
 vi.mock("./api", async (real) => ({ ...(await real<typeof import("./api")>()), api }));
@@ -77,6 +77,23 @@ describe("starting the trip before there is an account", () => {
     void claimEarlyTrip(early);
     await vi.waitFor(() => expect(api).toHaveBeenLastCalledWith("/auth/claim", { method: "POST", body: { guestToken: "guest-token" } }));
     expect(await readyEarlyTrip()).toEqual(early);
+  });
+
+  it("is opened while the saved answers are still the ones it was made from", async () => {
+    await startEarlyTrip(draft, guest);
+    saveDraft(draft);
+    expect(await readyEarlyTrip()).toMatchObject({ answers: expect.any(String), token: "guest-token" });
+    expect(calls().some((c) => c.startsWith("DELETE"))).toBe(false);
+  });
+
+  it("is thrown away when an answer was changed after it started, and the new answers stay", async () => {
+    await startEarlyTrip(draft, guest);
+    const { tripId } = heldEarlyTrip()!;
+    saveDraft({ ...draft, travellers: 7 });
+    expect(await readyEarlyTrip()).toBeNull();
+    expect(heldEarlyTrip()).toBeNull();
+    expect(calls()).toContain(`DELETE /trips/${tripId} guest-token`);
+    expect(loadDraft()?.travellers).toBe(7);
   });
 
   it("is only gone for good when the guest is, not when the claim is turned away for now", () => {

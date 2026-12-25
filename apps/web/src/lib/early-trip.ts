@@ -1,7 +1,7 @@
 import { api, ApiError, storage } from "./api";
 import { localToday } from "./local-date";
 import { signupTripDraft, tripBody } from "./new-trip";
-import type { SignupDraft } from "./signup-draft";
+import { loadDraft, parseDraft, type SignupDraft } from "./signup-draft";
 
 /*
  * A head start on the first trip. When someone signed out answers the last question, their trip is made and its
@@ -28,7 +28,8 @@ const SETTLE_MS = 8_000;
 /** How long planning has to be refused in: a refusal is quick, and a plan that was taken on answers in a minute. */
 const REFUSED_MS = 1_500;
 
-const answersOf = (draft: SignupDraft) => JSON.stringify({ ...draft, savedAt: 0 });
+/** The answers as this device would read them back, so the ones on screen and the ones saved compare as equal. */
+const answersOf = (draft: SignupDraft) => JSON.stringify({ ...parseDraft(JSON.stringify({ ...draft, savedAt: Date.now() })), savedAt: 0 });
 
 /** The trip this device started early, if there is one. */
 export function heldEarlyTrip(now = Date.now()): EarlyTrip | null {
@@ -116,10 +117,20 @@ export async function settleEarlyTrip(ms = SETTLE_MS): Promise<void> {
   }
 }
 
-/** The trip that was started early, once any start still on its way has settled; null when there is none. It stays held. */
+/**
+ * The trip that was started early, once any start still on its way has settled; null when there is none. It stays held.
+ * One whose answers were changed afterwards (and never finished again) isn't the trip they asked for any more: it is
+ * thrown away, and the answers on the device stay to make the right one from.
+ */
 export async function readyEarlyTrip(): Promise<EarlyTrip | null> {
   await settleEarlyTrip();
-  return heldEarlyTrip();
+  const held = heldEarlyTrip();
+  const saved = loadDraft();
+  if (!held || !saved || held.answers === answersOf(saved)) return held;
+  holdEarlyTrip(null);
+  // Left behind, it goes with its guest (the daily clean-up).
+  await discard(held).catch(() => undefined);
+  return null;
 }
 
 /**

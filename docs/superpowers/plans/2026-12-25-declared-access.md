@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - No route changes who may call it. Refusals come in this order: 401, then the demo and guest blocks, then 404 for a stranger, then 403 for too low a role, then whatever the handler checks.
-- About 14 guarded handlers check something before their guard today, so two answers change, both for someone refused either way. Where the id is in the body or the query, a stranger who also sends a bad body gets 404, not 400. Where a feature is off (`chat.ts`, `booking-checkout.ts`, `seed.ts`), someone below the route's role gets 403, not the feature's 404. Nothing else changes, and a test in Task 1 pins both.
+- About 14 guarded handlers check something before their guard today. For a declared route the guard now answers first, so some answers change, each for someone refused either way. Where the handler validated the body or the query first, a stranger gets 404 and a Member with too low a role gets 403, where both got 400. That covers a bad body, an id too long for the schema, and a bad city code on `GET /cities/:code/areas`. A missing id is reported before any other bad field. Where a feature is off (`chat.ts`, `booking-checkout.ts`, `seed.ts`), someone below the route's role gets 403, not the feature's 404. Nothing else changes, and tests pin each kind.
 - A stranger gets 404, never 403, so ids can't be probed.
 - A second check inside a handler (the Idea is in the same Trip as the Stop) stays where it is.
 - `ctx.guards` stays for those second checks and for services.

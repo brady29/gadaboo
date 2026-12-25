@@ -69,7 +69,7 @@ One test reads the route table. It fails when a route declares nothing. It sends
 
 Roles don't change. A second guard in a handler (the Idea must be in the same Trip as the Stop) stays in the handler.
 
-About 14 guarded handlers do something before their guard today, so two answers change, both for someone who is refused either way. Where the id is in the body or the query, a stranger who also sends a bad body is told 404, not 400. Where a feature is switched off (chat, bookings, seed), someone below the route's role is told 403, not the feature's 404. When `from` finds no id the answer is 400 with the field named, as now.
+About 14 guarded handlers do something before their guard today. For a declared route the guard answers first, so some answers change, each for someone who is refused either way. Where the handler validated the body or the query first, a stranger is told 404 and a Member with too low a role is told 403, where both were told 400. Where a feature is switched off (chat, bookings, seed), someone below the route's role is told 403, not the feature's 404. When `from` finds no id the answer is 400 with that field named, before any other bad field.
 
 Approaches:
 1. **Declare in route config, enforce in the app's hook (picked).** It follows `demoMessage` and `needsAccount`, and handlers barely change.

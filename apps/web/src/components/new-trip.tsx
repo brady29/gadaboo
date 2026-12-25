@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { answersRequestId, dropAnswers, makeFirstTrip, newRequestId, useTripMadeElsewhere } from "@/lib/first-trip-once";
 import { answeredTaste, useMyTaste } from "@/lib/taste-quiz";
 import {
   MAX_MUST_DOS,
@@ -39,13 +40,13 @@ import {
   type Place,
 } from "@/lib/new-trip";
 import { addSeedIdeas, clearSeed, ideasFrom, savePendingIdeas, seedPlacesLine, seedPrefill } from "@/lib/seed";
-import { clearDraft, type SignupDraft } from "@/lib/signup-draft";
+import type { SignupDraft } from "@/lib/signup-draft";
 import { TasteQuizDialog } from "./taste-quiz";
 import { keys } from "@/lib/queries";
 import { routeHref } from "@/lib/routes";
 import { cad, forGroup } from "./budget-panel";
 import { CityField } from "./city-field";
-import { Button, ErrorNote, Input, Label } from "./ui";
+import { Button, ButtonLink, ErrorNote, Input, Label } from "./ui";
 import { CityGuideBadge } from "./city-guide";
 import { refreshAfter } from "@/lib/query-keys";
 
@@ -341,26 +342,46 @@ export function NewTripWizard({
   const rough = roughEstimate(draft);
   const budgetSlider = budgetRange(draft);
 
+  // The welcome page's answers make one trip (lib/first-trip-once). When another tab has made it, the form says so and
+  // keeps what is filled in; from then on it is an ordinary form, for a second trip if they want one.
+  const answers = fromDraft ? signup : null;
+  const usedFor = useTripMadeElsewhere(answers);
+  // Set from the press until the page changes, or the trip isn't made: a second press sends nothing.
+  const sent = useRef(false);
+  // Kept until this form's trip is made, so pressing Create again after a lost answer can't make a second one.
+  const [requestId] = useState(newRequestId);
   const create = useMutation({
     mutationFn: async () => {
-      const made = await api<{ id: string; routeId: string; setup?: string }>("/trips", { method: "POST", body: tripBody(draft) });
+      const body = { ...tripBody(draft), requestId: answers && !usedFor ? answersRequestId(answers) : requestId };
+      const send = () => api<{ id: string; routeId: string; setup?: string }>("/trips", { method: "POST", body });
+      const result = answers && !usedFor ? await makeFirstTrip(answers, send) : { outcome: "made" as const, trip: await send() };
+      if (result.outcome !== "made") return null;
+      const made = result.trip;
       // The places from the link become ideas: after setup when Gadaboo plans the trip, otherwise now.
       if (seedIdeas) {
         if (plan) savePendingIdeas(made.id, seedIdeas);
         else void addSeedIdeas(made.id, seedIdeas).catch(() => undefined);
       }
       if (seed) clearSeed();
-      // The welcome page's answers have done their job.
-      if (signup) clearDraft();
       return made;
     },
-    onSuccess: ({ id, routeId }) => {
+    onSuccess: (made) => {
       refreshAfter(qc, { kind: "tripList" });
+      if (!made) {
+        sent.current = false;
+        return;
+      }
+      const { id, routeId } = made;
       if (plan && isGuest && mine.data && !mine.data.asked) setQuizThen(`/trips/${id}/setup`);
       else if (plan) router.push(`/trips/${id}/setup`);
       else router.push(ready.length ? routeHref(id, routeId) : `/trips/${id}`);
     },
+    onError: () => {
+      sent.current = false;
+    },
   });
+  // Once the trip is made its page is on the way, which can take a moment.
+  const creating = create.isPending || Boolean(create.data);
 
   const last = STEPS.length - 1;
   const go = (n: number) => setStep(Math.max(0, Math.min(last, n)));
@@ -413,7 +434,10 @@ export function NewTripWizard({
         e.preventDefault();
         if (step < last) {
           if (tripOk) go(step + 1);
-        } else create.mutate();
+        } else if (!sent.current) {
+          sent.current = true;
+          create.mutate();
+        }
       }}
     >
       <ol className="flex gap-1 overflow-x-auto border-b border-line px-3 py-2.5 sm:px-4" aria-label="Steps">
@@ -447,7 +471,7 @@ export function NewTripWizard({
               type="button"
               className="shrink-0 text-xs font-semibold text-sky underline-offset-2 hover:underline"
               onClick={() => {
-                clearDraft();
+                dropAnswers();
                 setFromDraft(false);
                 setDraft(withoutSignup);
               }}
@@ -750,6 +774,14 @@ export function NewTripWizard({
         ) : null}
       </div>
 
+      {usedFor && !creating ? (
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-line bg-paper px-4 py-3 text-sm sm:px-5" role="status" data-testid="answers-used">
+          <p className="min-w-0 flex-1 basis-64">I already made a trip from these answers in another tab. I&apos;ve kept what you filled in here, in case you want a second trip.</p>
+          <ButtonLink href={`/trips/${usedFor}`} size="sm">
+            Open that trip
+          </ButtonLink>
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-3 sm:px-5">
         {step > 0 ? (
           <Button variant="ghost" onClick={() => go(step - 1)}>
@@ -761,14 +793,16 @@ export function NewTripWizard({
             Next: {STEPS[step + 1]!.title}
           </Button>
         ) : (
-          <Button type="submit" variant="primary" disabled={create.isPending || !tripOk}>
-            {create.isPending
+          <Button type="submit" variant="primary" disabled={creating || !tripOk}>
+            {creating
               ? "Creating…"
-              : plan
-                ? "Create trip and set it up"
-                : ready.length
-                  ? `Create trip and draft a route (${ready.length} must-do${ready.length === 1 ? "" : "s"})`
-                  : "Create trip"}
+              : usedFor
+                ? "Create another trip"
+                : plan
+                  ? "Create trip and set it up"
+                  : ready.length
+                    ? `Create trip and draft a route (${ready.length} must-do${ready.length === 1 ? "" : "s"})`
+                    : "Create trip"}
           </Button>
         )}
         {step > 0 && step < last && tripOk ? (

@@ -39,9 +39,10 @@ export function tripsRepository(db: GraphClient) {
         /** The quiz answers as JSON, when the trip was made with them. */
         setupAnswers?: string | null;
       },
+      /** Worked out from the request, when it says which one it is; the unique constraints then stop a second trip. */
+      ids?: { id: string; routeId: string },
     ) {
-      const id = newId("trip");
-      const routeId = newId("rt");
+      const { id, routeId } = ids ?? { id: newId("trip"), routeId: newId("rt") };
       await db.query(q("trips/create"), {
         userId,
         id,
@@ -127,8 +128,8 @@ export function tripsRepository(db: GraphClient) {
 
     /**
      * Deletes the trip and everything in it: routes, stops and tickets, its library, expenses, to-dos, inbox,
-     * invites, chats and feeds. One statement that locks what it deletes first, so it is all or nothing even while trip
-     * setup or a friend is writing to the trip.
+     * invites, chats and feeds, change sets and share links (./ownership.ts has the whole list). One statement that
+     * locks what it deletes first, so it is all or nothing even while trip setup or a friend is writing to the trip.
      */
     async remove(tripId: string) {
       await db.query(q("trips/delete"), { tripId, now: nowIso() });

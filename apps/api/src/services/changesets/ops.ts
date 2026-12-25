@@ -1,6 +1,5 @@
-import type { AssistantChange, FoundPlace, HubRef, Leg, LegMode, LegStatus, RouteView, StayStatus, StopView } from "@gadaboo/contracts";
+import { arriveModeFor, type AssistantChange, type FoundPlace, type HubRef, type Leg, type LegMode, type LegStatus, type RouteView, type StayStatus, type StopView } from "@gadaboo/contracts";
 import type { ArriveMode } from "@gadaboo/rules";
-import { joinNote } from "../assistant/proposals";
 
 /**
  * Change sets, the pure part. A change the agent makes runs as a list of
@@ -90,7 +89,8 @@ export type Op =
   | { op: "plan"; stopId: string; activityId: string; when: PlanWhen }
   | { op: "unplan"; stopId: string; activityId: string }
   /** stopId null: a ticket home. */
-  | { op: "add_leg"; routeId: string; stopId: string | null; leg: LegFields; seq?: number }
+  /** `was`: the id the ticket had before it was removed, so later operations in the same undo still find it. */
+  | { op: "add_leg"; routeId: string; stopId: string | null; leg: LegFields; seq?: number; was?: string }
   | { op: "patch_leg"; legId: string; fields: LegPatchFields }
   | { op: "delete_leg"; legId: string }
   | { op: "set_stay"; stopId: string; hotelId: string; stay: Omit<StaySnapshot, "hotelId"> }
@@ -99,12 +99,23 @@ export type Op =
   /** Undoes a new idea, but only while no one has voted on, commented on or planned it since. */
   | { op: "remove_activity"; tripId: string; activityId: string; title: string; comments: number };
 
-/** A change that no longer fits the route as it is now. */
+/** A change that doesn't fit the route it is made on. The message is for the member. */
 export class StaleChange extends Error {}
+
+/** The stop's notes with one more line. */
+export const joinNote = (notes: string | null | undefined, note: string) => (notes?.trim() ? `${notes.trimEnd()}\n${note}` : note);
 
 const stopOf = (view: RouteView | null, stopId: string): StopView => {
   const stop = view?.stops.find((s) => s.id === stopId);
-  if (!stop) throw new StaleChange(`Stop ${stopId} is no longer on the route.`);
+  if (!stop) throw new StaleChange("That stop isn't on the route.");
+  return stop;
+};
+
+/** The stop an activity is planned at, which must have the day asked for. */
+const stopWithDay = (view: RouteView | null, stopId: string, day: number | undefined): StopView => {
+  const stop = stopOf(view, stopId);
+  const days = Math.max(stop.nights, 1);
+  if (day && day > days) throw new StaleChange(`${stop.city.name} has only ${days} ${days === 1 ? "day" : "days"} on this route.`);
   return stop;
 };
 
@@ -123,7 +134,7 @@ export function opsFor(change: AssistantChange, view: RouteView | null, tripId: 
       return [
         {
           op: "plan",
-          stopId: change.stopId,
+          stopId: stopWithDay(view, change.stopId, change.day).id,
           activityId: change.activityId,
           when: {
             ...(change.day !== undefined ? { day: change.day } : {}),
@@ -136,7 +147,7 @@ export function opsFor(change: AssistantChange, view: RouteView | null, tripId: 
       return [
         {
           op: "plan",
-          stopId: change.stopId,
+          stopId: stopWithDay(view, change.stopId, change.day).id,
           activityId: change.activityId,
           when: {
             day: change.day,
@@ -152,7 +163,7 @@ export function opsFor(change: AssistantChange, view: RouteView | null, tripId: 
     case "add_stop": {
       const id = routeId();
       const at = change.afterStopId ? view!.stops.findIndex((s) => s.id === change.afterStopId) : -1;
-      if (change.afterStopId && at < 0) throw new StaleChange(`Stop ${change.afterStopId} is no longer on the route.`);
+      if (change.afterStopId && at < 0) throw new StaleChange("The stop it goes after isn't on the route.");
       return [{ op: "add_stop", routeId: id, cityCode: change.cityCode, nights: change.nights, position: change.afterStopId ? at + 1 : view!.stops.length }];
     }
     case "add_leg":
@@ -182,13 +193,13 @@ export function opsFor(change: AssistantChange, view: RouteView | null, tripId: 
     case "reorder_stops": {
       const id = routeId();
       const now = new Set(view!.stops.map((s) => s.id));
-      if (now.size !== change.stopIds.length || !change.stopIds.every((s) => now.has(s))) throw new StaleChange("The route's stops changed.");
+      if (now.size !== change.stopIds.length || !change.stopIds.every((s) => now.has(s))) throw new StaleChange("The new order doesn't list every stop on the route once.");
       return [{ op: "order", routeId: id, stopIds: change.stopIds }];
     }
     case "move_nights": {
       const from = stopOf(view, change.fromStopId);
       const to = stopOf(view, change.toStopId);
-      if (from.nights < change.nights) throw new StaleChange(`${from.city.name} has fewer nights now.`);
+      if (from.nights < change.nights) throw new StaleChange(`${from.city.name} has only ${from.nights} ${from.nights === 1 ? "night" : "nights"}.`);
       return [
         {
           op: "nights",
@@ -301,24 +312,32 @@ export function legsLosingPrivate(op: Op, view: RouteView | null): string[] {
 export interface InverseExtra {
   /** The activity a create_activity made. */
   createdActivityId?: string;
+  /** The stop an add_stop or restore_stop made. */
+  createdStopId?: string;
+  /** The ticket an add_leg made. */
+  createdLegId?: string;
   /** Booking references and seats of legs the operation deletes. */
   privates?: Map<string, { bookingRef?: string | null; seat?: string | null }>;
 }
 
-const newStopId = (before: RouteView | null, after: RouteView | null) => {
-  const was = new Set((before?.stops ?? []).map((s) => s.id));
-  return after?.stops.find((s) => !was.has(s.id))?.id ?? null;
-};
+/** Adding or removing a stop's ticket can change how the group gets there: what sets that back, when it did. */
+function arriveModeBack(before: RouteView | null, after: RouteView | null, stopId: string | null, readded?: Leg): Op[] {
+  const was = before?.stops.find((s) => s.id === stopId)?.arriveMode;
+  const now = after?.stops.find((s) => s.id === stopId)?.arriveMode;
+  if (!stopId || !was) return [];
+  return was !== (now ?? was) || (readded && was !== arriveModeFor(readded.mode)) ? [{ op: "patch_stop", stopId, fields: { arriveMode: was } }] : [];
+}
 
-const newLegId = (before: RouteView | null, after: RouteView | null, stopId: string | null) => {
-  const legsOf = (v: RouteView | null) => (stopId ? (v?.stops.find((s) => s.id === stopId)?.legs ?? []) : (v?.homeLegs ?? []));
-  const was = new Set(legsOf(before).map((l) => l.id));
-  return legsOf(after).find((l) => !was.has(l.id))?.id ?? null;
-};
+/** The operation with the ids of tickets put back under a new id swapped in. */
+export function withNewLegIds(op: Op, renamed: ReadonlyMap<string, string>): Op {
+  return "legId" in op && renamed.has(op.legId) ? { ...op, legId: renamed.get(op.legId)! } : op;
+}
 
 /**
  * What undoes one operation: worked out from the route just before it ran
- * (`before`) and, for things it created, just after (`after`).
+ * (`before`) and just after (`after`), and the ids of what it created
+ * (`extra`), never guessed from the two: someone else may have added
+ * something in between.
  */
 export function inverseOf(op: Op, before: RouteView | null, after: RouteView | null, extra: InverseExtra = {}): Op[] {
   switch (op.op) {
@@ -336,10 +355,8 @@ export function inverseOf(op: Op, before: RouteView | null, after: RouteView | n
       return [{ op: "patch_stop", stopId: stop.id, fields }];
     }
     case "add_stop":
-    case "restore_stop": {
-      const id = newStopId(before, after);
-      return id ? [{ op: "delete_stop", stopId: id }] : [];
-    }
+    case "restore_stop":
+      return extra.createdStopId ? [{ op: "delete_stop", stopId: extra.createdStopId }] : [];
     case "delete_stop": {
       const i = before?.stops.findIndex((s) => s.id === op.stopId) ?? -1;
       if (!before || i < 0) return [];
@@ -363,10 +380,8 @@ export function inverseOf(op: Op, before: RouteView | null, after: RouteView | n
       const was = before?.stops.find((s) => s.id === op.stopId)?.planned.find((a) => a.id === op.activityId);
       return was ? [{ op: "plan", stopId: op.stopId, activityId: op.activityId, when: { day: was.day ?? null, startTime: was.startTime ?? null, durationMin: was.durationMin ?? null } }] : [];
     }
-    case "add_leg": {
-      const id = newLegId(before, after, op.stopId);
-      return id ? [{ op: "delete_leg", legId: id }] : [];
-    }
+    case "add_leg":
+      return extra.createdLegId ? [{ op: "delete_leg", legId: extra.createdLegId }, ...arriveModeBack(before, after, op.stopId)] : [];
     case "patch_leg": {
       const found = findLeg(before, op.legId);
       if (!found) return [];
@@ -379,7 +394,10 @@ export function inverseOf(op: Op, before: RouteView | null, after: RouteView | n
     case "delete_leg": {
       const found = findLeg(before, op.legId);
       if (!found || !before) return [];
-      return [{ op: "add_leg", routeId: before.route.id, stopId: found.stopId, leg: legFields(found.leg, extra.privates?.get(found.leg.id)), seq: found.leg.seq }];
+      return [
+        { op: "add_leg", routeId: before.route.id, stopId: found.stopId, leg: legFields(found.leg, extra.privates?.get(found.leg.id)), seq: found.leg.seq, was: found.leg.id },
+        ...arriveModeBack(before, after, found.stopId, found.leg),
+      ];
     }
     case "set_stay":
     case "delete_stay": {

@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 import { BoardHeader, RequireAuth } from "@/components/shell";
+import { openSignUp } from "@/components/guest";
 import { useToast } from "@/components/toast";
 import { UsernameForm } from "@/components/username";
 import { Button, ErrorNote, Select, Spinner } from "@/components/ui";
@@ -101,6 +102,14 @@ function MyInbox() {
             <p className="text-sm text-ink-soft">Personal email addresses aren&apos;t set up on this Gadaboo yet. Use the address on each trip&apos;s inbox page.</p>
           ) : me?.isDemo ? (
             <p className="text-sm text-ink-soft">The demo account can&apos;t have an address. Make your own account to get one.</p>
+          ) : me?.guest ? (
+            <p className="text-sm text-ink-soft">
+              An address comes with an account.{" "}
+              <button className="font-medium text-ink underline underline-offset-2" onClick={openSignUp}>
+                Sign up
+              </button>{" "}
+              to get one, and everything you planned comes with you.
+            </p>
           ) : me?.username && !changing ? (
             <>
               <div className="flex items-center gap-2 rounded-xl border border-line bg-paper p-2 pl-3">

@@ -10,6 +10,9 @@ export const IDLE_MS = 15 * 60_000;
 export const FIRST_RETRY_MS = 2000;
 export const LONGEST_RETRY_MS = 30_000;
 
+/** A stream open this long was a working connection; one that ends sooner is still finding its feet. */
+export const STEADY_MS = LONGEST_RETRY_MS;
+
 export interface Listening {
   /** The page has gone, or the trip has. */
   stopped: boolean;
@@ -36,3 +39,10 @@ export function nextRetry(backoff: number, soon: boolean): { wait: number; backo
   if (soon) return { wait: 0, backoff };
   return { wait: backoff, backoff: Math.min(backoff * 2, LONGEST_RETRY_MS) };
 }
+
+/**
+ * The backoff once a stream that was open for `openMs` has ended. Only one that held starts it over: every opening
+ * catches up on what was missed, so a connection that opens and drops, again and again, must not do so every
+ * 2 seconds.
+ */
+export const backoffAfter = (backoff: number, openMs: number) => (openMs >= STEADY_MS ? FIRST_RETRY_MS : backoff);

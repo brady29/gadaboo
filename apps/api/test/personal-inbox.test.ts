@@ -1,5 +1,6 @@
-import type { InboxItem, InboxMessage, InboxResult, LedgerView, Me, RouteView, UserInboxResult, UsernameCheck } from "@gadaboo/contracts";
+import type { AuthToken, InboxItem, InboxMessage, InboxResult, LedgerView, Me, RouteView, UserInboxResult, UsernameCheck } from "@gadaboo/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createRepositories } from "../src/repositories";
 import type { Extracted, InboxReader } from "../src/services/inbox/reader";
 import type { Mailer } from "../src/services/reminders/mailer";
 import { client, signIn, startHarness, type Harness } from "./harness";
@@ -79,6 +80,7 @@ beforeAll(async () => {
       INBOX_UNVERIFIED_DAILY_LIMIT: "2",
       INBOX_TRIP_UNVERIFIED_DAILY_LIMIT: "1",
       PUBLIC_WEB_URL: "https://app.test",
+      AI_GUEST_READS: "2",
     },
   });
   owner = await signIn(h.app, "Mail Owner");
@@ -177,6 +179,43 @@ describe("mail to your own address", () => {
     const count = (await tripInbox()).length;
     expect((await post(mail({ ToFull: [{ Email: `nobody.here@${DOMAIN}` }] }))).status).toBe(200);
     expect((await tripInbox()).length).toBe(count);
+  });
+});
+
+describe("a guest", () => {
+  const newGuest = async () => {
+    const { token, user } = (await h.app.inject({ method: "POST", url: "/auth/guest", payload: {} })).json() as AuthToken;
+    return { id: user.id, api: client(h.app, token) };
+  };
+
+  it("can't choose a username, which would be an email address, but can still set a name", async () => {
+    const g = await newGuest();
+    const res = await g.api.patch("/me", { username: "guest.name", name: "Changed too" });
+    expect([res.status, res.body.error.code]).toEqual([403, "sign_up_needed"]);
+    expect((await g.api.get<Me>("/me")).body).toMatchObject({ name: "Guest", username: null, inboxAddress: null });
+    expect((await g.api.patch<Me>("/me", { name: "Sol" })).body.name).toBe("Sol");
+  });
+
+  it("who chose one before that has no address, and mail to it is dropped", async () => {
+    const g = await newGuest();
+    await createRepositories(h.db).users.setUsername(g.id, "early.guest");
+    expect((await g.api.get<Me>("/me")).body).toMatchObject({ username: "early.guest", inboxAddress: null });
+    next = { items: [] };
+    expect((await post(mail({ ToFull: [{ Email: `early.guest@${DOMAIN}` }] }))).status).toBe(200);
+    expect((await g.api.get<UserInboxResult>("/me/inbox")).body).toMatchObject({ address: null, messages: [] });
+  });
+
+  it("reads their trip's Inbox out of the guests' allowance, not the members'", async () => {
+    const g = await newGuest();
+    const trip = (await g.api.post<{ id: string }>("/trips", { name: "Guest trip", startDate: "2028-03-01" })).body.id;
+    next = { items: [] };
+    const paste = () => g.api.post(`/trips/${trip}/inbox`, { text: "Booking confirmed" });
+    for (let i = 0; i < 2; i++) expect((await paste()).status).toBe(201);
+    const over = await paste();
+    expect(over.status).toBe(429);
+    expect(over.body.error).toMatchObject({ code: "ai_limit", details: { kind: "read", limit: 2 } });
+    // A member still has theirs.
+    expect((await owner.api.post(`/trips/${peru}/inbox`, { text: "Booking confirmed" })).status).toBe(201);
   });
 });
 

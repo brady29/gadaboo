@@ -36,6 +36,15 @@ describe("what goes stale after each kind of change", () => {
     ["expenses on a Trip", { kind: "expenses", tripId: T }, [["expenses", T]]],
     ["expenses sent from the outbox", { kind: "expenses" }, [["expenses"]]],
     ["todos", { kind: "todos", tripId: T }, [["todos", T]]],
+    [
+      "whatever happened while nobody was listening",
+      { kind: "missed", tripId: T, routeIds: [R, "r2"] },
+      [
+        ["route", R], ["library", R], ["route", "r2"], ["library", "r2"], ["trip", T], ["compare"], ["bookings"], ["graph"], ["hotels"], ["trips"],
+        ["trip-tastes", T], ["trip-activities"], ["areas"], ["booking-records", T], ["inbox", T], ["instagram", T], ["expenses", T], ["todos", T],
+        ["changesets", T], ["chat", T], ["chat-unread", T],
+      ],
+    ],
     ["my taste answers", { kind: "taste" }, [["trip-tastes"]]],
   ];
 

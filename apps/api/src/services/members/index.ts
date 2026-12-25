@@ -29,6 +29,7 @@ import {
   type LegPrivate,
   type LibraryActivity,
   type RouteView,
+  type StayStatus,
   type StopView,
   type TripDetail,
 } from "@gadaboo/contracts";
@@ -193,16 +194,16 @@ export interface MemberSession {
   restoreStop(routeId: string, position: number, stop: StopRestoreDraft, at: At): Promise<UpdatedRoute & { stopId: string; missingIdeas: string[] }>;
   /**
    * existed: the stop (or the trip home) already has a leg with that number on that day; nothing is written. With
-   * `evenIfSame` the leg is always added (putting back one that was removed).
+   * `evenIfSame` the leg is always added (putting back one that was removed). legId: the leg added, or that one.
    */
-  addLeg(target: LegTarget, leg: LegDraft, at: At, options?: { evenIfSame?: boolean }): Promise<UpdatedRoute & { existed: boolean }>;
+  addLeg(target: LegTarget, leg: LegDraft, at: At, options?: { evenIfSame?: boolean }): Promise<UpdatedRoute & { existed: boolean; legId: string }>;
   /** Changes a leg's fields. A leg already gone is "not_found". */
   patchLeg(target: LegTarget, legId: string, patch: LegPatchDraft, at: At): Promise<UpdatedRoute>;
   /**
    * Finds the hotel (or adds it, in the named Area, found or added), then puts it on the stop. existed: the stop
-   * already has it booked, or at that status; nothing is changed.
+   * already has it booked, or at that status; nothing is changed. previousStatus: how the stop had it just before.
    */
-  setStay(stopId: string, hotel: HotelDraft, stay: StayDraft, at: At): Promise<UpdatedRoute & { existed: boolean }>;
+  setStay(stopId: string, hotel: HotelDraft, stay: StayDraft, at: At): Promise<UpdatedRoute & { existed: boolean; hotelId: string; previousStatus: StayStatus | null }>;
   /** Puts a hotel the Trip already has on a stop at a status (shortlisted, chosen, booked). */
   putStay(stopId: string, hotelId: string, stay: StayDraft, at: At): Promise<UpdatedRoute>;
   /** Plans an idea at a stop. Planning needs no version; given one, the route must still be at it. */
@@ -340,6 +341,12 @@ export function createMemberActions(ctx: MemberActionsContext) {
       }
     }
 
+    /** A POST that adds a Stop or Leg: the route after it, and the new one's id. */
+    async function create(url: string, body: object): Promise<{ view: RouteView; id: string }> {
+      const { result, id } = await repos.routes.creating(() => send<RouteView>("POST", url, body));
+      return { view: result, id };
+    }
+
     const written = (view: RouteView): UpdatedRoute => ({ view, version: view.route.version });
 
     /** The route a leg target is on. */
@@ -408,15 +415,15 @@ export function createMemberActions(ctx: MemberActionsContext) {
           const stopIds: string[] = [];
           for (const stop of layout.stops) {
             const body: z.input<typeof addStopBody> = { cityCode: stop.cityCode, nights: stop.nights, arriveMode: stop.arriveMode, version: next.route.version };
-            const before = new Set(next.stops.map((s) => s.id));
             try {
-              next = await send<RouteView>("POST", `/routes/${enc(routeId)}/stops`, body);
+              const added = await create(`/routes/${enc(routeId)}/stops`, body);
+              next = added.view;
+              stopIds.push(added.id);
             } catch (e) {
               // The first stop's conflict is retried as any write's is; a later one means someone wrote in between.
               if (stopIds.length) throw new Midway(e);
               throw e;
             }
-            stopIds.push(next.stops.find((s) => !before.has(s.id))!.id);
           }
           return { ...written(next), stopIds };
         });
@@ -497,9 +504,11 @@ export function createMemberActions(ctx: MemberActionsContext) {
               ...(position !== undefined ? { position } : {}),
               version,
             };
-            const before = new Set(view.stops.map((s) => s.id));
-            const next = await send<RouteView>("POST", `/routes/${enc(routeId)}/stops`, body);
-            return { ...written(next), stop: next.stops.find((s) => !before.has(s.id))! };
+            const added = await create(`/routes/${enc(routeId)}/stops`, body);
+            const stop = added.view.stops.find((s) => s.id === added.id);
+            // Taken off again before the route was read back.
+            if (!stop) throw stopGone();
+            return { ...written(added.view), stop };
           }),
         );
       },
@@ -559,15 +568,11 @@ export function createMemberActions(ctx: MemberActionsContext) {
 
       restoreStop(routeId, position, stop, at) {
         return act(async () => {
-          const added = await onRoute(routeId, at, async (view, version) => {
+          const added = await onRoute(routeId, at, (_view, version) => {
             const body: z.input<typeof addStopBody> = { cityCode: stop.cityCode, nights: stop.nights, position, arriveMode: stop.arriveMode, version };
-            const before = new Set(view.stops.map((s) => s.id));
-            const next = await send<RouteView>("POST", `/routes/${enc(routeId)}/stops`, body);
-            const stopId = next.stops.find((s) => !before.has(s.id))?.id;
-            if (!stopId) throw new MemberActionError("conflict", "The route changed while the stop was put back.", { currentVersion: next.route.version });
-            return { view: next, stopId };
+            return create(`/routes/${enc(routeId)}/stops`, body);
           });
-          const { stopId } = added;
+          const stopId = added.id;
           let current = added.view;
           const missingIdeas: string[] = [];
           try {
@@ -621,9 +626,10 @@ export function createMemberActions(ctx: MemberActionsContext) {
             if (!legs) throw stopGone();
             const day = (leg.departAt ?? "").slice(0, 10);
             const same = leg.number && !options?.evenIfSame ? legs.find((l) => l.number === leg.number && (!day || (l.departAt ?? "").startsWith(day))) : undefined;
-            if (same) return { ...written(view), existed: true };
+            if (same) return { ...written(view), existed: true, legId: same.id };
             const body: z.input<typeof createLegBody> = { ...leg, version };
-            return { ...written(await send<RouteView>("POST", legUrl(target), body)), existed: false };
+            const added = await create(legUrl(target), body);
+            return { ...written(added.view), existed: false, legId: added.id };
           }),
         );
       },
@@ -666,9 +672,10 @@ export function createMemberActions(ctx: MemberActionsContext) {
           const status = stay.status ?? "shortlist";
           return onRoute(routeId, at, async (view, version) => {
             const existing = view.stops.find((s) => s.id === stopId)?.stays.find((s) => s.hotel.id === id);
-            if (existing && (existing.status === "booked" || existing.status === status)) return { ...written(view), existed: true };
+            const which = { hotelId: id, previousStatus: existing?.status ?? null };
+            if (existing && (existing.status === "booked" || existing.status === status)) return { ...written(view), existed: true, ...which };
             const body: z.input<typeof stayBody> = { ...stay, version };
-            return { ...written(await send<RouteView>("PUT", `/stops/${enc(stopId)}/stays/${enc(id)}`, body)), existed: false };
+            return { ...written(await send<RouteView>("PUT", `/stops/${enc(stopId)}/stays/${enc(id)}`, body)), existed: false, ...which };
           });
         });
       },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FIRST_RETRY_MS, LONGEST_RETRY_MS, mayConnect, nextRetry, retriesAfterEnd } from "./live-policy";
+import { backoffAfter, FIRST_RETRY_MS, LONGEST_RETRY_MS, mayConnect, nextRetry, retriesAfterEnd, STEADY_MS } from "./live-policy";
 
 describe("the live stream's retry timing", () => {
   it("waits 2 seconds first, then twice as long each time, up to 30 seconds", () => {
@@ -12,6 +12,12 @@ describe("the live stream's retry timing", () => {
     }
     expect(waits).toEqual([2000, 4000, 8000, 16_000, 30_000, 30_000, 30_000]);
     expect(backoff).toBe(LONGEST_RETRY_MS);
+  });
+
+  it("starts over at 2 seconds only after a stream that held, so one that keeps dropping is tried ever more slowly", () => {
+    expect(backoffAfter(16_000, STEADY_MS)).toBe(FIRST_RETRY_MS);
+    expect(backoffAfter(16_000, STEADY_MS - 1)).toBe(16_000);
+    expect(backoffAfter(16_000, 0)).toBe(16_000);
   });
 
   it("reconnects at once when you came back before the stream had closed, and keeps the backoff where it was", () => {

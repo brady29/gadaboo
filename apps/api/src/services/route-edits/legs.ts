@@ -10,6 +10,27 @@ import type { VersionedContext, Write, Written } from "./index";
 /** A new Leg's body once the schema has filled in the status when it was left out. */
 type NewLeg = Omit<z.output<typeof createLegBody>, "version">;
 
+/** The Leg as the repository takes it, at a Stop or home. */
+function newLeg(id: string, seq: number, body: NewLeg) {
+  return {
+    id,
+    seq,
+    mode: body.mode,
+    status: body.status,
+    from: body.from.id,
+    to: body.to.id,
+    operator: body.operator ?? null,
+    number: body.number ?? null,
+    departAt: body.departAt ?? null,
+    arriveAt: body.arriveAt ?? null,
+    durationMin: body.durationMin ?? null,
+    priceCad: body.priceCad ?? null,
+    bookingRef: body.bookingRef ?? null,
+    seat: body.seat ?? null,
+    freeCancelUntil: body.freeCancelUntil ?? null,
+  };
+}
+
 /**
  * Writes to the Legs at a Stop and the Legs home. The role and the schema are checked before any of these run
  * (`index.ts`). Each keeps its own order of checks: adding a Leg tells a stale version before an unknown Hub, and
@@ -41,23 +62,7 @@ export function createLegWrites({ repos, load }: Pick<AppContext, "repos"> & { l
       const saved = await repos.routes.addLeg(
         stopId,
         version,
-        {
-          id: legId,
-          seq,
-          mode: body.mode,
-          status: body.status,
-          from: body.from.id,
-          to: body.to.id,
-          operator: body.operator ?? null,
-          number: body.number ?? null,
-          departAt: body.departAt ?? null,
-          arriveAt: body.arriveAt ?? null,
-          durationMin: body.durationMin ?? null,
-          priceCad: body.priceCad ?? null,
-          bookingRef: body.bookingRef ?? null,
-          seat: body.seat ?? null,
-          freeCancelUntil: body.freeCancelUntil ?? null,
-        },
+        newLeg(legId, seq, body),
         isLast ? arriveModeFor(body.mode) : stop.arriveMode,
       );
       if (saved !== null && !isLast) {
@@ -78,23 +83,7 @@ export function createLegWrites({ repos, load }: Pick<AppContext, "repos"> & { l
       await requireHubs([body.from, body.to]);
       const maxSeq = stored.homeLegs.reduce((m, l) => Math.max(m, l.seq), -1);
       const legId = newId("lg");
-      const saved = await repos.routes.addHomeLeg(routeId, version, {
-        id: legId,
-        seq: maxSeq + 1,
-        mode: body.mode,
-        status: body.status,
-        from: body.from.id,
-        to: body.to.id,
-        operator: body.operator ?? null,
-        number: body.number ?? null,
-        departAt: body.departAt ?? null,
-        arriveAt: body.arriveAt ?? null,
-        durationMin: body.durationMin ?? null,
-        priceCad: body.priceCad ?? null,
-        bookingRef: body.bookingRef ?? null,
-        seat: body.seat ?? null,
-        freeCancelUntil: body.freeCancelUntil ?? null,
-      });
+      const saved = await repos.routes.addHomeLeg(routeId, version, newLeg(legId, maxSeq + 1, body));
       return { saved: saved !== null, added: legId };
     },
 

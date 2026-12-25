@@ -17,6 +17,7 @@ import { ChatIcon, StarIcon, ThumbDownIcon, ThumbUpIcon } from "./icons";
 import { PlaceEditor } from "./place-editor";
 import { PlaceLinks } from "./place-links";
 import { SwapIcon, usePulse } from "./motion";
+import { StrongVotes } from "./strong-votes";
 import { ActionMenu, Button, ErrorNote, Input, Label, Select, Spinner, Tag } from "./ui";
 
 function Comments({ activityId, canComment }: { activityId: string; canComment: boolean }) {

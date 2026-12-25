@@ -557,7 +557,7 @@ function TelegramPanel({ tripId }: { tripId: string }) {
         <>
           <p className="text-sm text-ink-soft">
             Add the bot to your group chat, or message it, and share reels, TikToks and links from any app. In a group it only reads messages with a link,
-            a command, or a mention, and it replies with what it added.
+            a command, or a mention, and it replies with what it added. Send <code className="font-mono">/vote</code> to vote on the trip&apos;s ideas right in the chat.
           </p>
           {t.code ? (
             <div className="flex flex-wrap items-center gap-2">

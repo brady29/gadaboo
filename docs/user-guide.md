@@ -50,6 +50,10 @@ Want to try another version? **New route**, in **All routes** on the trip home, 
 
 **Gadaboo Taste** is a feed of ideas from the whole trip (pick a city at the top to see only its ideas): scroll through them and vote each one up or down with the arrows on the right, which takes you to the next one, or press the star for **Must do**. Swipe sideways for more photos and clips; clips play with sound, and the speaker turns it off. Votes and short comments work everywhere an idea appears. **Explore → Activities** lists every idea with filters; tick one to plan it on a stop.
 
+Each person has three **Must do** votes in a city and one veto for the whole trip. A veto keeps an idea out of the plan, and nobody sees who used it. On the trip's **Home**, **Decide together** shows who has voted and lets an editor remind the rest or set a 24-hour deadline. The same card has a poll for dates everyone can do, a poll for where to go, and a private limit on what each person can spend.
+
+When the votes are in, open the **Itinerary** and press **Plan our days**. I put the favourites on days near each other, around opening hours, daylight and meals, and tell you why anything was left out. You look it over before it's saved, and I never move what you planned yourselves.
+
 Seen something on TikTok or Instagram? Share it to the trip's **Inbox** (send a Reel to Gadaboo's Instagram account, forward an email, upload a photo, or add the Telegram bot to the group chat) and it becomes an idea in the right city. To link your Instagram, open **Inbox → Share from Instagram** and message Gadaboo's account the code it shows, once.
 
 ## 7. Know what it costs

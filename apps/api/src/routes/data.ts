@@ -20,7 +20,7 @@ export function dataRoutes(app: FastifyInstance, ctx: AppContext) {
    * The Data page's read model: sources with licences and attribution, counts, freshness and the latest quality
    * results. Public (no sign-in): it holds no trip data, and it carries the attribution the licences require.
    */
-  app.get("/data/sources", async (): Promise<DataSourcesResponse> => {
+  app.get("/data/sources", { config: { access: "public" } }, async (): Promise<DataSourcesResponse> => {
     return { ...(await ctx.repos.data.sources()), notes: NOTES };
   });
 
@@ -28,19 +28,19 @@ export function dataRoutes(app: FastifyInstance, ctx: AppContext) {
    * What the publishers have now, to set beside the versions loaded: apart from the sources, so a slow publisher never
    * holds up the page. Asked at most once a day (services/releases). Public like the rest of the page.
    */
-  app.get("/data/releases", async (): Promise<DataReleasesResponse> => ({ releases: await ctx.releases.current() }));
+  app.get("/data/releases", { config: { access: "public" } }, async (): Promise<DataReleasesResponse> => ({ releases: await ctx.releases.current() }));
 
   /**
    * Photos and clips on idea cards, for the Data page: of the ideas looked up so far, how many have any. Counts only,
    * across every trip; public like the rest of the page.
    */
-  app.get("/data/media", async (): Promise<MediaCoverage> => ctx.repos.media.coverage());
+  app.get("/data/media", { config: { access: "public" } }, async (): Promise<MediaCoverage> => ctx.repos.media.coverage());
 
   /**
    * Recommendations in use, for the Data page: of the suggestions members were shown in the last 180 days, how many
    * they voted up or planned. Counts only, across every trip; public like the rest of the page.
    */
-  app.get("/data/recommendations", async (): Promise<OnlineRecommendationMetrics> => {
+  app.get("/data/recommendations", { config: { access: "public" } }, async (): Promise<OnlineRecommendationMetrics> => {
     const since = new Date(Date.now() - 180 * 86_400_000).toISOString();
     return onlineMetrics(await ctx.repos.recommend.onlineOutcomes(since), since.slice(0, 10));
   });
@@ -51,7 +51,7 @@ export function dataRoutes(app: FastifyInstance, ctx: AppContext) {
    * few minutes: it is many small counter reads.
    */
   let cached: { at: number; value: AiUsageMetrics } | null = null;
-  app.get("/data/ai", async (): Promise<AiUsageMetrics> => {
+  app.get("/data/ai", { config: { access: "public" } }, async (): Promise<AiUsageMetrics> => {
     if (cached && Date.now() - cached.at < 5 * 60_000) return cached.value;
     const stats = await ctx.ai.answers(FEATURES, DAYS);
     const value: AiUsageMetrics = { days: DAYS, provider: chooseProvider(ctx.config), features: stats.filter((s) => s.answers > 0).map(featureUsage) };

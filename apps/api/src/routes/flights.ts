@@ -11,15 +11,14 @@ import { flightHops } from "../services/flights/service";
  * them (viewers included, the demo account too); only the daily job writes.
  */
 export function flightRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { repos, guards, flights } = ctx;
+  const { repos, flights } = ctx;
 
   /** Price history, the latest window of nearby dates and the booking signal for one flight leg. */
-  app.get("/legs/:id/flight-prices", async (req): Promise<FlightPriceHistory> => {
-    const user = ctx.user(req);
+  app.get("/legs/:id/flight-prices", { config: { access: { leg: "viewer" } } }, async (req): Promise<FlightPriceHistory> => {
     const { id } = ctx.parse(z.object({ id: z.string().min(1) }), req.params);
-    const found = await guards.leg(user, id, "viewer");
+    const found = ctx.granted(req);
     if (!flights.enabled) return flights.history(null, id, 1);
-    const stored = await repos.routes.load(found.routeId);
+    const stored = found.routeId ? await repos.routes.load(found.routeId) : null;
     if (!stored) throw notFound("Route");
     const view = buildRouteView(stored, found.role);
     const hop = flightHops(view).find((h) => h.legId === id) ?? null;
@@ -27,10 +26,10 @@ export function flightRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** The trip's current route: each flight's latest price and signal, and any price-drop notices. */
-  app.get("/trips/:id/flight-prices", async (req): Promise<TripFlightPrices> => {
+  app.get("/trips/:id/flight-prices", { config: { access: { trip: "viewer" } } }, async (req): Promise<TripFlightPrices> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(z.object({ id: z.string().min(1) }), req.params);
-    const { role } = await guards.trip(user, id, "viewer");
+    const { role } = ctx.granted(req);
     if (!flights.enabled) return flights.tripSummary(null);
     const currentId = await repos.trips.currentRouteId(id);
     const chosen = currentId ? await repos.routes.load(currentId) : null;

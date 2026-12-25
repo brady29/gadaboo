@@ -8,8 +8,7 @@ import { CLIMATE_SOURCE } from "../services/climate/service";
  * account too: it is about cities, not about anyone's trip.
  */
 export function climateRoutes(app: FastifyInstance, ctx: AppContext) {
-  app.get("/climate", async (req, reply): Promise<ClimateResponse> => {
-    ctx.user(req);
+  app.get("/climate", { config: { access: "user" } }, async (req, reply): Promise<ClimateResponse> => {
     const { cities } = ctx.parse(climateQuery, req.query);
     const { items, pending } = await ctx.climate.forCities(cities);
     // The averages don't change, so a finished answer can stay a day on the device. One with cities still being

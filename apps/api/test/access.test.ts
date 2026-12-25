@@ -7,7 +7,7 @@ import { RESOURCES, type Access, type Resource, type RouteEntry } from "../src/a
 import { buildApp, type AppContext } from "../src/app";
 import { createRepositories } from "../src/repositories";
 import { createGuards } from "../src/services/guards";
-import { client, signIn, startHarness, type Harness } from "./harness";
+import { client, signIn, startHarness, startInstance, type Harness } from "./harness";
 import { sendEdit } from "./route-kit";
 
 /** Who may call each route, as the route declares it: read from the table of routes, so a new route is covered by declaring it. */
@@ -16,7 +16,7 @@ const TRIP = "asia-2027";
 const MAIN = "route-main";
 
 /** Routes still to declare. Each later task lowers it, and it goes once every route declares its access. */
-const NOT_YET = 67;
+const NOT_YET = 0;
 /** Routes that check by their own rule, and the test file that proves each refuses. */
 const OWN: Record<string, string> = {
   "POST /invites/:token/accept": "api.test.ts",
@@ -34,6 +34,23 @@ const OWN: Record<string, string> = {
   "POST /messages/:id/proposals/:proposalId/apply": "chat.test.ts",
   "POST /messages/:id/proposals/:proposalId/dismiss": "chat.test.ts",
   "POST /shares/:slug/copy": "shares.test.ts",
+  "DELETE /areas/:id/watch": "watches.test.ts",
+  "DELETE /expenses/:id": "expenses.test.ts",
+  "DELETE /guides/:id": "guides.test.ts",
+  "DELETE /legs/:id/watch": "watches.test.ts",
+  "DELETE /todos/:id": "todos.test.ts",
+  "GET /admin/guides": "guides.test.ts",
+  "GET /areas/:id/watch": "watches.test.ts",
+  "GET /legs/:id/watch": "watches.test.ts",
+  "PATCH /expenses/:id": "expenses.test.ts",
+  "PATCH /guides/:id": "guides.test.ts",
+  "PATCH /todos/:id": "todos.test.ts",
+  "POST /admin/guides/:id/review": "guides.test.ts",
+  "POST /bookings/checkout": "booking-checkout.test.ts",
+  "POST /guides/:id/report": "guides.test.ts",
+  "POST /todos/:id/check": "todos.test.ts",
+  "PUT /areas/:id/watch": "watches.test.ts",
+  "PUT /legs/:id/watch": "watches.test.ts",
   // The Route edits module checks the role on these.
   "GET /routes/:id": "route-edits.test.ts",
   "GET /routes/:id/export.ics": "route-edits.test.ts",
@@ -133,6 +150,20 @@ const roleBelow = (r: Guarded) => ({ viewer: null, editor: { name: "viewer", ...
 describe("the table of routes", () => {
   it("no more than NOT_YET routes are undeclared", () => {
     expect(h.app.routeTable.filter((r) => !r.access).length).toBeLessThanOrEqual(NOT_YET);
+  });
+
+  it("the routes only a setting turns on declare their access too", async () => {
+    const names = (table: RouteEntry[]) => table.map((r) => `${r.method} ${r.url}`);
+    const usual = new Set(names(h.app.routeTable));
+    // The one setting that adds routes: the demo booking provider's checkout pages.
+    const demo = await startInstance(h, { config: { BOOKING_PROVIDER: "demo" } });
+    try {
+      const added = demo.app.routeTable.filter((r) => !usual.has(`${r.method} ${r.url}`));
+      expect(names(added).sort()).toEqual(["GET /booking-demo/checkout/:sessionId", "POST /booking-demo/checkout/:sessionId/:action"]);
+      expect(names(demo.app.routeTable.filter((r) => !r.access))).toEqual([]);
+    } finally {
+      await demo.close();
+    }
   });
 
   it("has each route once, and leaves out HEAD and OPTIONS", () => {

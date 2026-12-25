@@ -39,14 +39,14 @@ export function watchRoutes(app: FastifyInstance, ctx: AppContext) {
   const legState = async (user: AuthUser, legId: string, info: Awaited<ReturnType<typeof legInfo>>): Promise<WatchState> =>
     watchState(repos, "leg", legId, user.id, { defaultThresholdPct, priceCad: info.priceCad, priceKind: info.priceCad != null ? "estimate" : null, watchable: info.watchable });
 
-  app.get("/legs/:id/watch", async (req): Promise<WatchState> => {
+  app.get("/legs/:id/watch", { config: { access: { own: "a Member of the Trip the Leg is on" } } }, async (req): Promise<WatchState> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     return legState(user, id, await legInfo(user, id));
   });
 
   /** Start watching a flight, or change the threshold or target. */
-  app.put("/legs/:id/watch", async (req): Promise<WatchState> => {
+  app.put("/legs/:id/watch", { config: { access: { own: "a Member of the Trip the Leg is on" } } }, async (req): Promise<WatchState> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const body = ctx.parse(watchBody, req.body ?? {});
@@ -56,7 +56,7 @@ export function watchRoutes(app: FastifyInstance, ctx: AppContext) {
     return legState(user, id, info);
   });
 
-  app.delete("/legs/:id/watch", async (req): Promise<WatchState> => {
+  app.delete("/legs/:id/watch", { config: { access: { own: "a Member of the Trip the Leg is on" } } }, async (req): Promise<WatchState> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const info = await legInfo(user, id);
@@ -76,13 +76,13 @@ export function watchRoutes(app: FastifyInstance, ctx: AppContext) {
   const areaState = async (user: AuthUser, areaId: string, info: Awaited<ReturnType<typeof areaInfo>>): Promise<WatchState> =>
     watchState(repos, "area", areaId, user.id, { defaultThresholdPct, priceCad: info.priceCad, priceKind: info.priceKind, watchable: info.priceCad != null });
 
-  app.get("/areas/:id/watch", async (req): Promise<WatchState> => {
+  app.get("/areas/:id/watch", { config: { access: { own: "a Member of the Trip the Area is on" } } }, async (req): Promise<WatchState> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     return areaState(user, id, await areaInfo(user, id));
   });
 
-  app.put("/areas/:id/watch", async (req): Promise<WatchState> => {
+  app.put("/areas/:id/watch", { config: { access: { own: "a Member of the Trip the Area is on" } } }, async (req): Promise<WatchState> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const body = ctx.parse(watchBody, req.body ?? {});
@@ -92,7 +92,7 @@ export function watchRoutes(app: FastifyInstance, ctx: AppContext) {
     return areaState(user, id, info);
   });
 
-  app.delete("/areas/:id/watch", async (req): Promise<WatchState> => {
+  app.delete("/areas/:id/watch", { config: { access: { own: "a Member of the Trip the Area is on" } } }, async (req): Promise<WatchState> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const info = await areaInfo(user, id);

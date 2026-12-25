@@ -1,7 +1,7 @@
 import type { Role } from "@gadaboo/contracts";
 import type { FastifyRequest } from "fastify";
-import { describe, expect, it, vi } from "vitest";
-import { checkAccess, RESOURCES, type Access } from "../src/access";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
+import { checkAccess, checkDeclared, RESOURCES, type Access } from "../src/access";
 import type { AuthUser } from "../src/auth";
 import { AppError, unauthorized } from "../src/errors";
 import type { Guards } from "../src/services/guards";
@@ -110,5 +110,82 @@ describe("checkAccess: where the id is", () => {
   it("asks who is calling before it looks for the id", async () => {
     const { guards } = fakeGuards();
     expect(await refusal(checkAccess({ trip: "viewer", from: "query.tripId" }, request({}), guards, signedOut))).toMatchObject({ status: 401 });
+  });
+});
+
+describe("the Access type", () => {
+  it("takes each good shape", () => {
+    expectTypeOf<"public">().toExtend<Access>();
+    expectTypeOf<"user">().toExtend<Access>();
+    expectTypeOf<{ own: string }>().toExtend<Access>();
+    expectTypeOf<{ trip: "viewer" }>().toExtend<Access>();
+    expectTypeOf<{ route: "editor" }>().toExtend<Access>();
+    expectTypeOf<{ stop: "editor"; from: "params.stopId" }>().toExtend<Access>();
+    expectTypeOf<{ activity: "viewer" }>().toExtend<Access>();
+    expectTypeOf<{ leg: "editor" }>().toExtend<Access>();
+    expectTypeOf<{ area: "viewer"; from: "query.areaId" }>().toExtend<Access>();
+    expectTypeOf<{ hotel: "owner"; from: "body.hotelId" }>().toExtend<Access>();
+  });
+
+  it("refuses a guard beside `own`, which would skip the guard", () => {
+    expectTypeOf<{ trip: "editor"; own: string }>().not.toExtend<Access>();
+    // @ts-expect-error a guard and `own` at once
+    const both: Access = { trip: "editor", own: "x" };
+    expect(() => checkDeclared(both, "GET /x")).toThrow();
+  });
+
+  it("refuses two guards, where only one would be checked", () => {
+    expectTypeOf<{ trip: "editor"; route: "viewer" }>().not.toExtend<Access>();
+    // @ts-expect-error two guards at once
+    const both: Access = { trip: "editor", route: "viewer" };
+    expect(() => checkDeclared(both, "GET /x")).toThrow();
+  });
+
+  it("refuses `from` with nothing to guard", () => {
+    expectTypeOf<{ own: string; from: "body.tripId" }>().not.toExtend<Access>();
+    expectTypeOf<{ from: "body.tripId" }>().not.toExtend<Access>();
+  });
+});
+
+describe("checkDeclared: a declaration as it is when the route registers", () => {
+  it.each<[string, unknown]>([
+    ["public", "public"],
+    ["user", "user"],
+    ["own", { own: "the author" }],
+    ...RESOURCES.map((resource): [string, unknown] => [resource, { [resource]: "viewer" }]),
+    ["a place in the path", { stop: "editor", from: "params.stopId" }],
+    ["a place in the query", { trip: "viewer", from: "query.tripId" }],
+    ["a place in the body", { trip: "owner", from: "body.tripId" }],
+  ])("takes %s", (_what, access) => {
+    expect(() => checkDeclared(access, "GET /x")).not.toThrow();
+  });
+
+  it.each<[string, unknown]>([
+    ["null", null],
+    ["false", false],
+    ["an empty string", ""],
+    ["another word", "everyone"],
+    ["a role alone", "editor"],
+    ["a list", ["user"]],
+    ["nothing named", {}],
+    ["only `from`", { from: "body.tripId" }],
+    ["two guards", { trip: "editor", route: "viewer" }],
+    ["a guard and own", { trip: "editor", own: "x" }],
+    ["a guard and an own left undefined", { trip: "editor", own: undefined }],
+    ["a kind of thing with no guard", { expense: "editor" }],
+    ["a name every object has", { constructor: "editor" }],
+    ["a guard and a key nobody reads", { trip: "editor", form: "body.tripId" }],
+    ["no such role", { trip: "admin" }],
+    ["an undefined role", { trip: undefined }],
+    ["an empty own", { own: "" }],
+    ["a blank own", { own: " " }],
+    ["own that is not text", { own: true }],
+    ["own with from", { own: "x", from: "body.tripId" }],
+    ["from another place", { trip: "editor", from: "headers.trip" }],
+    ["from with no name", { trip: "editor", from: "body." }],
+    ["from with no place", { trip: "editor", from: "tripId" }],
+    ["from that is not text", { trip: "editor", from: 7 }],
+  ])("refuses %s, and names the route", (_what, access) => {
+    expect(() => checkDeclared(access, "GET /x/:id")).toThrow("GET /x/:id");
   });
 });

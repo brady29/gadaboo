@@ -117,7 +117,7 @@ describe("the table of routes", () => {
   });
 
   it("every declaration names one thing to check", () => {
-    // The type allows two at once, and only one would be checked.
+    // The app also refuses to register one that names two.
     const unclear = h.app.routeTable.filter((r) => typeof r.access === "object" && Object.keys(r.access).filter((key) => key !== "from").length !== 1);
     expect(unclear).toEqual([]);
   });
@@ -269,5 +269,35 @@ describe("the hook, on routes made for this test", () => {
   it("ctx.granted throws on a route that declares no guard", async () => {
     expect(() => ctx.granted({} as FastifyRequest)).toThrow("This route declares no guarded access");
     expect((await get("/made/granted", stranger.token)).status).toBe(500);
+  });
+});
+
+describe("a route whose declaration is malformed", () => {
+  const BAD: [string, unknown][] = [
+    ["a guard and own at once", { trip: "editor", own: "x" }],
+    ["two guards at once", { trip: "editor", route: "viewer" }],
+    ["no such role", { trip: "admin" }],
+    ["an empty own", { own: "" }],
+    ["null", null],
+  ];
+
+  it.each(BAD)("does not register: %s", async (_what, access) => {
+    const app = await buildApp({ config: h.config, db: h.db, logger: false, modelAdapter: null });
+    // In a scope inside a scope, as the upload routes are. A plugin's error comes out when the app starts.
+    app.register(async (outer) => {
+      await outer.register(async (scope) => {
+        scope.post("/made/bad/:id", { config: { access: access as Access } }, async () => "ran");
+      });
+    });
+    await expect(app.ready().then(() => "registered")).rejects.toThrow("POST /made/bad/:id");
+    await app.close().catch(() => {});
+  });
+
+  it("a route that declares nothing still registers", async () => {
+    const app = await buildApp({ config: h.config, db: h.db, logger: false, modelAdapter: null });
+    app.get("/made/none", async () => "ran");
+    app.get("/made/none-either", { config: { needsAccount: false } }, async () => "ran");
+    await app.ready();
+    await app.close();
   });
 });

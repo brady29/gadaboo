@@ -1,4 +1,4 @@
-import type { Role } from "@gadaboo/contracts";
+import { roleSchema, type Role } from "@gadaboo/contracts";
 import type { FastifyRequest } from "fastify";
 import type { AuthUser } from "./auth";
 import { badRequest } from "./errors";
@@ -11,12 +11,15 @@ export type Resource = (typeof RESOURCES)[number];
 /** Where the guarded id is read. Default "params.id". */
 export type From = `params.${string}` | `query.${string}` | `body.${string}`;
 
+/** Keys a form of `Access` may not have, so a declaration can't name a second check that would be skipped. */
+type Without<K extends string> = { [P in K]?: never };
+
 /** Who may call a route, declared in its config. Name one thing to check: the first guard, when a route has two. */
 export type Access =
   | "public" // no sign-in: webhooks and token links prove themselves
   | "user" // signed in: the caller's own things, or public look-ups
-  | ({ [R in Resource]: { [K in R]: Role } }[Resource] & { from?: From })
-  | { own: string }; // signed in, and the handler or its service checks by its own rule, named here
+  | ({ [R in Resource]: { [K in R]: Role } & Without<Exclude<Resource, R> | "own"> }[Resource] & { from?: From })
+  | ({ own: string } & Without<Resource | "from">); // signed in, and the handler or its service checks by its own rule, named here
 
 /** What a guard found: the Trip the id belongs to, and the caller's role on it. */
 export interface Granted {
@@ -32,6 +35,24 @@ export interface RouteEntry {
   method: string;
   url: string;
   access: Access | undefined;
+}
+
+/** Whether `access` is exactly one of the forms of `Access`. */
+function isAccess(access: unknown): access is Access {
+  if (access === "public" || access === "user") return true;
+  if (typeof access !== "object" || access === null) return false;
+  const { from, ...named } = access as Record<string, unknown>;
+  const [first, ...more] = Object.entries(named);
+  if (!first || more.length) return false;
+  const [key, value] = first;
+  if (key === "own") return !("from" in access) && typeof value === "string" && value.trim() !== "";
+  if (!(RESOURCES as readonly string[]).includes(key) || !roleSchema.safeParse(value).success) return false;
+  return !("from" in access) || (typeof from === "string" && /^(params|query|body)\../.test(from));
+}
+
+/** Refuses a declaration that isn't one of the forms, for code the type didn't check. `route` is its method and URL. */
+export function checkDeclared(access: unknown, route: string): asserts access is Access {
+  if (!isAccess(access)) throw new Error(`${route} declares access that is not public, user, one guard with a role, or own with a name`);
 }
 
 /** The id at `from`. The request isn't parsed yet, so it can be missing or anything at all. */

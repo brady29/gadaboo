@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import cors from "@fastify/cors";
 import Fastify, { type FastifyBaseLogger, type FastifyInstance, type FastifyRequest, type InjectOptions } from "fastify";
 import { ZodError, type ZodTypeAny, type z } from "zod";
-import { checkAccess, type Access, type Granted, type RouteEntry } from "./access";
+import { checkAccess, checkDeclared, type Access, type Granted, type RouteEntry } from "./access";
 import { createAuth, type Auth, type AuthUser } from "./auth";
 import type { Config } from "./config";
 import type { GraphClient } from "./db/graph";
@@ -241,10 +241,11 @@ export async function buildApp({
   // First, so a request's span wraps every other hook, the handler, the database and the AI (off without a tracer).
   traceRequests(app);
 
-  // Before any route, so the table has them all.
+  // Before any route, so the table has them all. A malformed declaration fails here, before the app can start.
   const routeTable: RouteEntry[] = [];
   app.decorate("routeTable", routeTable);
   app.addHook("onRoute", ({ method, url, config: declared }) => {
+    if (declared?.access !== undefined) checkDeclared(declared.access, `${[method].flat().join(",")} ${url}`);
     for (const m of [method].flat()) {
       if (m !== "HEAD" && m !== "OPTIONS") routeTable.push({ method: m, url, access: declared?.access });
     }

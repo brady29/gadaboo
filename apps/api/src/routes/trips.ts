@@ -1,4 +1,5 @@
 import {
+  acceptInviteBody,
   compareQuery,
   createInviteBody,
   createRouteBody,
@@ -9,6 +10,7 @@ import {
   roleSchema,
   type CompareResult,
   type Invite,
+  type InviteIdea,
   type InvitePreview,
   type RouteView,
   type TripDetail,
@@ -270,9 +272,19 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
     return { ...invite, expired: invite.expiresAt < new Date().toISOString() };
   });
 
+  /** A few ideas to vote on before signing up. The votes stay in the browser until the invite is accepted. */
+  app.get("/invites/:token/ideas", async (req): Promise<InviteIdea[]> => {
+    const { token } = ctx.parse(z.object({ token: z.string().min(8) }), req.params);
+    const invite = await repos.trips.getInvite(token);
+    if (!invite) throw notFound("Invite");
+    if (invite.expiresAt < new Date().toISOString()) throw inviteExpired();
+    return repos.votes.inviteIdeas(token);
+  });
+
   app.post("/invites/:token/accept", async (req) => {
     const user = ctx.user(req);
     const { token } = ctx.parse(z.object({ token: z.string().min(8) }), req.params);
+    const { votes } = ctx.parse(acceptInviteBody, req.body);
     const invite = await repos.trips.getInvite(token);
     if (!invite) throw notFound("Invite");
     if (invite.expiresAt < new Date().toISOString()) throw inviteExpired();
@@ -283,6 +295,12 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
     if (invite.role === "owner") await repos.trips.deleteInvite(token);
     const role = hasRole(current?.role, invite.role) ? current!.role! : invite.role;
     ctx.notify(invite.trip.id, { kind: "members" }, user.id);
+    // Votes made on the invite page before signing up. Only for ideas on this trip.
+    if (votes.length) {
+      const onTrip = await repos.votes.ideasOnTrip(invite.trip.id, votes.map((v) => v.activityId));
+      for (const v of votes) if (onTrip.has(v.activityId)) await repos.activities.vote(user.id, v.activityId, v.value);
+      ctx.notify(invite.trip.id, { kind: "activities" }, user.id);
+    }
     return { tripId: invite.trip.id, role };
   });
 

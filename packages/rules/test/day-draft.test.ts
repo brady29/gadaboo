@@ -142,6 +142,17 @@ describe("the day draft", () => {
     expect(e.unlucky).toEqual(["z"]);
   });
 
+  it("shares a city's ideas between two visits to it", () => {
+    const ideas = Array.from({ length: 6 }, (_, i) => liked(`m${i}`, ["a"], at(0, 0.2 * i)));
+    const second = stop({ stopId: "s2", arrive: "2027-01-20", nights: 2, legsIn: [], ideas: [...ideas.slice(0, 5), { ...ideas[5]!, plan: { day: 2, startTime: "11:00", durationMin: 60 } }] });
+    const { stops } = draftDays([stop({ nights: 1, ideas }), second], { fill: false });
+    const all = stops.flatMap(ids);
+    expect(new Set(all).size).toBe(all.length);
+    expect(all).toHaveLength(6);
+    expect(ids(stops[1]!)).toContain("m5");
+    expect(stops.flatMap((s) => s.leftOut)).toEqual([]);
+  });
+
   it("puts must dos ahead of more popular ideas", () => {
     const many = Array.from({ length: 10 }, (_, i) => liked(`p${i}`, ["a", "b", "c"], at(0, 0.05 * i)));
     const d = draftStop(stop({ nights: 1, ideas: [...many, liked("must", ["a"], { mustFans: ["a"] })] }), { fill: false }, new Map([["a", 5], ["b", 5], ["c", 5]]));
@@ -161,7 +172,7 @@ describe("the day draft", () => {
     expect(d.days[2]!.items.find((i) => i.activityId === "day-only")).toMatchObject({ kept: false, mark: "timed" });
     expect(d.days.flatMap((x) => x.items).find((i) => i.activityId === "someday")).toMatchObject({ mark: "scheduled" });
     expect(ids(d)).toContain("new");
-    expect(d.dropped).toEqual([{ activityId: "old", mark: "added" }]);
+    expect(ids(d)).not.toContain("old");
   });
 
   it("gives the same answer when run again on its own draft", () => {
@@ -170,7 +181,6 @@ describe("the day draft", () => {
     const placed = new Map(first.days.flatMap((d) => d.items.map((i) => [i.activityId, { day: d.stopDay, startTime: i.startTime, durationMin: i.durationMin, drafted: i.mark }] as const)));
     const second = draftStop(stop({ ideas: ideas.map((i) => ({ ...i, plan: placed.get(i.id) ?? i.plan })) }));
     expect(second.days).toEqual(first.days);
-    expect(second.dropped).toEqual([]);
   });
 
   it("plans lunch and dinner: voted places first, then good ones close by", () => {

@@ -262,6 +262,8 @@ export const planBody = z.object({
 export const voteBody = z.object({
   /** +1 or -1; 0 clears your vote. */
   value: z.union([z.literal(1), z.literal(-1), z.literal(0)]),
+  /** With +1 a must do, with -1 a veto; each member has only so many (see votes.ts). */
+  strong: z.boolean().optional(),
 });
 
 export const commentBody = z.object({

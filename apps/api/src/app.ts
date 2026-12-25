@@ -52,6 +52,7 @@ import { telegramRoutes } from "./routes/telegram";
 import { todoRoutes } from "./routes/todos";
 import { travelRoutes } from "./routes/travel";
 import { tripRoutes } from "./routes/trips";
+import { voteRoutes } from "./routes/votes";
 import { watchRoutes } from "./routes/watches";
 import { cloudSeverity } from "./log-severity";
 import { withRedactedRequests } from "./log-redact";
@@ -381,6 +382,7 @@ export async function buildApp({
     reminderRoutes(scope, ctx);
     notifyRoutes(scope, ctx);
     todoRoutes(scope, ctx);
+    voteRoutes(scope, ctx);
     mediaRoutes(scope, ctx);
     climateRoutes(scope, ctx);
     inboxRoutes(scope, ctx);

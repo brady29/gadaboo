@@ -122,12 +122,10 @@ export interface StopDraft {
   days: DraftDay[];
   leftOut: LeftOut[];
   dayTrips: DayTripChoice[];
-  /** Earlier drafted ideas that are no longer in: their mark says what to undo. */
-  dropped: { activityId: string; mark: DraftMark }[];
 }
 
 /** Further from the middle of the city than this and it takes a day of its own. */
-export const DAY_TRIP_KM = 25;
+export const DAY_TRIP_KM = 20;
 const MAX_DAY_TRIP_CHOICES = 3;
 
 const h = (hours: number) => Math.round(hours * 60);
@@ -577,14 +575,12 @@ export function draftStop(stop: DayDraftStop, options: DraftOptions = {}, served
     if (day) dayTrips.push({ activityId: i.id, title: i.title, km: Math.round(kmFrom(stop, i)), ups: i.ups, stopDay: day.frame.stopDay, date: day.frame.date });
   }
 
-  const inDraft = new Set(placed);
   return {
     stopId: stop.stopId,
     cityName: stop.cityName,
     days: days.map((d) => dayOut(d, stop, { byHand, dayByHand, timeByHand })),
     leftOut: leftOut.sort((a, b) => b.ups - a.ups || a.title.localeCompare(b.title)),
     dayTrips,
-    dropped: stop.ideas.flatMap((i) => (i.plan?.drafted && !inDraft.has(i.id) ? [{ activityId: i.id, mark: i.plan.drafted }] : [])),
   };
 }
 
@@ -627,7 +623,21 @@ function whenText(i: DraftIdea, city: string, stay: string): string {
 /** Drafts a route's stops in order, sharing out the group's favourites across all of them. */
 export function draftDays(stops: readonly DayDraftStop[], options: DraftOptions = {}): { stops: StopDraft[]; unlucky: string[] } {
   const served = new Map<string, number>();
-  const drafts = stops.map((s) => draftStop(s, options, served));
+  // A city visited twice shares its ideas: one goes where a person planned it, else to the first stop with room.
+  const handAt = new Map<string, string>();
+  for (const s of stops) for (const i of s.ideas) if (i.plan && i.plan.drafted !== "added" && !handAt.has(i.id)) handAt.set(i.id, s.stopId);
+  const used = new Set<string>();
+  const drafts = stops.map((s) => {
+    const mine = s.ideas.filter((i) => (i.plan && i.plan.drafted !== "added") || (!used.has(i.id) && !handAt.has(i.id)));
+    const draft = draftStop({ ...s, ideas: mine }, options, served);
+    for (const d of draft.days) for (const i of d.items) used.add(i.activityId);
+    return draft;
+  });
+  const told = new Set<string>();
+  for (const d of [...drafts].reverse()) {
+    d.leftOut = d.leftOut.filter((l) => !used.has(l.activityId) && !told.has(l.activityId) && Boolean(told.add(l.activityId)));
+    d.dayTrips = d.dayTrips.filter((t) => !used.has(t.activityId));
+  }
   const fans = new Set(stops.flatMap((s) => s.ideas.flatMap((i) => [...i.fans])));
   return { stops: drafts, unlucky: [...fans].filter((f) => !served.get(f)).sort() };
 }

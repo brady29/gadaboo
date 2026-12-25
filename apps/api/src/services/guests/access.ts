@@ -34,6 +34,8 @@ export const GUEST_BLOCKED_ROUTES: ReadonlySet<string> = new Set([
   "GET /trips/:id/telegram",
   "POST /trips/:id/telegram/code",
   "DELETE /trips/:id/telegram/chats/:chatId",
+  // Nudging other people to vote.
+  "POST /trips/:id/votes/remind",
   // Sharing a route's public link (spec feature 13).
   "POST /routes/:id/share",
   "DELETE /routes/:id/share",

@@ -13,7 +13,7 @@ import type {
   StopStay,
   TripRef,
 } from "@gadaboo/contracts";
-import type { ArriveMode as ArriveModeName, VisaRule, When } from "@gadaboo/rules";
+import { DRAFT_MARKS, type ArriveMode as ArriveModeName, type DraftMark, type VisaRule, type When } from "@gadaboo/rules";
 import { activityFields, coverField, type ActivityNode } from "./activities";
 import type { GraphClient } from "../db/graph";
 import { newId, nowIso } from "../ids";
@@ -129,7 +129,7 @@ type RawStop = {
   stop: Record<string, unknown>;
   city: { code: string; name: string; lat: number; lon: number; tz?: string | null; cover?: unknown; guide?: string | null };
   country: { iso: string; name: string; visaRule: unknown; color?: string | null };
-  planned: { id: string | null; title: string; when: unknown; costCad: unknown; day: unknown; startTime?: string | null; durationMin?: unknown; cover?: unknown }[];
+  planned: { id: string | null; title: string; when: unknown; costCad: unknown; day: unknown; startTime?: string | null; durationMin?: unknown; cover?: unknown; lat?: unknown; lon?: unknown; category?: string | null; openingHours?: string | null; bestTime?: string | null; indoor?: boolean | null; drafted?: string | null }[];
 };
 
 type RawMeta = {
@@ -239,6 +239,12 @@ export function routesRepository(db: GraphClient) {
                 startTime: p.startTime ?? null,
                 durationMin: optNum(p.durationMin),
                 ...coverField(p.cover),
+                ...(p.lat != null && p.lon != null ? { lat: num(p.lat), lon: num(p.lon) } : {}),
+                ...(p.category != null ? { category: p.category } : {}),
+                ...(p.openingHours != null ? { openingHours: p.openingHours } : {}),
+                ...(p.bestTime != null ? { bestTime: p.bestTime } : {}),
+                ...(typeof p.indoor === "boolean" ? { indoor: p.indoor } : {}),
+                ...(DRAFT_MARKS.includes(p.drafted as DraftMark) ? { drafted: p.drafted as DraftMark } : {}),
               }))
               .sort((a, b) => a.title.localeCompare(b.title)),
             legs: (legsByStop.get(String(s.stop.id)) ?? []).sort((a, b) => a.seq - b.seq),
@@ -323,7 +329,7 @@ export function routesRepository(db: GraphClient) {
           notes: s.notes,
           stayCadPerNight: s.stayCadPerNight,
           arriveCostCad: s.arriveCostCad,
-          plans: s.planned.map((p) => ({ activityId: p.id, day: p.day ?? null, startTime: p.startTime ?? null, durationMin: p.durationMin ?? null })),
+          plans: s.planned.map((p) => ({ activityId: p.id, day: p.day ?? null, startTime: p.startTime ?? null, durationMin: p.durationMin ?? null, drafted: p.drafted ?? null })),
         })),
       });
       // Legs belong to one route's timeline, so they are copied with new ids; stays are re-linked.
@@ -512,6 +518,27 @@ export function routesRepository(db: GraphClient) {
         durationMin: when.durationMin ?? null,
       });
       return rows.length > 0;
+    },
+
+    /**
+     * Writes a day draft worked out at `version`: drops what no longer belongs, then plans the rest. Null, with nothing
+     * written, when the route has moved on. A plan a person made or changed in the meantime is left as they put it.
+     */
+    async writeDraft(routeId: string, version: number, drop: string[], items: { stopId: string; activityId: string; day: number; startTime: string | null; durationMin: number | null; mark: DraftMark }[]): Promise<number | null> {
+      const next = await guarded("routes/draft-start", { routeId, version });
+      if (next == null) return null;
+      if (drop.length) {
+        await db.query(q("routes/draft-clear-added"), { routeId, activityIds: drop });
+        await db.query(q("routes/draft-clear-times"), { routeId, activityIds: drop });
+      }
+      if (items.length) await db.query(q("routes/draft-write"), { routeId, items });
+      return next;
+    },
+
+    /** Takes back everything the day draft did that nobody has changed since. */
+    async clearDraft(routeId: string) {
+      await db.query(q("routes/draft-clear-added"), { routeId, activityIds: null });
+      await db.query(q("routes/draft-clear-times"), { routeId, activityIds: null });
     },
 
     async unplan(stopId: string, activityId: string) {

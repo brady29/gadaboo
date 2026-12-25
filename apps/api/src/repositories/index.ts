@@ -34,6 +34,7 @@ import { todosRepository } from "./todos";
 import { travelRepository } from "./travel";
 import { tripsRepository } from "./trips";
 import { accessRepository, usersRepository } from "./users";
+import { votesRepository } from "./votes";
 import { watchesRepository } from "./watches";
 import { tasteRepository } from "./taste";
 import { guestsRepository } from "./guests";
@@ -72,6 +73,7 @@ export function createRepositories(db: GraphClient) {
     telegram: telegramRepository(db),
     instagram: instagramRepository(db),
     todos: todosRepository(db),
+    votes: votesRepository(db),
     watches: watchesRepository(db),
     changeSets: changeSetsRepository(db),
     guides: guidesRepository(db),

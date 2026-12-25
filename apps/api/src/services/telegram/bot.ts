@@ -1,6 +1,6 @@
 import { activityPageQuery, hasRole, type InboxItem } from "@gadaboo/contracts";
 import type { AppContext } from "../../app";
-import { MAX_PHOTO_BYTES, type TelegramApi } from "./api";
+import { MAX_PHOTO_BYTES, type TelegramApi, type TelegramButton } from "./api";
 
 /** The parts of a Telegram update Gadaboo reads; everything else is ignored. */
 export interface TelegramUpdate {
@@ -16,13 +16,31 @@ export interface TelegramUpdate {
     /** A photo in several sizes, smallest first. */
     photo?: { file_id: string; file_size?: number; width: number; height: number }[];
   };
+  callback_query?: {
+    id: string;
+    from: { id: number };
+    data?: string;
+    message?: { message_id: number; chat: { id: number | string } };
+  };
+}
+
+/** The two buttons under an idea in a chat, with its votes so far. Null when its id is too long for Telegram's 64 bytes. */
+export function voteButtons(activityId: string, ups: number, downs: number): TelegramButton[][] | null {
+  if (Buffer.byteLength(activityId) > 61) return null;
+  const n = (count: number) => (count ? ` ${count}` : "");
+  return [
+    [
+      { text: `👍 Yes${n(ups)}`, data: `v+:${activityId}` },
+      { text: `👎 No${n(downs)}`, data: `v-:${activityId}` },
+    ],
+  ];
 }
 
 const HELP = [
   "Share reels, TikToks, Google Maps links or notes here and they go straight into your Gadaboo trip's Inbox.",
   "Send a photo of a receipt and it becomes a shared expense (in a group, mention me in the caption).",
   "In a group I only read messages with a link, a command, or ones that mention me.",
-  "/trip which trip this chat feeds · /top the group's favourite ideas · /unlink stop sending here",
+  "/trip which trip this chat feeds · /vote a few ideas to vote on here · /top the group's favourite ideas · /unlink stop sending here",
 ].join("\n");
 
 const NOT_LINKED = "This chat isn't linked to a trip yet. In Gadaboo, open your trip's Inbox → Telegram and use \"Add to a group\" or send me the code it shows: /start <code>";
@@ -81,7 +99,49 @@ export function createTelegramBot(ctx: Pick<AppContext, "repos" | "config" | "in
     ].join("\n");
   }
 
+  /** Puts the next few ideas to the chat, each with a yes and a no button. */
+  async function askVotes(chatId: string, tripId: string, replyTo: number) {
+    const ideas = await repos.votes.telegramIdeas(tripId, chatId);
+    let asked = 0;
+    for (const idea of ideas) {
+      const tally = await repos.votes.tally(tripId, idea.id);
+      const buttons = voteButtons(idea.id, tally?.ups ?? 0, tally?.downs ?? 0);
+      if (!buttons) continue;
+      const about = idea.summary ? `\n${idea.summary.slice(0, 300)}` : "";
+      await api.sendMessage(chatId, `${idea.title} (${idea.cityName})${about}`, { buttons }).catch((e) => ctx.log.warn({ err: String(e) }, "telegram idea failed"));
+      asked++;
+    }
+    if (!asked) return say(chatId, `There are no ideas to vote on yet. Add some: ${web}/trips/${tripId}/activities`, replyTo);
+    return say(chatId, `Press yes or no. Send /vote again for more, or see them with photos: ${web}/trips/${tripId}/swipe`);
+  }
+
+  /** A yes or no pressed in a chat. Counts only for a trip member Gadaboo knows by their own linked chat. */
+  async function onButton(press: NonNullable<TelegramUpdate["callback_query"]>): Promise<void> {
+    const answer = (text: string, alert = false) => api.answerButton?.(press.id, text, { alert }).catch((e) => ctx.log.warn({ err: String(e) }, "telegram button answer failed"));
+    const m = /^v([+-]):(.+)$/.exec(press.data ?? "");
+    if (!m || !press.message) return void (await answer("I don't know that button."));
+    const chatId = String(press.message.chat.id);
+    const link = await repos.telegram.chat(chatId);
+    if (!link) return void (await answer("This chat isn't linked to a trip any more.", true));
+    const activityId = m[2]!;
+    // What a button carries can be made up by the app that sends it, so the idea has to be on this chat's trip.
+    if (!(await repos.votes.tally(link.tripId, activityId))) return void (await answer("That idea is gone from the trip.", true));
+    const voter = await repos.votes.telegramVoter(link.tripId, String(press.from.id));
+    if (!voter) {
+      return void (await answer("I don't know which trip member you are. In Gadaboo, open the trip's Inbox, then Telegram, and choose Message the bot. Then press again.", true));
+    }
+    const value = m[1] === "+" ? 1 : -1;
+    await repos.activities.vote(voter, activityId, value);
+    ctx.notify(link.tripId, { kind: "activities" }, voter);
+    const tally = await repos.votes.tally(link.tripId, activityId);
+    await answer(value > 0 ? "Counted your yes." : "Counted your no.");
+    const buttons = tally && voteButtons(activityId, tally.ups, tally.downs);
+    // Pressing the same button twice changes nothing, which Telegram reports as an error: not worth a line in the log.
+    if (buttons) await api.editButtons?.(chatId, press.message.message_id, buttons).catch(() => undefined);
+  }
+
   async function handle(update: TelegramUpdate): Promise<void> {
+    if (update.callback_query) return onButton(update.callback_query);
     const msg = update.message;
     if (!msg || msg.from?.is_bot || msg.chat.type === "channel") return;
     const chatId = String(msg.chat.id);
@@ -113,6 +173,10 @@ export function createTelegramBot(ctx: Pick<AppContext, "repos" | "config" | "in
     if (cmd) {
       if (cmd.name === "help" || cmd.name === "start") return say(chatId, HELP, msg.message_id);
       if (cmd.name === "trip") return say(chatId, `This chat feeds ${link.tripName}${link.userName ? `, linked by ${link.userName}` : ""}.\n${web}/trips/${link.tripId}`, msg.message_id);
+      if (cmd.name === "vote") {
+        if (!allow(chatId)) return say(chatId, "That's a lot at once. Try again in a minute.", msg.message_id);
+        return askVotes(chatId, link.tripId, msg.message_id);
+      }
       if (cmd.name === "top") return say(chatId, await topIdeas(link.tripId, link.userId), msg.message_id);
       if (cmd.name === "unlink") {
         await repos.telegram.unlink(chatId, null);

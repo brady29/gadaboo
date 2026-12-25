@@ -130,3 +130,7 @@ GRAPH.CONSTRAINT CREATE UNIQUE NODE InstagramMessage PROPERTIES 1 mid;
 // Mail to it that Gadaboo couldn't match to a trip waits as a HeldMessage: (:User)-[:HOLDS]->(:HeldMessage).
 GRAPH.CONSTRAINT CREATE UNIQUE NODE User PROPERTIES 1 username;
 GRAPH.CONSTRAINT CREATE UNIQUE NODE HeldMessage PROPERTIES 1 id;
+
+// Deciding as a group: (:GroupOption {poll: 'dates'|'place'})-[:FOR]->(:Trip) and (:User)-[:ANSWERED {answer}]->(:GroupOption).
+// Voting itself is on edges: VOTED {value, strong}, MEMBER_OF {votesDoneAt, budgetLimitCad}, PLANS {drafted}.
+GRAPH.CONSTRAINT CREATE UNIQUE NODE GroupOption PROPERTIES 1 id;

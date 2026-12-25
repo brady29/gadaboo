@@ -1,4 +1,4 @@
-import type { ArriveMode, Budget, TripShape, TripEstimate, Check, CheckLevel, EventCheck, PlaceStatus, VisaRule, VisaSummary, When } from "@gadaboo/rules";
+import type { ArriveMode, Budget, DraftMark, TripShape, TripEstimate, Check, CheckLevel, EventCheck, PlaceStatus, VisaRule, VisaSummary, When } from "@gadaboo/rules";
 import type { BestTime, GoodFor, PriceLevel } from "./catalogue";
 import type { Leg, StopStay } from "./explorer";
 import type { Cover } from "./media";
@@ -194,6 +194,15 @@ export interface ActivityRef {
   durationMin?: number | null;
   /** The place's cover photo (the catalogue's Wikidata P18); absent when there is none yet. */
   cover?: Cover | null;
+  /** For walking times and the opening hours and daylight warnings; left out when not known. */
+  lat?: number | null;
+  lon?: number | null;
+  category?: string | null;
+  openingHours?: string | null;
+  bestTime?: string | null;
+  indoor?: boolean | null;
+  /** The day draft put it here (or gave it its day or time) and nobody has changed it since. */
+  drafted?: DraftMark | null;
 }
 
 export interface Activity extends ActivityRef {
@@ -221,6 +230,11 @@ export interface Activity extends ActivityRef {
   ups?: number;
   downs?: number;
   myVote: -1 | 0 | 1;
+  /** With myVote 1 my must do, with -1 my veto. */
+  myStrong?: boolean;
+  /** How many members made it a must do, and whether anyone vetoed it (never who). */
+  musts?: number;
+  vetoed?: boolean;
   commentCount: number;
   /** True for places loaded from the data pipeline's catalogue rather than written by the group. */
   catalogue?: boolean;

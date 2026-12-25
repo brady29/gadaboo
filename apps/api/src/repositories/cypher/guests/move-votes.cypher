@@ -2,6 +2,6 @@
 MATCH (g:User {id: $guestId})-[v:VOTED]->(x)
 MATCH (u:User {id: $userId})
 MERGE (u)-[nv:VOTED]->(x)
-ON CREATE SET nv.value = v.value, nv.at = v.at
+ON CREATE SET nv.value = v.value, nv.at = v.at, nv.strong = v.strong
 DELETE v
 RETURN count(*) AS n

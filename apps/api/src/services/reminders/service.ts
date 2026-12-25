@@ -1,3 +1,5 @@
+import { createDayDrafts } from "../day-draft";
+import { createVoteRounds } from "../vote-rounds";
 import { deriveRoute } from "@gadaboo/contracts";
 import { addDays, buildItinerary, buildReminders, digestText, formatMoney, nextToBook, unsent, type PriceDropNotice, type Reminder } from "@gadaboo/rules";
 import type { Repositories } from "../../repositories";
@@ -90,6 +92,8 @@ export interface RunResult {
   /** Members' devices the digest reached by web push. */
   pushSent: number;
   failures: number;
+  /** Voting deadlines that had passed and were ended here. */
+  votesEnded: number;
   /** Unclaimed guests deleted after 30 days away (spec feature 2). */
   guestsDeleted: number;
 }
@@ -109,7 +113,7 @@ export { telegramChunks };
  */
 export async function runReminders(deps: ReminderDeps, options: { today: string; dryRun?: boolean; tripId?: string; log: Log }): Promise<RunResult> {
   const { repos } = deps;
-  const result: RunResult = { trips: 0, digests: 0, telegramSent: 0, emailsSent: 0, pushSent: 0, failures: 0, guestsDeleted: 0 };
+  const result: RunResult = { trips: 0, digests: 0, telegramSent: 0, emailsSent: 0, pushSent: 0, failures: 0, votesEnded: 0, guestsDeleted: 0 };
   const notify = deps.notify ?? createNotifier({ store: repos.notify, push: null, telegram: null, mailer: deps.mailer, publicWebUrl: deps.publicWebUrl, log: options.log });
   const trips = options.tripId ? [{ id: options.tripId, name: "" }] : await repos.reminders.trips();
   for (const trip of trips) {
@@ -172,6 +176,15 @@ export async function runReminders(deps: ReminderDeps, options: { today: string;
     } catch (error) {
       result.failures++;
       options.log.warn({ tripId: trip.id, err: String(error) }, "reminder: trip failed");
+    }
+  }
+  // Voting deadlines that passed with nobody opening the trip since.
+  if (!options.dryRun && !options.tripId) {
+    try {
+      result.votesEnded = await createVoteRounds({ repos, drafts: createDayDrafts(repos), notices: notify, log: options.log }).settleDue();
+    } catch (error) {
+      result.failures++;
+      options.log.warn({ err: String(error) }, "reminders: couldn't end voting deadlines");
     }
   }
   if (!options.dryRun) await notify.prune(addDays(options.today, -7)).catch((error) => options.log.warn({ err: String(error) }, "reminder: notice prune failed"));

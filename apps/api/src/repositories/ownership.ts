@@ -155,8 +155,7 @@ export const MAY_MENTION_A_DELETED_TRIP: Readonly<Record<string, string>> = {
   Migration: "Says a seeded route was loaded once, so that one somebody deleted isn't loaded again.",
 };
 
-/** The only nodes (or "Label.property", when it is just the one) that may still mention a guest who signed up, and why. */
+/** The only nodes that may still mention a guest who signed up, and why. */
 export const MAY_MENTION_A_CLAIMED_GUEST: Readonly<Record<string, string>> = {
   Usage: "What the AI budget spent on them that day. It has to add up, and it is forgotten after a week.",
-  "Trip.claimedFrom": "So a plan still being written when the guest signed up goes on as the account (guests/claimed-by.cypher).",
 };

@@ -158,7 +158,7 @@ export async function newTripIds(h: Harness, before: ReadonlySet<string>): Promi
   return rows.map((r) => String(r.id)).filter((x) => !before.has(x));
 }
 
-const outside = (allowed: Readonly<Record<string, string>>) => (where: string) => !(where in allowed || where.split(".")[0]! in allowed);
+const outside = (allowed: Readonly<Record<string, string>>) => (where: string) => !(where.split(".")[0]! in allowed);
 
 export async function expectNoTripMentions(h: Harness, ids: readonly string[]) {
   expect.soft((await mentions(h, ids)).filter(outside(MAY_MENTION_A_DELETED_TRIP)), "still mentions the deleted trip or a part of it").toEqual([]);

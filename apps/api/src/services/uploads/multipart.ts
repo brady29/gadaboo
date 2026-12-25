@@ -1,5 +1,5 @@
 import multipart from "@fastify/multipart";
-import { MAX_PDF_PAGES, MB, type UploadKind, type UploadRuleView } from "@gadaboo/contracts";
+import { DOCUMENT_UPLOAD, EXPENSE_IMAGE, MAX_PDF_PAGES, MB, type UploadKind, type UploadRuleView } from "@gadaboo/contracts";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { AppError } from "../../errors";
 import { declaredMatches, isAudio, MIME, pdfPageCount, sniff } from "./sniff";
@@ -40,6 +40,10 @@ export const UPLOAD_RULES = {
   chat: { accept: ["jpeg", "png", "webp", "heic"], maxFiles: 4, maxBytes: 10 * MB, fields: ["text", "refs"], maxFieldChars: 4_000 },
   /** POST /trips/:id/chat/transcribe: one voice clip (30 seconds), written out to check before sending. */
   chatVoice: { accept: ["webm", "mp4"], maxFiles: 1, maxBytes: 1 * MB },
+  /** POST /trips/:id/documents: one file to keep, with who can see it. */
+  documents: { accept: DOCUMENT_UPLOAD.accept, maxFiles: 1, maxBytes: DOCUMENT_UPLOAD.maxBytes, fields: ["title", "kind", "visibility", "viewers"], maxFieldChars: 4_000 },
+  /** POST /trips/:id/expenses/read-statement and /read-receipt: one picture, read and dropped. */
+  expenseImage: { accept: EXPENSE_IMAGE.accept, maxFiles: 1, maxBytes: EXPENSE_IMAGE.maxBytes },
   /** POST /camera: one photo of a menu or sign. */
   camera: { accept: ["jpeg", "png", "webp", "heic"], maxFiles: 1, maxBytes: 10 * MB, fields: ["mode", "to", "question", "place"], maxFieldChars: 1_000 },
 } as const satisfies Record<string, UploadRule>;

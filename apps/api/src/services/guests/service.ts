@@ -2,6 +2,7 @@ import { GUEST_LIFETIME_DAYS, hasRole, type ClaimResult } from "@gadaboo/contrac
 import type { Repositories } from "../../repositories";
 import type { FileStore } from "../uploads";
 import { movePersonInLedger } from "../../routes/expenses";
+import { leaveTrip } from "../account";
 
 type Log = { info(obj: unknown, msg?: string): void; warn(obj: unknown, msg?: string): void };
 
@@ -34,6 +35,9 @@ export async function claimGuest(repos: Repositories, guestId: string, userId: s
   await repos.guests.moveCreatedBy(guestId, userId);
   await repos.guests.moveTodos(guestId, userId);
   await repos.guests.moveShown(guestId, userId);
+  await repos.guests.movePacking(guestId, userId);
+  await repos.guests.moveCanSee(guestId, userId);
+  await repos.guests.moveProfile(guestId, userId);
   const taste = await repos.guests.moveTaste(guestId, userId);
   await repos.guests.remove(guestId);
   log?.info({ guestId, userId, trips: trips.length, votes, comments, threads, expenses }, "guest claimed");
@@ -48,7 +52,7 @@ export async function deleteStaleGuests(
   repos: Repositories,
   now: Date,
   log: Log,
-  options: { dryRun?: boolean; files?: Pick<FileStore, "removeTrip"> | null } = {},
+  options: { dryRun?: boolean; files?: Pick<FileStore, "removeTrip" | "remove"> | null } = {},
 ): Promise<number> {
   const before = new Date(now.getTime() - GUEST_LIFETIME_DAYS * 86_400_000).toISOString();
   let deleted = 0;
@@ -63,7 +67,7 @@ export async function deleteStaleGuests(
         if (trip.others === 0) {
           await repos.trips.remove(trip.id);
           await options.files?.removeTrip(trip.id).catch((err: unknown) => log.warn({ tripId: trip.id, err: String(err) }, "couldn't remove a deleted guest trip's files"));
-        } else await repos.trips.removeMember(trip.id, guestId);
+        } else await leaveTrip({ repos, files: options.files ?? null }, trip.id, guestId, log);
       }
       await repos.guests.remove(guestId);
       deleted++;

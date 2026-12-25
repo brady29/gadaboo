@@ -38,6 +38,13 @@ import { watchesRepository } from "./watches";
 import { tasteRepository } from "./taste";
 import { guestsRepository } from "./guests";
 import { bookingRecordsRepository } from "./booking-records";
+import { accountRepository } from "./account";
+import { documentsRepository } from "./documents";
+import { funnelRepository } from "./funnel";
+import { handyRepository } from "./handy";
+import { packingRepository } from "./packing";
+import { profilesRepository } from "./profiles";
+import { ratingsRepository } from "./ratings";
 
 /** One repository per aggregate; nothing outside this folder writes Cypher. */
 export function createRepositories(db: GraphClient) {
@@ -82,6 +89,13 @@ export function createRepositories(db: GraphClient) {
     chat: chatRepository(db),
     bookingRecords: bookingRecordsRepository(db),
     travel: travelRepository(db),
+    packing: packingRepository(db),
+    documents: documentsRepository(db),
+    handy: handyRepository(db),
+    funnel: funnelRepository(db),
+    profiles: profilesRepository(db),
+    account: accountRepository(db),
+    ratings: ratingsRepository(db),
   };
 }
 

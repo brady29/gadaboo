@@ -31,6 +31,9 @@ export function guestsRepository(db: GraphClient) {
     moveCreatedBy: (guestId: string, userId: string) => count("guests/created-by", { guestId, userId }),
     moveTodos: (guestId: string, userId: string) =>
       count("guests/todos", { guestId, userId, guestQuoted: JSON.stringify(guestId), userQuoted: JSON.stringify(userId) }),
+    moveProfile: async (guestId: string, userId: string) => void (await db.query(q("guests/profile"), { guestId, userId })),
+    movePacking: (guestId: string, userId: string) => count("guests/packing", { guestId, userId }),
+    moveCanSee: (guestId: string, userId: string) => count("guests/can-see", { guestId, userId }),
     moveShown: (guestId: string, userId: string) => count("guests/shown", { guestId, userId }),
     async threads(guestId: string): Promise<{ id: string; tripId: string }[]> {
       const rows = await db.query<{ id: string; tripId: string }>(q("guests/threads"), { guestId }, read);

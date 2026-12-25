@@ -13,6 +13,7 @@ import {
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../app";
+import type { AuthUser } from "../auth";
 import { badRequest, notFound, versionConflict } from "../errors";
 import { newId } from "../ids";
 import { routeToIcs, routeToText } from "../services/export";
@@ -24,10 +25,11 @@ const planParams = z.object({ id: z.string().min(1), activityId: z.string().min(
 export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
   const { repos, guards } = ctx;
 
-  async function view(routeId: string, role: Role): Promise<RouteView> {
+  /** With `viewer`, the entry checks run for their own passport; without, for the hand-checked one (what goes to a group). */
+  async function view(routeId: string, role: Role, viewer?: AuthUser): Promise<RouteView> {
     const stored = await repos.routes.load(routeId);
     if (!stored) throw notFound("Route");
-    const built = buildRouteView(stored, role);
+    const built = buildRouteView(viewer ? await ctx.countries.forViewer(stored, viewer) : stored, role);
     // Cities the catalogue doesn't cover get ideas looked up in the background (once per trip and city).
     void ctx.ideas.ensure(built.route.tripId, built.stops.map((s) => s.city.code));
     // Cities without a cover photo get one looked up the same way (world cities the bundle doesn't cover).
@@ -42,14 +44,14 @@ export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
   }
 
   /** A null version from a guarded write means someone else saved first. */
-  async function afterWrite(routeId: string, newVersion: number | null, role: Role, who: { tripId: string; by: string }) {
+  async function afterWrite(routeId: string, newVersion: number | null, role: Role, who: { tripId: string; by: string; user: AuthUser }) {
     if (newVersion === null) {
       const current = await repos.routes.load(routeId);
       if (!current) throw notFound("Route");
       throw versionConflict(current.route.version);
     }
     ctx.notify(who.tripId, { kind: "route", routeId }, who.by);
-    return view(routeId, role);
+    return view(routeId, role, who.user);
   }
 
   /** Stops, cities, planned activities, computed dates and checks. */
@@ -57,7 +59,7 @@ export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const { role } = await guards.route(user, id, "viewer");
-    return view(id, role);
+    return view(id, role, user);
   });
 
   /** Rename, tags, isCurrent. */
@@ -71,7 +73,7 @@ export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
       tags: body.tags,
       makeCurrent: body.isCurrent === true,
     });
-    return afterWrite(id, version, role, { tripId, by: user.id });
+    return afterWrite(id, version, role, { tripId, by: user.id, user });
   });
 
   app.delete("/routes/:id", async (req, reply) => {
@@ -121,7 +123,7 @@ export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
     // The trade that keeps a booked date in place, right after the stop goes in.
     if (version !== null && also.length) version = await repos.routes.setNights(id, version, also);
     reply.status(201);
-    return afterWrite(id, version, role, { tripId, by: user.id });
+    return afterWrite(id, version, role, { tripId, by: user.id, user });
   });
 
   /** Reorder: { stopIds: [...], version }. */
@@ -142,7 +144,7 @@ export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
       body.version,
       body.stopIds.map((sid, order) => ({ id: sid, order })),
     );
-    return afterWrite(id, version, role, { tripId, by: user.id });
+    return afterWrite(id, version, role, { tripId, by: user.id, user });
   });
 
   /** Nights for several stops at once: { nights: [{ stopId, nights }], version }. */
@@ -158,7 +160,7 @@ export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
     if (given.size !== body.nights.length || ![...given].every((s) => current.has(s))) {
       throw badRequest("Each stopId must be a stop in this route, listed once");
     }
-    return afterWrite(id, await repos.routes.setNights(id, body.version, body.nights), role, { tripId, by: user.id });
+    return afterWrite(id, await repos.routes.setNights(id, body.version, body.nights), role, { tripId, by: user.id, user });
   });
 
   /** Nights, travel mode, travel note, notes. */
@@ -168,7 +170,7 @@ export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
     const { role, routeId, tripId } = await guards.stop(user, id, "editor");
     const body = ctx.parse(patchStopBody, req.body);
     const version = await repos.routes.patchStop(id, body.version, body);
-    return afterWrite(routeId, version, role, { tripId, by: user.id });
+    return afterWrite(routeId, version, role, { tripId, by: user.id, user });
   });
 
   app.delete("/stops/:id", async (req) => {
@@ -176,7 +178,7 @@ export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
     const { id } = ctx.parse(idParams, req.params);
     const { role, routeId, tripId } = await guards.stop(user, id, "editor");
     const { version } = ctx.parse(versionQuery, req.query);
-    return afterWrite(routeId, await repos.routes.deleteStop(id, version), role, { tripId, by: user.id });
+    return afterWrite(routeId, await repos.routes.deleteStop(id, version), role, { tripId, by: user.id, user });
   });
 
   /** Plan an activity at a stop. Idempotent, so it needs no version. */
@@ -198,7 +200,7 @@ export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
       throw badRequest("That activity is in a different city from this stop");
     }
     ctx.notify(tripId, { kind: "route", routeId }, user.id);
-    return view(routeId, role);
+    return view(routeId, role, user);
   });
 
   app.delete("/stops/:id/plans/:activityId", async (req) => {
@@ -207,7 +209,7 @@ export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
     const { role, routeId, tripId } = await guards.stop(user, id, "editor");
     await repos.routes.unplan(id, activityId);
     ctx.notify(tripId, { kind: "route", routeId }, user.id);
-    return view(routeId, role);
+    return view(routeId, role, user);
   });
 
   // --- export (stretch) --------------------------------------------------------

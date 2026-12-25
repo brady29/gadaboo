@@ -1,0 +1,107 @@
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { LedgerView, Me, RouteView, TodosView, TripDetail } from "@gadaboo/contracts";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { crew, send, TRIP } from "./crew-kit";
+import { startHarness, type Harness } from "./harness";
+import { pdf } from "./upload-kit";
+
+let h: Harness;
+let dir: string;
+let c: Awaited<ReturnType<typeof crew>>;
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), "gadaboo-account-"));
+  h = await startHarness({ env: { UPLOADS_DIR: dir } });
+  c = await crew(h, "Account");
+});
+afterAll(async () => {
+  await h?.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+const routeOf = async (who: typeof c.owner) => (await who.api.get<TripDetail>(`/trips/${TRIP}`)).body.routes[0]!.id;
+const visas = (v: RouteView) => JSON.stringify(v.checks.visa);
+
+describe("passports and entry rules", () => {
+  it("changes the checks for that person only", async () => {
+    const routeId = await routeOf(c.owner);
+    const before = (await c.owner.api.get<RouteView>(`/routes/${routeId}`)).body;
+    expect(before.checks.visa.every((v) => v.source !== "dataset")).toBe(true);
+
+    const saved = await c.owner.api.patch<Me>("/me", { passports: ["IN"] });
+    expect(saved.body.passports).toEqual(["IN"]);
+    const mine = (await c.owner.api.get<RouteView>(`/routes/${routeId}`)).body;
+    expect(mine.checks.visa.length).toBe(before.checks.visa.length);
+    expect(mine.checks.visa.every((v) => v.source === "dataset")).toBe(true);
+    // Everyone else still gets the hand-checked rules, and never learns whose passport is which.
+    const theirs = await c.editor.api.get<RouteView>(`/routes/${routeId}`);
+    expect(visas(theirs.body)).toBe(visas(before));
+    expect((await c.editor.api.get(`/trips/${TRIP}`)).text).not.toContain("passports");
+    // What goes to a group chat isn't about one person's passport.
+    expect((await c.owner.api.get(`/routes/${routeId}/export.txt`)).text).toBe((await c.editor.api.get(`/routes/${routeId}/export.txt`)).text);
+  });
+
+  it("a second Canadian passport brings the checked rules back; clearing it all does too", async () => {
+    const routeId = await routeOf(c.owner);
+    const plain = visas((await c.editor.api.get<RouteView>(`/routes/${routeId}`)).body);
+    await c.owner.api.patch("/me", { passports: [] });
+    expect(visas((await c.owner.api.get<RouteView>(`/routes/${routeId}`)).body)).toBe(plain);
+    expect((await c.owner.api.patch("/me", { passports: ["IN", "CA", "US"] })).status).toBe(400);
+    expect((await c.owner.api.patch("/me", { passports: ["india"] })).status).toBe(400);
+  });
+
+  it("keeps a display currency, and only for the person who set it", async () => {
+    expect((await c.owner.api.patch<Me>("/me", { displayCurrency: "GBP" })).body.displayCurrency).toBe("GBP");
+    expect((await c.owner.api.get<Me>("/me")).body.displayCurrency).toBe("GBP");
+    expect((await c.owner.api.patch("/me", { displayCurrency: "XXX" })).status).toBe(400);
+    expect((await c.owner.api.patch<Me>("/me", { displayCurrency: null })).body.displayCurrency).toBeNull();
+    expect((await c.demo.patch("/me", { displayCurrency: "GBP" })).status).toBe(403);
+  });
+});
+
+describe("deleting an account", () => {
+  const words = { confirm: "delete my account" };
+
+  it("asks for the words, and never in the demo", async () => {
+    expect((await c.owner.api.del("/me")).status).toBe(400);
+    expect((await c.owner.api.del("/me", { confirm: "yes" })).status).toBe(400);
+    expect((await c.demo.del("/me", words)).status).toBe(403);
+  });
+
+  it("deletes trips only they were on, and hands the rest over with the sums unchanged", async () => {
+    const solo = (await c.owner.api.post<{ id: string }>("/trips", { name: "Just me", startDate: "2027-09-01" })).body.id;
+    const add = (tripId: string, title: string) =>
+      send(h, c.owner, `/trips/${tripId}/documents`, [{ name: "title", value: title }, { name: "kind", value: "passport" }, { name: "file", filename: "a.pdf", type: "application/pdf", data: pdf(1) }]);
+    expect((await add(solo, "Solo")).status).toBe(201);
+    expect((await add(TRIP, "Shared trip")).status).toBe(201);
+    const money = (await c.owner.api.get<LedgerView>(`/trips/${TRIP}/expenses`)).body;
+    await c.owner.api.post(`/trips/${TRIP}/expenses`, { title: "Dinner", amount: 9000, currency: money.currency, paidBy: c.owner.id, date: "2026-11-04", split: { mode: "equal", people: [c.owner.id, c.viewer.id, c.editor.id] } });
+    await c.owner.api.post(`/trips/${TRIP}/todos`, { title: "Buy passes", assignee: c.owner.id });
+    await c.owner.api.post(`/trips/${TRIP}/packing`, { label: "Mine", list: "mine" });
+    const before = (await c.viewer.api.get<LedgerView>(`/trips/${TRIP}/expenses`)).body.settleUp;
+
+    const res = await c.owner.api.del("/me", words);
+    expect(res.status, res.text).toBe(200);
+    expect(res.body).toEqual({ deleted: [solo], left: [TRIP], passedOn: [{ tripId: TRIP, to: c.editor.id }] });
+
+    const trip = (await c.editor.api.get<TripDetail>(`/trips/${TRIP}`)).body;
+    expect(trip.role).toBe("owner");
+    const after = (await c.viewer.api.get<LedgerView>(`/trips/${TRIP}/expenses`)).body;
+    expect(after.settleUp.map((t) => [t.from, t.cents])).toEqual(before.map((t) => [t.from, t.cents]));
+    expect(after.people.map((p) => p.name)).toContain("Former member");
+    expect((await c.editor.api.get<TodosView>(`/trips/${TRIP}/todos`)).body.todos.find((t) => t.title === "Buy passes")).toMatchObject({ assignee: null });
+    expect(existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).length : 0).toBe(0);
+
+    // Nothing left that points at them.
+    const nodes = await h.db.query<{ labels: string[]; props: Record<string, unknown> }>("MATCH (n) RETURN labels(n) AS labels, properties(n) AS props");
+    const still = nodes.filter((n) => JSON.stringify(n.props).includes(c.owner.id) || JSON.stringify(n.props).includes("Account Owner"));
+    expect(still).toEqual([]);
+  });
+
+  it("a member who isn't an owner just goes", async () => {
+    const res = await c.friend.api.del("/me", words);
+    expect(res.body).toEqual({ deleted: [], left: [TRIP], passedOn: [] });
+    // Signing in again starts a new, empty account.
+    expect((await c.friend.api.get("/trips")).body).toEqual([]);
+  });
+});

@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { api } from "@/lib/api";
+import { countStep } from "@/lib/funnel";
 import { useAuth } from "@/lib/auth";
 import { localToday } from "@/lib/local-date";
 import { signupTripDraft, tripBody, type NewTripBody } from "@/lib/new-trip";
@@ -119,7 +120,9 @@ export function FirstTripAutoPlan({
   const create = useMutation({
     mutationFn: async (claimed: SignupDraft) => {
       const body = tripBody(signupTripDraft(claimed, localToday()));
-      return { body, made: await api<{ id: string; routeId: string }>("/trips", { method: "POST", body }) };
+      const made = await api<{ id: string; routeId: string }>("/trips", { method: "POST", body });
+      countStep("draft_made");
+      return { body, made };
     },
     onSuccess: ({ body, made: { id } }) => {
       seedNewTrip(qc, id, body, me);

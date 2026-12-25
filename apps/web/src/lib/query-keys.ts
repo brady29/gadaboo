@@ -33,6 +33,13 @@ export const keys = {
   fx: ["fx"] as const,
   username: (name: string) => ["username", name] as const,
   invite: (token: string) => ["invite", token] as const,
+  /** How I'm paid back, which I set on my account page. */
+  myPay: ["my-pay"] as const,
+  /** The passport countries the entry checks can run for. */
+  passports: ["passports"] as const,
+  funnel: (days: number) => ["funnel", days] as const,
+  /** Google's rating of a place: shown while it is open, never kept (persist.ts skips it). */
+  placeRating: (activityId: string) => ["place-rating", activityId] as const,
   file: (fileId: string) => ["file", fileId] as const,
   taste: {
     mine: ["taste"] as const,
@@ -78,6 +85,12 @@ export const keys = {
   telegram: (tripId: string) => ["telegram", tripId] as const,
   expenses: (tripId: string) => ["expenses", tripId] as const,
   todos: (tripId: string) => ["todos", tripId] as const,
+  packing: (tripId: string) => ["packing", tripId] as const,
+  documents: (tripId: string) => ["documents", tripId] as const,
+  /** "Keep at hand" on Trip home. */
+  handy: (tripId: string) => ["handy", tripId] as const,
+  /** How to pay the people I owe on a Trip. */
+  payDetails: (tripId: string) => ["pay-details", tripId] as const,
   chat: (tripId: string) => ["chat", tripId] as const,
   chatUnread: (tripId: string) => ["chat-unread", tripId] as const,
   /** My conversation with the Assistant on a Trip. */
@@ -107,6 +120,8 @@ export const keys = {
 
   // ---- a Route ----
   route: (id: string) => ["route", id] as const,
+  /** Facts by country, for one version of the Route: a change of Stops asks again. */
+  goodToKnow: (routeId: string, version: number) => ["good-to-know", routeId, version] as const,
   library: (routeId: string) => ["library", routeId] as const,
   routeShare: (routeId: string) => ["route-share", routeId] as const,
   compare: (a: string, b: string) => ["compare", a, b] as const,
@@ -139,6 +154,9 @@ export const keys = {
     areas: ["areas"] as const,
     graphs: ["graph"] as const,
     expenses: ["expenses"] as const,
+    payDetails: ["pay-details"] as const,
+    trips: ["trip"] as const,
+    todos: ["todos"] as const,
     guides: ["guides"] as const,
     tripTastes: ["trip-tastes"] as const,
     paths: ["path"] as const,
@@ -188,6 +206,11 @@ export type Change =
   /** Expenses; without `tripId` (the offline outbox sends to any Trip) every ledger. */
   | { kind: "expenses"; tripId?: string }
   | { kind: "todos"; tripId: string }
+  | { kind: "packing"; tripId: string }
+  | { kind: "documents"; tripId: string }
+  | { kind: "handy"; tripId: string }
+  /** My passports: the entry checks on every Route I see are worked out for them. */
+  | { kind: "passports" }
   /** My own taste answers, which show in every Trip I am on. */
   | { kind: "taste" };
 
@@ -252,9 +275,18 @@ function table(change: Change): QueryKey[] {
     case "booking":
       return [keys.bookingRecords(change.tripId)];
     case "expenses":
-      return [change.tripId ? keys.expenses(change.tripId) : keys.all.expenses];
+      // Who owes whom decides whose payment details I am shown.
+      return change.tripId ? [keys.expenses(change.tripId), keys.payDetails(change.tripId)] : [keys.all.expenses, keys.all.payDetails];
     case "todos":
       return [keys.todos(change.tripId)];
+    case "packing":
+      return [keys.packing(change.tripId)];
+    case "documents":
+      return [keys.documents(change.tripId)];
+    case "handy":
+      return [keys.handy(change.tripId)];
+    case "passports":
+      return [keys.all.routes, keys.all.compares, keys.all.trips, keys.all.todos];
     case "taste":
       return [keys.all.tripTastes];
   }

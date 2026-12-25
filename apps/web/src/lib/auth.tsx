@@ -5,6 +5,7 @@ import { keys } from "./query-keys";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, setTokenGetter, storage } from "./api";
+import { countStep } from "./funnel";
 import { forgetDevice } from "./persist";
 import { unsubscribe as unsubscribePush } from "./push";
 import { clerkSessionHint, TOKEN_KEY } from "./session-hint";
@@ -23,6 +24,9 @@ function cachedMe(): Me | null {
     return null;
   }
 }
+
+/** What this device keeps of the account: not which passports someone holds. */
+const savedMe = (user: Me) => JSON.stringify({ ...user, passports: undefined });
 
 export interface ClerkState {
   loaded: boolean;
@@ -44,6 +48,8 @@ interface AuthConfig {
   turnstileSiteKey?: string | null;
   /** "Start from a link or a screenshot" (spec feature 5). */
   seed?: boolean;
+  /** Google's rating can be looked up when a place is opened (GOOGLE_PLACES_API_KEY). */
+  ratings?: boolean;
   /** The booking provider (feature 3, step 2): Book buttons show only when there is one. */
   booking?: BookingProviderInfo | null;
   /** Where people's own email addresses live (username@this); null or missing when this deployment gives none. */
@@ -167,11 +173,12 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
       setMe(null);
       setOffline(false);
       setStatus("signedOut");
+      countStep("visit");
       return;
     }
     let cancelled = false;
     const signedIn = (user: Me) => {
-      storage.set(ME_KEY, JSON.stringify(user));
+      storage.set(ME_KEY, savedMe(user));
       setMe(user);
       setOffline(false);
       setStatus("signedIn");
@@ -284,6 +291,7 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
       retryClaim: () => setClaimAttempt((n) => n + 1),
       async signInDemo() {
         adoptToken(await api<AuthToken>("/auth/demo", { method: "POST" }));
+        countStep("demo_started");
       },
       async signOut() {
         queryClient.clear();
@@ -297,7 +305,7 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
       },
       updateMe(user) {
         const next = { ...user, isDemo: me?.isDemo };
-        storage.set(ME_KEY, JSON.stringify(next));
+        storage.set(ME_KEY, savedMe(next));
         setMe(next);
       },
       setClerkState: setClerk,

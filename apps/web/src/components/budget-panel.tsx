@@ -3,16 +3,27 @@
 import type { RouteView } from "@gadaboo/contracts";
 import { ESTIMATE_CATEGORIES, ESTIMATE_LABEL, PRICE_LEVELS_SOURCE, STYLE_LABELS, STYLE_MAX_FOR, STYLE_MIN, listNames, type BudgetStyle, type StyleKey, type TripEstimate } from "@gadaboo/rules";
 import { FlightLines } from "./flight-prices";
+import { moneyNote, useMoney, type Money } from "@/lib/money";
 import { Panel } from "./ui";
 
 export const cad = (n: number) =>
   n.toLocaleString("en-CA", { style: "currency", currency: "CAD", maximumFractionDigits: 0 });
 
+/** A rough figure reads better rounded: to the nearest $50 from $1,000 up, the nearest $10 below. */
+export const roughCad = (n: number) => cad(n >= 1000 ? Math.round(n / 50) * 50 : Math.round(n / 10) * 10);
+
 /** "for both" or "for all 5": how a group total is introduced. */
 export const forGroup = (people: number) => (people === 2 ? "for both" : `for all ${people}`);
 
-/** A rough figure reads better rounded: to the nearest $50 from $1,000 up, the nearest $10 below. */
-export const roughCad = (n: number) => cad(n >= 1000 ? Math.round(n / 50) * 50 : Math.round(n / 10) * 10);
+/** Says that amounts were converted, wherever they were. */
+export function MoneyNote({ money, className = "" }: { money: Money; className?: string }) {
+  const text = moneyNote(money);
+  return text ? (
+    <p className={className} data-testid="money-note">
+      {text}
+    </p>
+  ) : null;
+}
 
 const SLIDERS: { key: StyleKey; label: string }[] = [
   { key: "flight", label: "Flights" },
@@ -40,6 +51,8 @@ export function BudgetPanel({
   /** The viewer's slider changes are saved to the trip (the owner). */
   saves: boolean;
 }) {
+  const money = useMoney();
+  const { cad, roughCad } = money;
   const people = estimate.travellers;
   const nights = view.checks.totalNights;
   const modelled = estimate.perPerson.total - estimate.known.total;
@@ -141,11 +154,12 @@ export function BudgetPanel({
           {view.stops.length === 0
             ? "Add stops to the route and I'll estimate the cost from each country's price level."
             : modelled > 0
-              ? `${estimate.known.total > 0 ? `The other ${cad(modelled)} is` : "All of it is"} an estimate from each country's price level: a room shared by two, ${STYLE_LABELS.flight[Math.round(style.flight) - 1]?.toLowerCase() ?? "economy"} flights, and the styles above. A hotel you choose or a ticket price you enter replaces it. All amounts in Canadian dollars.`
+              ? `${estimate.known.total > 0 ? `The other ${cad(modelled)} is` : "All of it is"} an estimate from each country's price level: a room shared by two, ${STYLE_LABELS.flight[Math.round(style.flight) - 1]?.toLowerCase() ?? "economy"} flights, and the styles above. A hotel you choose or a ticket price you enter replaces it.${money.converted ? "" : " All amounts in Canadian dollars."}`
               : "Every part of this is booked or entered."}
           {/* The big figure is rounded; the table isn't. Say so, or the two look like a mistake. */}
-          {view.stops.length && roughCad(estimate.perPerson.total) !== cad(estimate.perPerson.total) ? ` The figure at the top is the total rounded to the nearest $${estimate.perPerson.total >= 1000 ? 50 : 10}.` : ""}
+          {!money.converted && view.stops.length && roughCad(estimate.perPerson.total) !== cad(estimate.perPerson.total) ? ` The figure at the top is the total rounded to the nearest $${estimate.perPerson.total >= 1000 ? 50 : 10}.` : ""}
         </p>
+        <MoneyNote money={money} />
         {estimate.notIncluded.length ? (
           <p className="rounded-lg bg-warn/10 px-2 py-1.5 text-warn" data-testid="estimate-not-included">
             Not included yet: {estimate.notIncluded.map((n) => (n === "from_home" ? "getting to the first stop from home" : "the way home")).join(" and ")}. {view.trip.homeLat == null ? "Pick where you fly from on the trip home, or add" : "Add"} those tickets (even without a price) and I&apos;ll estimate them too.

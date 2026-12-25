@@ -33,8 +33,8 @@ describe("what goes stale after each kind of change", () => {
     ["a new entry in the history", { kind: "history", tripId: T }, [["changesets", T]]],
     ["a Setup run finished", { kind: "setup", tripId: T }, [...CONTENTS, ["trips"]]],
     ["a booking settled", { kind: "booking", tripId: T }, [["booking-records", T]]],
-    ["expenses on a Trip", { kind: "expenses", tripId: T }, [["expenses", T]]],
-    ["expenses sent from the outbox", { kind: "expenses" }, [["expenses"]]],
+    ["expenses on a Trip", { kind: "expenses", tripId: T }, [["expenses", T], ["pay-details", T]]],
+    ["expenses sent from the outbox", { kind: "expenses" }, [["expenses"], ["pay-details"]]],
     ["todos", { kind: "todos", tripId: T }, [["todos", T]]],
     ["my taste answers", { kind: "taste" }, [["trip-tastes"]]],
   ];

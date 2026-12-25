@@ -19,9 +19,9 @@ import { enqueue, isNetworkError } from "./outbox";
 import { keys, refreshAfter } from "./query-keys";
 
 /** The day's exchange rates (Bank of Canada, or the built-in table): what the form's rate starts at. */
-export function useFxRates() {
+export function useFxRates(wanted = true) {
   const ready = useAuth().status === "signedIn";
-  return useQuery({ queryKey: keys.fx, queryFn: () => api<FxRatesView>("/fx"), enabled: ready, staleTime: 60 * 60 * 1000 });
+  return useQuery({ queryKey: keys.fx, queryFn: () => api<FxRatesView>("/fx"), enabled: ready && wanted, staleTime: 60 * 60 * 1000 });
 }
 
 /** How many `to` one `from` buys at the day's rates, else the rough table. */

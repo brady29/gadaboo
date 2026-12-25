@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
+import { countStep } from "@/lib/funnel";
 import { useAuth } from "@/lib/auth";
 import { answeredTaste, useMyTaste } from "@/lib/taste-quiz";
 import {
@@ -344,6 +345,7 @@ export function NewTripWizard({
   const create = useMutation({
     mutationFn: async () => {
       const made = await api<{ id: string; routeId: string; setup?: string }>("/trips", { method: "POST", body: tripBody(draft) });
+      countStep("draft_made");
       // The places from the link become ideas: after setup when Gadaboo plans the trip, otherwise now.
       if (seedIdeas) {
         if (plan) savePendingIdeas(made.id, seedIdeas);

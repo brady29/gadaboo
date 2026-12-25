@@ -38,12 +38,16 @@ export interface SourceStatus {
   text: string;
 }
 
+/** The bank skips weekends and holidays; rates older than this mean something is wrong. */
+const OLD_RATES_MS = 7 * 86_400_000;
+
 /** How current a source is. `releases` is null when the API couldn't say what the publishers have. */
-export function sourceStatus(source: Pick<DataSourceView, "id" | "version">, releases: SourceReleaseView[] | null): SourceStatus {
+export function sourceStatus(source: Pick<DataSourceView, "id" | "version">, releases: SourceReleaseView[] | null, now = Date.now()): SourceStatus {
   const release = releases?.find((r) => r.source === source.id);
   if (!release) return { state: "unchecked", text: "" };
   const latest = dateIn(release.latest) ?? release.latest;
   if (release.kind === "live") {
+    if (release.ok && latest && now - Date.parse(release.latest!) > OLD_RATES_MS) return { state: "failed", text: `Expenses are on old rates, of ${latest}` };
     return release.ok && latest ? { state: "live", text: `Expenses use the rates of ${latest}` } : { state: "failed", text: "Today's rates couldn't be read" };
   }
   // A newer release stays newer even when today's check failed.

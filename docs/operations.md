@@ -935,7 +935,7 @@ lists every variable.
 | `AI_PROVIDER` | `AI_PROVIDER` | `gemini` or `anthropic` (section 9) |
 | `ANTHROPIC_API_KEY` (a secret) | `ANTHROPIC_API_KEY_SECRET_NAME` | The key for Claude (section 9) |
 | `CLAUDE_MODEL` | `CLAUDE_MODEL` | The Claude model (section 9) |
-| `AI_DAILY_BUDGET_USD` | `AI_DAILY_BUDGET_USD` | The day's AI spend, 15 by default (section 9) |
+| `AI_DAILY_BUDGET_USD` | `AI_DAILY_BUDGET_USD` | US dollars a day, 15 by default. Guests are paused past 80%, and members are never stopped by it (section 9) |
 | `AGENT_DIRECT_CHANGES` | `AGENT_DIRECT_CHANGES` | `off` makes every change by the agent a card to apply |
 | `SEED` | `SEED` | `off` stops starting a trip from a link or a screenshot (section 17) |
 | `INBOX_LOOKUP` | `INBOX_LOOKUP` | `off` stops looking up the place behind each inbox link |

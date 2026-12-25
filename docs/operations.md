@@ -641,7 +641,7 @@ other local tokens.
   after sign-up. Over the guests' AI limits the trip is made but not planned (the page sends `modelOnly`, so the API
   refuses instead of using the rules), and the setup page plans it on the new account's own allowance.
   A plan still running when its guest is claimed carries on as the new account (`Trip.claimedFrom` and
-  `Trip.claimedBy`).
+  `Trip.claimedBy`, kept only until that plan ends, or until the next one starts if it was cut off).
 - **Cleanup.** The daily reminders job (section 5) deletes guests not seen for 30 days, with the trips only they
   are on; the run's summary counts them as `guestsDeleted`. The web's banner warns from day 20. A dry run
   (`--dry-run`) only logs them.

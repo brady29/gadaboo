@@ -539,7 +539,7 @@ describe("trip setup for a guest who signs up while it runs", () => {
     expect(ideas.some((i) => i.title.startsWith("Ramen crawl"))).toBe(true);
     // One owner, and nothing left in the guest's name.
     expect((await ana.api.get<TripDetail>(`/trips/${tripId}`)).body.members).toEqual([expect.objectContaining({ id: ana.id, role: "owner" })]);
-    const [left] = await h.db.query<{ n: number }>("MATCH (n) WHERE n.id = $id OR n.createdBy = $id RETURN count(n) AS n", { id: guest.user.id });
+    const [left] = await h.db.query<{ n: number }>("MATCH (n) WHERE n.id = $id OR n.createdBy = $id OR n.claimedFrom = $id RETURN count(n) AS n", { id: guest.user.id });
     expect(Number(left!.n)).toBe(0);
   });
 });

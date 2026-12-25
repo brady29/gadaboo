@@ -286,17 +286,25 @@ export function createMemberActions(ctx: MemberActionsContext) {
    */
   async function as(first: Member, options: { successor?: () => Promise<string | null> } = {}): Promise<MemberSession> {
     let member = first;
-    const issue = () => ctx.auth.issue({ id: member.id, name: member.name, isDemo: member.isDemo || member.id === DEMO_USER_ID }, "10m");
-    let token = await issue();
+    const issue = (to: Member) => ctx.auth.issue({ id: to.id, name: to.name, isDemo: to.isDemo || to.id === DEMO_USER_ID }, "10m");
+    let token = await issue(member);
+    let handover: Promise<boolean> | null = null;
     /** Whether someone else has taken over from the Member the work was refused for; the session is theirs from then on. */
     async function succeeded(refused: string): Promise<boolean> {
       // Another request of this session may have found out already.
       if (member.id !== refused) return true;
-      const id = await options.successor?.();
-      if (!id || id === refused) return false;
-      member = { id, name: null };
-      token = await issue();
-      return true;
+      // Requests refused together wait for one handover. The Member and their token change in the same step, so none
+      // of them is sent again as the account with the guest's token.
+      handover ??= (async () => {
+        const id = await options.successor?.();
+        if (!id || id === refused) return false;
+        const next: Member = { id, name: null };
+        const nextToken = await issue(next);
+        member = next;
+        token = nextToken;
+        return true;
+      })().finally(() => (handover = null));
+      return handover;
     }
 
     /** One request to this API as the Member. A refusal becomes a MemberActionError with the route's message. */

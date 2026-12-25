@@ -128,18 +128,18 @@ export function seedIdeasLine(result: SeedIdeasResult): string {
 // --- filling in the questions --------------------------------------------------------------------------------
 
 export interface SeedPrefill {
-  name: string;
+  /** The post's own title, or "" without one: the trip is then named after the places picked. */
+  title: string;
   cities: City[];
   notes: string;
 }
 
-/** What a seed says about the trip: its name, cities and notes. */
+/** What a seed says about the trip: its title, cities and notes. */
 export function seedPrefill(seed: SeedResult): SeedPrefill {
-  const name = seed.title ?? (seed.cities.length ? `${seed.cities.map((c) => c.name).slice(0, 2).join(" and ")} trip` : seed.country ? `${seed.country.name} trip` : "");
   const days = seed.suggestedDays ? `About ${seed.suggestedDays} day${seed.suggestedDays === 1 ? "" : "s"}.` : "";
   const notes = [seed.notes, days].filter(Boolean).join(" ").slice(0, 500);
   return {
-    name: name.slice(0, 80),
+    title: (seed.title ?? "").trim().slice(0, 80),
     cities: seed.cities.slice(0, 12),
     notes,
   };

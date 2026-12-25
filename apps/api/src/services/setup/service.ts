@@ -433,6 +433,7 @@ export function createTripSetup(deps: TripSetupDeps) {
     const by = await repos.guests.claimedBy(tripId, userId);
     if (!by) return userId;
     await repos.guests.moveCreatedBy(userId, by);
+    await repos.guests.clearClaimed(tripId, userId);
     return by;
   }
 

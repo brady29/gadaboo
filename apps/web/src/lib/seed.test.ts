@@ -30,15 +30,13 @@ describe("what goes to POST /seed", () => {
 describe("filling in a new trip from a seed", () => {
   it("takes the title, cities and notes", () => {
     const p = seedPrefill(seed());
-    expect(p.name).toBe("Chengdu food trip");
+    expect(p.title).toBe("Chengdu food trip");
     expect(p.cities.map((c) => c.code)).toEqual(["CTU"]);
     expect(p.notes).toBe("Hot pot and pandas. About 4 days.");
   });
 
-  it("names the trip after its cities or country when the post had no title", () => {
-    expect(seedPrefill(seed({ title: null, cities: [city("CTU", "Chengdu"), city("CKG", "Chongqing"), city("XIY", "Xi'an")] })).name).toBe("Chengdu and Chongqing trip");
-    expect(seedPrefill(seed({ title: null, cities: [] })).name).toBe("China trip");
-    expect(seedPrefill(seed({ title: null, cities: [], country: null })).name).toBe("");
+  it("has no title when the post had none, and counts the days in the notes", () => {
+    expect(seedPrefill(seed({ title: null })).title).toBe("");
     expect(seedPrefill(seed({ notes: null, suggestedDays: 1 })).notes).toBe("About 1 day.");
   });
 });

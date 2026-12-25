@@ -27,7 +27,7 @@ export interface NewTripDraft {
 /**
  * The trip the answers make. A start left empty is pencilled in (autoPlanDates; `today` is the person's own date).
  * Interests and pace aren't asked: they come from the person's taste quiz when there is one. A trip started from a
- * link or a screenshot takes its name and notes from that.
+ * link or a screenshot takes its notes from that, and its title while every city it named is still picked.
  */
 export function signupTripDraft(
   signup: SignupDraft,
@@ -36,8 +36,10 @@ export function signupTripDraft(
 ): NewTripDraft {
   const { startDate, latestReturn } = autoPlanDates(signup, today);
   const seeded = from.seed ? seedPrefill(from.seed) : null;
+  const picked = new Set(cityPlaces(signup.places).map((c) => c.code));
+  const title = seeded?.cities.every((c) => picked.has(c.code)) ? seeded.title : "";
   return {
-    name: seeded?.name || draftTripName(signup) || "My first trip",
+    name: title || draftTripName(signup) || "My first trip",
     startDate,
     latestReturn,
     home: signup.home?.city ?? null,

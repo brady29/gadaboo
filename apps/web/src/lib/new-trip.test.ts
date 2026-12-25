@@ -77,9 +77,19 @@ describe("the trip the questions make", () => {
     expect(signupTripDraft(signup(), TODAY, { taste: { tags: [], pace: null } })).toMatchObject({ interests: [], pace: "balanced" });
   });
 
-  it("takes its name and notes from the link it started from", () => {
+  it("takes its title and notes from the link it started from", () => {
     expect(signupTripDraft(signup(), TODAY, { seed })).toMatchObject({ name: "Kyoto temples", notes: "Go early. About 4 days." });
     expect(signupTripDraft(signup(), TODAY, { seed: { ...seed, title: null, cities: [], country: null } }).name).toBe("Kyoto and Vietnam trip");
+  });
+
+  it("is named after its own places once a city the link named is taken off", () => {
+    const osaka = inCity(city("OSA", "Osaka"));
+    const named = (places: HomePlace[]) => signupTripDraft(signup({ places }), TODAY, { seed }).name;
+    expect(named([osaka])).toBe("Osaka trip");
+    // Adding to what the link named keeps its title.
+    expect(named([inCity(kyoto), osaka])).toBe("Kyoto temples");
+    // A link with no title never names a trip after cities that are gone.
+    expect(signupTripDraft(signup({ places: [osaka] }), TODAY, { seed: { ...seed, title: null } }).name).toBe("Osaka trip");
   });
 });
 

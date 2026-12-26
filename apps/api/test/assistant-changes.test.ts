@@ -8,11 +8,12 @@ import {
   type ChangeSetUndoResult,
   type RouteView,
 } from "@gadaboo/contracts";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRepositories } from "../src/repositories";
 import type { RoundRequest } from "../src/ai";
 import { createScriptedAdapter, type ScriptStep } from "../src/ai/scripted";
 import { createFlightPrices } from "../src/services/flights/service";
+import { MemberActionError } from "../src/services/members";
 import { runReminders } from "../src/services/reminders/service";
 import { client, signIn, startHarness, type Harness } from "./harness";
 
@@ -262,6 +263,34 @@ describe("the agent changes the plan", () => {
     // Put Seoul back by hand for the tests after this one.
     const now = await route();
     await owner.api.patch(`/stops/${seoul.id}`, { nights: seoul.nights, notes: "", version: now.route.version });
+  });
+
+  it("ends the reason with a full stop when an undo or a change can't be made", async () => {
+    const seoul = stopIn(await route(), "SEL");
+    const idea = (await owner.api.post<{ id: string }>("/activities", { tripId: TRIP, cityCode: "SEL", title: "Short-lived idea" })).body;
+    expect((await owner.api.put(`/stops/${seoul.id}/plans/${idea.id}`, { day: 1 })).status).toBe(200);
+    const { result } = await change(editor.api, [{ kind: "unplan_activity", stopId: seoul.id, activityId: idea.id }]);
+    expect(result.applied).toBe(true);
+    // The idea is deleted meanwhile, so the undo has nothing to plan again.
+    expect((await owner.api.del(`/activities/${idea.id}`)).status).toBeLessThan(300);
+    const res = await undo(editor.api, result.changeSetId);
+    expect(res.status).toBe(409);
+    expect((res.body as any).error.message).toBe("Couldn't undo it: Activity not found. Nothing was changed.");
+
+    // A change refused between its check and its write, with and without a full stop of its own.
+    const as = h.members.as;
+    for (const message of ["Activity not found", "Activity not found."]) {
+      const spy = vi.spyOn(h.members, "as").mockImplementation(async (...args) => ({
+        ...(await as(...args)),
+        write: () => Promise.reject(new MemberActionError("not_found", message)),
+      }));
+      try {
+        const refused = await change(editor.api, [{ kind: "set_nights", stopId: seoul.id, nights: seoul.nights + 1 }]);
+        expect(refused.result).toMatchObject({ applied: false, error: "Activity not found. Nothing was changed." });
+      } finally {
+        spy.mockRestore();
+      }
+    }
   });
 
   it("lets no viewer or demo visitor write: not by asking, not by undoing", async () => {

@@ -3,6 +3,10 @@ import reactHooks from "eslint-plugin-react-hooks";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
+// The web's api module as a file imports it: @/lib/api, ./api, ../api, ../lib/api and deeper.
+const WEB_API = "^(@/|(\\.{1,2}/)+)(lib/)?api(\\.[jt]s)?$";
+const USE_CALL = "Name the endpoint in packages/contracts/src/endpoints.ts and use call().";
+
 export default tseslint.config(
   {
     ignores: [".claude/**", "pipelines/**","**/node_modules/**", "**/dist/**", "**/.next/**", "**/.next-e2e/**", "**/.next-*/**", "**/playwright-report/**", "**/next-env.d.ts", "apps/mobile/android/**", "apps/mobile/ios/**", "apps/mobile/www/**"],
@@ -53,13 +57,18 @@ export default tseslint.config(
         {
           patterns: [
             {
-              // @/lib/api, ./api, ../api, ../lib/api and deeper.
-              regex: "^(@/|(\\.{1,2}/)+)(lib/)?api(\\.[jt]s)?$",
+              regex: WEB_API,
               importNames: ["api", "upload", "download", "request"],
-              message: "Name the endpoint in packages/contracts/src/endpoints.ts and use call().",
+              message: USE_CALL,
             },
           ],
         },
+      ],
+      // The rule above reads import statements only. import() gives the whole module, so it is refused whole. A selector's
+      // regex can't hold a slash, so it is written as its code.
+      "no-restricted-syntax": [
+        "error",
+        { selector: `ImportExpression[source.value=/${WEB_API.replaceAll("/", "\\u002F")}/]`, message: USE_CALL },
       ],
     },
   },

@@ -1,4 +1,5 @@
 import neo4j, { type Driver } from "neo4j-driver";
+import { cypher } from "../repositories/queries";
 import type { AdminGraphClient, Params, QueryOptions } from "./graph";
 
 export interface Neo4jOptions {
@@ -60,6 +61,9 @@ export async function createNeo4jClient(options: Neo4jOptions): Promise<AdminGra
     },
     async dropAll() {
       await query("MATCH (n) DETACH DELETE n");
+      // The load job makes this index at the size of its vectors, and one left behind would keep the old size. The
+      // schema's indexes stay: they are the same every time.
+      await query(cypher("search/index-drop", "neo4j"));
     },
   };
 }

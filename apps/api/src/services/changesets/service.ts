@@ -63,9 +63,12 @@ export function homeShift(before: string | null | undefined, after: string | nul
   return `You're now home on ${shortDate(after)}, ${amount} ${days > 0 ? "later" : "earlier"}.`;
 }
 
+/** The text ending as a sentence, so another can follow it. An API message such as "Activity not found" has no full stop. */
+export const asSentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
+
 /** "Added Chengdu for 2 nights after Chongqing. You're now home on Jun 14, one day later." */
 export function changeSummary(lines: string[], before: RouteView | null, after: RouteView | null): string {
-  const said = lines.map((l) => (/[.!?]$/.test(l) ? l : `${l}.`));
+  const said = lines.map(asSentence);
   const shown = said.length > 3 ? [...said.slice(0, 2), `And ${plural(said.length - 2, "more change")}.`] : said;
   const home = homeShift(before?.checks.returnDate, after?.checks.returnDate);
   return [...shown, ...(home ? [home] : [])].join(" ");
@@ -375,7 +378,7 @@ export function createChangeSets(ctx: ChangeSetsContext) {
         throw new AppError(
           status,
           status === 500 ? "internal" : "version_conflict",
-          `Couldn't undo it: ${e.reason.message} ${e.rolledBack ? "Nothing was changed." : "Part of it may be undone; check the route."}`,
+          `Couldn't undo it: ${asSentence(e.reason.message)} ${e.rolledBack ? "Nothing was changed." : "Part of it may be undone; check the route."}`,
         );
       }
       if (!(await repos.changeSets.markUndone(id, user.id, nowIso(), cs.versionAfter != null ? (run.after?.route.version ?? null) : null))) throw new AppError(409, "version_conflict", "That change was already undone.");

@@ -137,6 +137,9 @@ describe("settings", () => {
   it(".env.example names only settings, or names something else reads", () =>
     expect([...envNames].filter((n) => !SETTING_NAMES.includes(n) && !(n in READ_ELSEWHERE))).toEqual([]));
 
+  it("gives no other reader for a name that is a setting or gone", () =>
+    expect(Object.keys(READ_ELSEWHERE).filter((n) => !envNames.has(n) || SETTING_NAMES.includes(n))).toEqual([]));
+
   it("passes every setting to production, or says why the default is right", () =>
     expect(SETTING_NAMES.filter((n) => !passed.has(n) && !(n in DEFAULT_IN_PRODUCTION))).toEqual([]));
 

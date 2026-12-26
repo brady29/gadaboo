@@ -39,6 +39,9 @@ A **Route** as a Member sees it, with dates, **Checks**, **Budget** and **Estima
 **Route edit**:
 One change to a **Route**'s structure (Stops, nights, Legs, Stays, plans) that can be shown as a **Preview** and is sent with the Route's version.
 
+**Route write**:
+A **Route edit** as the server takes it: what to change and where, by id, without what a **Preview** needs to draw it.
+
 **Preview**:
 The **Route view** after a **Route edit** and before the server confirms it.
 

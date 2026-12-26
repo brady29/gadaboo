@@ -1,10 +1,10 @@
 "use client";
 
-import type { StopView, TravelOptionsResult } from "@gadaboo/contracts";
+import { endpoints, type StopView } from "@gadaboo/contracts";
 import { TRAVEL_LABEL, formatDuration, travelLinks, type LegOption, type TravelPriority } from "@gadaboo/rules";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import { useAuth } from "@/lib/auth";
 import { BookingLinks } from "./booking-links";
 import { BusIcon, ModeIcon } from "./icons";
@@ -88,9 +88,9 @@ export function TravelOptions({
   const query = useQuery({
     queryKey: keys.travelOptions(from, stop.city.code, travellers, priority, cabin, date, ownCar),
     queryFn: () =>
-      api<TravelOptionsResult>(
-        `/travel-options?from=${from}&to=${stop.city.code}&travellers=${travellers}&priority=${priority}&cabin=${cabin}${date ? `&date=${date}` : ""}${ownCar ? "&ownCar=true" : ""}`,
-      ),
+      call(endpoints.travel.options, {
+        query: { from: from!, to: stop.city.code, travellers, priority, cabin, date: date || undefined, ownCar: ownCar ? "true" : undefined },
+      }),
     enabled: ready && open && Boolean(from) && from !== stop.city.code,
     staleTime: 10 * 60_000,
   });

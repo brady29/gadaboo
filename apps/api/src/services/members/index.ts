@@ -1,9 +1,10 @@
 /**
- * Member actions: changes to a Trip made as one Member, under exactly the rules that Member would face by hand. Every
- * write goes through the same HTTP route a person's browser calls (in-process, with a short-lived token for the
- * Member), so the role guard, the body schema, the demo account's read-only block, the route version check and the
- * live updates all apply. The inbox, the assistant, change sets (the assistant's Apply and Undo), Trip setup and a new
- * trip's first route change trips only through here.
+ * Member actions: changes to a Trip made as one Member, under exactly the rules that Member would face by hand. A
+ * Route write goes through `routeEdits` (`services/route-edits`), the module behind the endpoints a browser calls.
+ * Every other write goes through the same HTTP route a person's browser calls (in-process, with a short-lived token
+ * for the Member). Either way the role check, the body schema, the demo account's read-only block, the version check
+ * and the live updates all apply. The inbox, the assistant, change sets (the assistant's Apply and Undo), Trip setup
+ * and a new trip's first route change trips only through here.
  */
 import {
   addStopBody,
@@ -12,23 +13,28 @@ import {
   createHotelBody,
   createLegBody,
   createRouteBody,
+  endpoints,
   expenseBody,
   patchActivityBody,
   patchLegBody,
   patchStopBody,
   patchTripBody,
+  pathOf,
   planBody,
-  reorderBody,
   setNightsBody,
   stayBody,
+  type AnswerOf,
+  type AnswersJson,
   type Area,
+  type Endpoint,
   type ErrorCode,
   type FoundPlace,
-  type Hotel,
-  type LedgerView,
+  type JsonArgs,
   type LegPrivate,
   type LibraryActivity,
+  type MayLeaveOut,
   type RouteView,
+  type RouteWrite,
   type StayStatus,
   type StopView,
   type TripDetail,
@@ -38,6 +44,7 @@ import type { AppContext } from "../../app";
 import { addDays, mustDoDay, type MustDo } from "@gadaboo/rules";
 import { DEMO_USER_ID } from "../../demo";
 import { AppError, versionConflict } from "../../errors";
+import type { Applied, Editor } from "../route-edits";
 
 /** Which version of the Route a write is for: that exact version (or it's a conflict), or whatever is current (retried once). */
 export type At = { version: number } | "latest";
@@ -53,8 +60,9 @@ const STATUS: Record<MemberActionKind, [number, ErrorCode]> = {
 };
 
 /**
- * A Member action the API refused, with the route's own message. `gone`: the Route or Stop it was about no longer
- * exists. Server errors (5xx) are not MemberActionErrors: they are rethrown as the route answered them.
+ * A Member action the API refused, with the API's own message. `gone`: the Route or Stop it was about no longer
+ * exists. Server errors (5xx) are not MemberActionErrors: they stay an AppError, and an unexpected error is reported
+ * and becomes one that says only "Something went wrong".
  */
 export class MemberActionError extends AppError {
   constructor(
@@ -169,6 +177,12 @@ export interface MemberSession {
   /** A leg's booking reference and seat (editors and the owner only). */
   legPrivate(legId: string): Promise<LegPrivate>;
   createRoute(tripId: string, draft: NewRoute): Promise<RouteView>;
+  /**
+   * Makes one Route write. added: the id of the stop or leg it made. A plan and an unplan make no version check,
+   * whatever `at` says. `where` is where the caller last saw the leg a write changes or removes. With it, a route that
+   * moved on is a conflict even when the leg is gone, and a leg gone from there at the same version is "not_found".
+   */
+  write(write: RouteWrite, at: At, where?: LegTarget): Promise<UpdatedRoute & { added: string | null }>;
   addStop(routeId: string, draft: NewStop, at: At): Promise<UpdatedRoute & { stop: StopView }>;
   /**
    * Lays out a Route that has no stops (a conflict otherwise): the whole stop list, in order, with their nights, then
@@ -215,8 +229,8 @@ export interface MemberSession {
   /** Fills an idea's empty links, date and pin from a Found place (and the link it came from). */
   fillIdea(tripId: string, activityId: string, found: FoundPlace | null, sourceUrl?: string | null): Promise<IdeaResult>;
   addArea(tripId: string, area: AreaDraft): Promise<Area>;
-  /** Changes the Trip's own settings (the owner's). */
-  patchTrip(tripId: string, patch: TripPatchDraft): Promise<TripDetail["trip"]>;
+  /** Changes the Trip's own settings (the owner's). null when the Trip was deleted in between. */
+  patchTrip(tripId: string, patch: TripPatchDraft): Promise<TripDetail["trip"] | null>;
   /** A receipt paid by this Member, split equally between everyone on the ledger. */
   addSharedExpense(tripId: string, receipt: ReceiptDraft): Promise<{ expenseId: string }>;
   /** Takes a leg off a stop or off the legs home. A leg already gone is "not_found". */
@@ -266,27 +280,42 @@ function kindOf(status: number): MemberActionKind {
   return "invalid";
 }
 
-const enc = encodeURIComponent;
-
 /** A refusal part way through a multi-write action, which mustn't be retried from the start. */
 class Midway {
   constructor(readonly error: unknown) {}
 }
 
 /** What member actions use of the app. */
-export type MemberActionsContext = Pick<AppContext, "auth" | "inject" | "repos" | "places" | "notify" | "live" | "log">;
+export type MemberActionsContext = Pick<AppContext, "auth" | "inject" | "repos" | "routeEdits" | "places" | "notify" | "live" | "log" | "reportError">;
 
 export function createMemberActions(ctx: MemberActionsContext) {
   const { repos } = ctx;
 
   /**
+   * What a caller gets when `routeEdits` throws, the same as `send` makes of an HTTP answer. A refusal becomes a
+   * MemberActionError. An unexpected error is reported, and its own message goes no further.
+   */
+  function failure(e: unknown, route: string): AppError {
+    if (!(e instanceof AppError)) {
+      ctx.reportError(e, { method: "MEMBER", route });
+      return new AppError(500, "internal", "Something went wrong");
+    }
+    if (e.status >= 500) return e;
+    return new MemberActionError(kindOf(e.status), oneSentence(e.message, e.details), e.details);
+  }
+
+  /** The answers a Member gets when the work isn't theirs to do, or no longer is. */
+  const turnedAway = (status: number) => [401, 403, 404].includes(status);
+  const editorOf = (member: Member): Editor => ({ id: member.id, isDemo: member.isDemo || member.id === DEMO_USER_ID });
+
+  /**
    * `successor` is for work that can outlive its Member: a guest who signs up part way through is deleted, and their
-   * trips go to the account. It is asked when a request is refused; given an account, the request is sent again as
-   * that account and so is everything after it. A refusal comes before anything is written, so nothing happens twice.
+   * trips go to the account. It is asked when the work is refused; given an account, the work is tried again as that
+   * account and so is everything after it. A refusal comes before anything is written, so nothing happens twice.
    */
   async function as(first: Member, options: { successor?: () => Promise<string | null> } = {}): Promise<MemberSession> {
     let member = first;
-    const issue = (to: Member) => ctx.auth.issue({ id: to.id, name: to.name, isDemo: to.isDemo || to.id === DEMO_USER_ID }, "10m");
+    const issue = (to: Member) => ctx.auth.issue({ ...editorOf(to), name: to.name }, "10m");
     let token = await issue(member);
     let handover: Promise<boolean> | null = null;
     /** Whether someone else has taken over from the Member the work was refused for; the session is theirs from then on. */
@@ -308,7 +337,7 @@ export function createMemberActions(ctx: MemberActionsContext) {
     }
 
     /** One request to this API as the Member. A refusal becomes a MemberActionError with the route's message. */
-    async function send<T>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", url: string, payload?: object): Promise<T> {
+    async function request<T>(method: Endpoint["method"], url: string, payload?: object): Promise<T> {
       const as = member.id;
       const res = await ctx.inject({ method, url, ...(payload !== undefined ? { payload } : {}), headers: { authorization: `Bearer ${token}` } });
       let body: { error?: { code?: ErrorCode; message?: string; details?: unknown } } | undefined;
@@ -320,12 +349,40 @@ export function createMemberActions(ctx: MemberActionsContext) {
       if (res.statusCode < 400) return body as T;
       const error = body?.error ?? {};
       const message = error.message ?? `Request failed (${res.statusCode})`;
-      if ([401, 403, 404].includes(res.statusCode) && (await succeeded(as))) return send<T>(method, url, payload);
+      if (turnedAway(res.statusCode) && (await succeeded(as))) return request<T>(method, url, payload);
       if (res.statusCode >= 500) throw new AppError(res.statusCode, error.code ?? "internal", message, error.details);
       throw new MemberActionError(kindOf(res.statusCode), oneSentence(message, error.details), error.details);
     }
 
-    const read = <T>(path: string) => send<T>("GET", path);
+    /** Work in `routeEdits` as the Member. A refusal becomes a MemberActionError with the module's message. */
+    async function direct<T>(route: string, work: (editor: Editor) => Promise<T>): Promise<T> {
+      const as = member.id;
+      try {
+        return await work(editorOf(member));
+      } catch (e) {
+        if (e instanceof AppError && turnedAway(e.status) && (await succeeded(as))) return direct(route, work);
+        throw failure(e, route);
+      }
+    }
+
+    /** One Route write as the Member. */
+    const apply = (write: RouteWrite, version?: number): Promise<Applied> =>
+      direct(`route-write:${write.kind}`, (editor) => ctx.routeEdits.apply(editor, write, version));
+
+    /** One request to an endpoint from the table in contracts. The parameters and the query are encoded here. */
+    async function send<E extends Endpoint>(endpoint: E & AnswersJson<E>, ...[args]: MayLeaveOut<JsonArgs<E>>): Promise<AnswerOf<E>> {
+      const { params = {}, query, body }: { params?: object; query?: object; body?: unknown } = args ?? {};
+      const { method, path }: Endpoint = endpoint;
+      return request<AnswerOf<E>>(method, pathOf(path, params, query), body as object | undefined);
+    }
+
+    /** An Idea read back after a write. null when it was deleted in between, which is refused as an Idea already gone is. */
+    function ideaOrGone(answer: LibraryActivity | null): LibraryActivity {
+      if (answer === null) throw new MemberActionError("not_found", "Activity not found");
+      return answer;
+    }
+
+    const read = <T>(path: string) => request<T>("GET", path);
     /** Every change a write publishes goes out once, when the whole action is done. */
     const act = <T>(work: () => Promise<T>) => ctx.live.hold(work);
     const conflict = (current: number) => new MemberActionError("conflict", versionConflict(current).message, { currentVersion: current });
@@ -333,7 +390,7 @@ export function createMemberActions(ctx: MemberActionsContext) {
 
     async function route(routeId: string): Promise<RouteView> {
       try {
-        return await read<RouteView>(`/routes/${enc(routeId)}`);
+        return await direct("route-view", (editor) => ctx.routeEdits.view(editor, routeId));
       } catch (e) {
         if (e instanceof MemberActionError && e.kind === "not_found" && !(await repos.access.routeRole(routeId, member.id))) {
           throw new MemberActionError("gone", "That route was deleted.");
@@ -370,16 +427,28 @@ export function createMemberActions(ctx: MemberActionsContext) {
       }
     }
 
-    /** A POST that adds a Stop or Leg: the route after it, and the new one's id. */
-    async function create(url: string, body: object): Promise<{ view: RouteView; id: string }> {
-      const { result, id } = await repos.routes.creating(() => send<RouteView>("POST", url, body));
-      return { view: result, id };
+    /** A write that adds a Stop or Leg: the route after it, and the new one's id. */
+    async function create(write: RouteWrite, version: number): Promise<{ view: RouteView; id: string }> {
+      const { view, added } = await apply(write, version);
+      if (!added) throw new Error("nothing was added to the route");
+      return { view, id: added };
     }
 
     const written = (view: RouteView): UpdatedRoute => ({ view, version: view.route.version });
 
     /** The route a leg target is on. */
     const routeOfLeg = (target: LegTarget) => (typeof target === "string" ? routeOfStop(target) : Promise.resolve(target.home));
+
+    /** The route a write is on: the one it names, or the one its stop or leg is on. */
+    async function routeOfWrite(write: RouteWrite): Promise<string> {
+      if ("routeId" in write) return write.routeId;
+      if ("stopId" in write) return routeOfStop(write.stopId);
+      const as = member.id;
+      const row = await repos.explorer.legRole(write.legId, as);
+      if (row?.routeId && !row.role && (await succeeded(as))) return routeOfWrite(write);
+      if (!row?.routeId || !row.role) throw new MemberActionError("not_found", "Leg not found");
+      return row.routeId;
+    }
 
     /** The leg must still be where the caller says it is. */
     function needLeg(view: RouteView, target: LegTarget, legId: string) {
@@ -389,7 +458,22 @@ export function createMemberActions(ctx: MemberActionsContext) {
       }
     }
 
-    const legUrl = (target: LegTarget) => (typeof target === "string" ? `/stops/${enc(target)}/legs` : `/routes/${enc(target.home)}/home-legs`);
+    /** The stop, which must be on the route. A new one can be taken off again before the route is read back. */
+    function needStop(view: RouteView, stopId: string): StopView {
+      const stop = view.stops.find((s) => s.id === stopId);
+      if (!stop) throw stopGone();
+      return stop;
+    }
+
+    /** The hotel must still be on the stop. */
+    function needStay(view: RouteView, stopId: string, hotelId: string) {
+      if (!view.stops.find((s) => s.id === stopId)?.stays.some((s) => s.hotel.id === hotelId)) {
+        throw new MemberActionError("not_found", "That hotel is no longer on the stop.");
+      }
+    }
+
+    const newLeg = (target: LegTarget, body: LegDraft): RouteWrite =>
+      typeof target === "string" ? { kind: "addLeg", stopId: target, body } : { kind: "addHomeLeg", routeId: target.home, body };
 
     /** Whether a Found place should be pinned on this idea: never over a hand-placed pin, and over a pin only when confident. */
     function wantsPin(activity: LibraryActivity, found: FoundPlace | null | undefined): found is FoundPlace {
@@ -428,7 +512,7 @@ export function createMemberActions(ctx: MemberActionsContext) {
       const result = { activityId: activity.id, title: activity.title, cityName: activity.cityName, existed: true, filled };
       if (!filled && !wantsPin(activity, found)) return { ...result, pin: null };
       // Even with nothing to fill, the pin waits for this editor-guarded write.
-      const updated = await send<LibraryActivity>("PATCH", `/activities/${enc(activity.id)}`, patch);
+      const updated = ideaOrGone(await send(endpoints.activities.update, { params: { id: activity.id }, body: patch }));
       return { ...result, pin: await pin(tripId, updated, found) };
     }
 
@@ -443,9 +527,9 @@ export function createMemberActions(ctx: MemberActionsContext) {
           let next = view;
           const stopIds: string[] = [];
           for (const stop of layout.stops) {
-            const body: z.input<typeof addStopBody> = { cityCode: stop.cityCode, nights: stop.nights, arriveMode: stop.arriveMode, version: next.route.version };
+            const body = { cityCode: stop.cityCode, nights: stop.nights, arriveMode: stop.arriveMode };
             try {
-              const added = await create(`/routes/${enc(routeId)}/stops`, body);
+              const added = await create({ kind: "addStop", routeId, body }, next.route.version);
               next = added.view;
               stopIds.push(added.id);
             } catch (e) {
@@ -462,26 +546,38 @@ export function createMemberActions(ctx: MemberActionsContext) {
       }
     }
 
+    const write: MemberSession["write"] = (write, at, where) =>
+      act(async () => {
+        const seen = write.kind === "patchLeg" || write.kind === "deleteLeg" ? where : undefined;
+        const routeId = await (seen ? routeOfLeg(seen) : routeOfWrite(write));
+        const make = async (version?: number) => {
+          const { view, added } = await apply(write, version);
+          if (write.kind === "addStop" && added) needStop(view, added);
+          return { ...written(view), added };
+        };
+        if (write.kind === "plan" || write.kind === "unplan") return make();
+        return onRoute(routeId, at, async (view, version) => {
+          if (seen && "legId" in write) needLeg(view, seen, write.legId);
+          if (write.kind === "removeStay") needStay(view, write.stopId, write.hotelId);
+          return make(version);
+        });
+      });
+
     const plan: MemberSession["plan"] = async (stopId, activityId, when, at) => {
       const routeId = await routeOfStop(stopId);
-      const put = async () => written(await send<RouteView>("PUT", `/stops/${enc(stopId)}/plans/${enc(activityId)}`, when));
+      const put = async () => written((await apply({ kind: "plan", stopId, activityId, body: when })).view);
       return act(() => (at ? onRoute(routeId, at, put) : put()));
     };
 
     const patchStop: MemberSession["patchStop"] = async (stopId, patch, at) => {
       const routeId = await routeOfStop(stopId);
-      return act(() =>
-        onRoute(routeId, at, async (_view, version) => {
-          const body: z.input<typeof patchStopBody> = { ...patch, version };
-          return written(await send<RouteView>("PATCH", `/stops/${enc(stopId)}`, body));
-        }),
-      );
+      return act(() => onRoute(routeId, at, async (_view, version) => written((await apply({ kind: "patchStop", stopId, body: patch }, version)).view)));
     };
 
     const addIdea: MemberSession["addIdea"] = (tripId, idea) =>
       act(async () => {
         const { found, note, ...fields } = idea;
-        const city = await read<LibraryActivity[]>(`/cities/${enc(fields.cityCode)}/activities?tripId=${enc(tripId)}`);
+        const city = await send(endpoints.activities.inCity, { params: { code: fields.cityCode }, query: { tripId } });
         const same = city.find((a) => isSameIdea(a, fields));
         if (same) return fill(tripId, same, found, fields.url);
         const body: z.input<typeof createActivityBody> = {
@@ -492,9 +588,9 @@ export function createMemberActions(ctx: MemberActionsContext) {
           reserveUrl: fields.reserveUrl ?? found?.reserveUrl ?? null,
           when: fields.when ?? (found?.eventDate ? { on: found.eventDate } : null),
         };
-        const created = await send<LibraryActivity>("POST", "/activities", body);
+        const created = ideaOrGone(await send(endpoints.activities.create, { body }));
         const text = note?.trim().slice(0, 280);
-        if (text) await send("POST", `/activities/${enc(created.id)}/comments`, { text });
+        if (text) await send(endpoints.activities.addComment, { params: { id: created.id }, body: { text } });
         return { activityId: created.id, title: created.title, cityName: created.cityName, existed: false, filled: false, pin: await pin(tripId, created, found) };
       });
 
@@ -504,9 +600,9 @@ export function createMemberActions(ctx: MemberActionsContext) {
       },
       read,
       route,
-      trip: (tripId) => read<TripDetail>(`/trips/${enc(tripId)}`),
-      ideas: (tripId) => read<LibraryActivity[]>(`/trips/${enc(tripId)}/activities`),
-      legPrivate: (legId) => read<LegPrivate>(`/legs/${enc(legId)}/private`),
+      trip: (tripId) => send(endpoints.trips.get, { params: { id: tripId } }),
+      ideas: (tripId) => send(endpoints.activities.list, { params: { id: tripId } }),
+      legPrivate: (legId) => send(endpoints.explorer.legPrivate, { params: { id: legId } }),
 
       async currentRoute(tripId) {
         const id = await repos.trips.currentRouteId(tripId);
@@ -515,8 +611,10 @@ export function createMemberActions(ctx: MemberActionsContext) {
 
       createRoute(tripId, draft) {
         const body: z.input<typeof createRouteBody> = { name: draft.name, tags: draft.tags };
-        return act(() => send<RouteView>("POST", `/trips/${enc(tripId)}/routes`, body));
+        return act(() => send(endpoints.trips.createRoute, { params: { id: tripId }, body }));
       },
+
+      write,
 
       addStop(routeId, draft, at) {
         return act(() =>
@@ -528,18 +626,14 @@ export function createMemberActions(ctx: MemberActionsContext) {
               if (index < 0) throw stopGone();
               position = index + 1;
             }
-            const body: z.input<typeof addStopBody> = {
+            const body = {
               cityCode: draft.cityCode,
               nights: draft.nights,
               arriveMode: draft.arriveMode,
               ...(position !== undefined ? { position } : {}),
-              version,
             };
-            const added = await create(`/routes/${enc(routeId)}/stops`, body);
-            const stop = added.view.stops.find((s) => s.id === added.id);
-            // Taken off again before the route was read back.
-            if (!stop) throw stopGone();
-            return { ...written(added.view), stop };
+            const added = await create({ kind: "addStop", routeId, body }, version);
+            return { ...written(added.view), stop: needStop(added.view, added.id) };
           }),
         );
       },
@@ -576,70 +670,57 @@ export function createMemberActions(ctx: MemberActionsContext) {
 
       async removeStop(stopId, at) {
         const routeId = await routeOfStop(stopId);
-        return act(() => onRoute(routeId, at, async (_view, version) => written(await send<RouteView>("DELETE", `/stops/${enc(stopId)}?version=${version}`))));
+        return act(() => onRoute(routeId, at, async (_view, version) => written((await apply({ kind: "deleteStop", stopId }, version)).view)));
       },
 
       reorder(routeId, stopIds, at) {
-        return act(() =>
-          onRoute(routeId, at, async (_view, version) => {
-            const body: z.input<typeof reorderBody> = { stopIds, version };
-            return written(await send<RouteView>("PUT", `/routes/${enc(routeId)}/order`, body));
-          }),
-        );
+        return act(() => onRoute(routeId, at, async (_view, version) => written((await apply({ kind: "reorder", routeId, stopIds }, version)).view)));
       },
 
       setStopNights(routeId, nights, at) {
-        return act(() =>
-          onRoute(routeId, at, async (_view, version) => {
-            const body: z.input<typeof setNightsBody> = { nights, version };
-            return written(await send<RouteView>("PUT", `/routes/${enc(routeId)}/nights`, body));
-          }),
-        );
+        return act(() => onRoute(routeId, at, async (_view, version) => written((await apply({ kind: "setNights", routeId, nights }, version)).view)));
       },
 
       restoreStop(routeId, position, stop, at) {
         return act(async () => {
           const added = await onRoute(routeId, at, (_view, version) => {
-            const body: z.input<typeof addStopBody> = { cityCode: stop.cityCode, nights: stop.nights, position, arriveMode: stop.arriveMode, version };
-            return create(`/routes/${enc(routeId)}/stops`, body);
+            const body = { cityCode: stop.cityCode, nights: stop.nights, position, arriveMode: stop.arriveMode };
+            return create({ kind: "addStop", routeId, body }, version);
           });
           const stopId = added.id;
           let current = added.view;
           const missingIdeas: string[] = [];
           try {
             for (const leg of stop.legs) {
-              const body: z.input<typeof createLegBody> = { ...leg, version: current.route.version };
-              current = await send<RouteView>("POST", legUrl(stopId), body);
+              current = (await apply(newLeg(stopId, leg), current.route.version)).view;
             }
             // Shortlisted first: choosing or booking one sends the others back to the shortlist.
             const stays = [...stop.stays].sort((a, b) => Number((a.status ?? "shortlist") !== "shortlist") - Number((b.status ?? "shortlist") !== "shortlist"));
             for (const { hotelId, ...stay } of stays) {
-              const body: z.input<typeof stayBody> = { ...stay, version: current.route.version };
-              current = await send<RouteView>("PUT", `/stops/${enc(stopId)}/stays/${enc(hotelId)}`, body);
+              current = (await apply({ kind: "setStay", stopId, hotelId, body: stay }, current.route.version)).view;
             }
             for (const { activityId, ...when } of stop.plans) {
               try {
-                current = await send<RouteView>("PUT", `/stops/${enc(stopId)}/plans/${enc(activityId)}`, when);
+                current = (await apply({ kind: "plan", stopId, activityId, body: when })).view;
               } catch (e) {
                 // An idea deleted since can't be planned again; the rest still goes back.
                 if (e instanceof MemberActionError && e.kind === "not_found") missingIdeas.push(activityId);
                 else throw e;
               }
             }
-            const body: z.input<typeof patchStopBody> = {
+            const body = {
               arriveMode: stop.arriveMode,
               ...(stop.arriveNote ? { arriveNote: stop.arriveNote } : {}),
               ...(stop.notes ? { notes: stop.notes } : {}),
               stayCadPerNight: stop.stayCadPerNight,
               arriveCostCad: stop.arriveCostCad,
-              version: current.route.version,
             };
-            current = await send<RouteView>("PATCH", `/stops/${enc(stopId)}`, body);
+            current = (await apply({ kind: "patchStop", stopId, body }, current.route.version)).view;
           } catch (e) {
             // Never leave half a stop behind.
             try {
               const fresh = await route(routeId);
-              await send("DELETE", `/stops/${enc(stopId)}?version=${fresh.route.version}`);
+              await apply({ kind: "deleteStop", stopId }, fresh.route.version);
             } catch (cleanup) {
               ctx.log.warn({ err: cleanup }, "member action: couldn't remove a half restored stop");
             }
@@ -658,23 +739,13 @@ export function createMemberActions(ctx: MemberActionsContext) {
             const day = (leg.departAt ?? "").slice(0, 10);
             const same = leg.number && !options?.evenIfSame ? legs.find((l) => l.number === leg.number && (!day || (l.departAt ?? "").startsWith(day))) : undefined;
             if (same) return { ...written(view), existed: true, legId: same.id };
-            const body: z.input<typeof createLegBody> = { ...leg, version };
-            const added = await create(legUrl(target), body);
+            const added = await create(newLeg(target, leg), version);
             return { ...written(added.view), existed: false, legId: added.id };
           }),
         );
       },
 
-      async patchLeg(target, legId, patch, at) {
-        const routeId = await routeOfLeg(target);
-        return act(() =>
-          onRoute(routeId, at, async (view, version) => {
-            needLeg(view, target, legId);
-            const body: z.input<typeof patchLegBody> = { ...patch, version };
-            return written(await send<RouteView>("PATCH", `/legs/${enc(legId)}`, body));
-          }),
-        );
-      },
+      patchLeg: (target, legId, patch, at) => write({ kind: "patchLeg", legId, body: patch }, at, target),
 
       async setStay(stopId, hotel, stay, at) {
         const routeId = await routeOfStop(stopId);
@@ -687,17 +758,17 @@ export function createMemberActions(ctx: MemberActionsContext) {
           const tripId = now.route.tripId;
           const city = stop.city.code;
           const { areaName, ...fields } = hotel;
-          const hotels = await read<Hotel[]>(`/trips/${enc(tripId)}/hotels?city=${enc(city)}`);
+          const hotels = await send(endpoints.explorer.hotels, { params: { id: tripId }, query: { city } });
           let hotelId = hotels.find((h) => normalTitle(h.name) !== "" && normalTitle(h.name) === normalTitle(hotel.name))?.id;
           if (!hotelId) {
-            const areas = await read<Area[]>(`/cities/${enc(city)}/areas?tripId=${enc(tripId)}`);
+            const areas = await send(endpoints.explorer.areas, { params: { code: city }, query: { tripId } });
             let areaId = areas.find((a) => normalTitle(a.name) !== "" && normalTitle(a.name) === normalTitle(areaName))?.id;
             if (!areaId) {
               const area: z.input<typeof createAreaBody> = { tripId, cityCode: city, name: areaName };
-              areaId = (await send<Area>("POST", "/areas", area)).id;
+              areaId = (await send(endpoints.explorer.createArea, { body: area })).id;
             }
             const body: z.input<typeof createHotelBody> = { ...fields, tripId, areaId };
-            hotelId = (await send<Hotel>("POST", "/hotels", body)).id;
+            hotelId = (await send(endpoints.explorer.createHotel, { body })).id;
           }
           const id = hotelId;
           const status = stay.status ?? "shortlist";
@@ -705,26 +776,20 @@ export function createMemberActions(ctx: MemberActionsContext) {
             const existing = view.stops.find((s) => s.id === stopId)?.stays.find((s) => s.hotel.id === id);
             const which = { hotelId: id, previousStatus: existing?.status ?? null };
             if (existing && (existing.status === "booked" || existing.status === status)) return { ...written(view), existed: true, ...which };
-            const body: z.input<typeof stayBody> = { ...stay, version };
-            return { ...written(await send<RouteView>("PUT", `/stops/${enc(stopId)}/stays/${enc(id)}`, body)), existed: false, ...which };
+            return { ...written((await apply({ kind: "setStay", stopId, hotelId: id, body: stay }, version)).view), existed: false, ...which };
           });
         });
       },
 
       async putStay(stopId, hotelId, stay, at) {
         const routeId = await routeOfStop(stopId);
-        return act(() =>
-          onRoute(routeId, at, async (_view, version) => {
-            const body: z.input<typeof stayBody> = { ...stay, version };
-            return written(await send<RouteView>("PUT", `/stops/${enc(stopId)}/stays/${enc(hotelId)}`, body));
-          }),
-        );
+        return act(() => onRoute(routeId, at, async (_view, version) => written((await apply({ kind: "setStay", stopId, hotelId, body: stay }, version)).view)));
       },
 
       plan,
 
       unplan(stopId, activityId) {
-        return act(async () => written(await send<RouteView>("DELETE", `/stops/${enc(stopId)}/plans/${enc(activityId)}`)));
+        return act(async () => written((await apply({ kind: "unplan", stopId, activityId })).view));
       },
 
       addIdea,
@@ -739,58 +804,45 @@ export function createMemberActions(ctx: MemberActionsContext) {
 
       addArea(tripId, area) {
         const body: z.input<typeof createAreaBody> = { ...area, tripId };
-        return act(() => send<Area>("POST", "/areas", body));
+        return act(() => send(endpoints.explorer.createArea, { body }));
       },
 
       patchTrip(tripId, patch) {
-        return act(() => send<TripDetail["trip"]>("PATCH", `/trips/${enc(tripId)}`, patch));
+        return act(() => send(endpoints.trips.update, { params: { id: tripId }, body: patch }));
       },
 
       addSharedExpense(tripId, receipt) {
         return act(async () => {
-          const ledger = await read<LedgerView>(`/trips/${enc(tripId)}/expenses`);
+          const ledger = await send(endpoints.expenses.ledger, { params: { id: tripId } });
           if (!ledger.people.some((p) => p.id === member.id)) throw new MemberActionError("invalid", "Only someone on the trip's ledger can add an expense.");
           const body: z.input<typeof expenseBody> = { ...receipt, paidBy: member.id, split: { mode: "equal", people: ledger.people.map((p) => p.id) } };
-          const created = await send<{ id: string }>("POST", `/trips/${enc(tripId)}/expenses`, body);
+          const created = await send(endpoints.expenses.create, { params: { id: tripId }, body });
           return { expenseId: created.id };
         });
       },
 
-      async removeLeg(target, legId, at) {
-        const routeId = await routeOfLeg(target);
-        return act(() =>
-          onRoute(routeId, at, async (view, version) => {
-            needLeg(view, target, legId);
-            return written(await send<RouteView>("DELETE", `/legs/${enc(legId)}?version=${version}`));
-          }),
-        );
-      },
+      removeLeg: (target, legId, at) => write({ kind: "deleteLeg", legId }, at, target),
 
       async removeStay(stopId, hotelId, at, restore) {
+        if (!restore) return write({ kind: "removeStay", stopId, hotelId }, at);
         const routeId = await routeOfStop(stopId);
         return act(() =>
           onRoute(routeId, at, async (view, version) => {
-            if (!view.stops.find((s) => s.id === stopId)?.stays.some((s) => s.hotel.id === hotelId)) {
-              throw new MemberActionError("not_found", "That hotel is no longer on the stop.");
-            }
-            if (restore) {
-              const body: z.input<typeof stayBody> = { status: restore, version };
-              return written(await send<RouteView>("PUT", `/stops/${enc(stopId)}/stays/${enc(hotelId)}`, body));
-            }
-            return written(await send<RouteView>("DELETE", `/stops/${enc(stopId)}/stays/${enc(hotelId)}?version=${version}`));
+            needStay(view, stopId, hotelId);
+            return written((await apply({ kind: "setStay", stopId, hotelId, body: { status: restore } }, version)).view);
           }),
         );
       },
 
       removeIdea(activityId) {
         return act(async () => {
-          await send("DELETE", `/activities/${enc(activityId)}`);
+          await send(endpoints.activities.remove, { params: { id: activityId } });
         });
       },
 
       removeExpense(expenseId) {
         return act(async () => {
-          await send("DELETE", `/expenses/${enc(expenseId)}`);
+          await send(endpoints.expenses.remove, { params: { id: expenseId } });
         });
       },
     };

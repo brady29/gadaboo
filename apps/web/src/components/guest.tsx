@@ -1,10 +1,11 @@
 "use client";
 
-import { GUEST_LIFETIME_DAYS, GUEST_WARN_DAYS, type AuthToken } from "@gadaboo/contracts";
+import { GUEST_LIFETIME_DAYS, GUEST_WARN_DAYS, endpoints } from "@gadaboo/contracts";
 import { daysBetween } from "@gadaboo/rules";
 import { useEffect, useRef, useState } from "react";
-import { api, SIGN_UP_NEEDED_EVENT } from "@/lib/api";
+import { SIGN_UP_NEEDED_EVENT } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { call } from "@/lib/call";
 import { ClerkSignUp } from "@/lib/clerk";
 import { heldEarlyTrip, settleEarlyTrip, startEarlyTrip } from "@/lib/early-trip";
 import { useDialogFocus } from "@/lib/focus";
@@ -45,7 +46,7 @@ export function useEarlyStart(): (draft: SignupDraft) => Promise<boolean> {
     if (!config?.guests || !canAutoPlan(draft, localToday())) return false;
     return startEarlyTrip(draft, async () => {
       const token = config.turnstileSiteKey ? await turnstileToken(config.turnstileSiteKey) : undefined;
-      return (await api<AuthToken>("/auth/guest", { method: "POST", body: token ? { turnstileToken: token } : {} })).token;
+      return (await call(endpoints.auth.guest, { body: token ? { turnstileToken: token } : {} })).token;
     });
   };
 }

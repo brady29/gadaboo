@@ -385,16 +385,17 @@ const addDays = (iso: string, days: number) => {
   d.setDate(d.getDate() + days);
   return d.toLocaleDateString("en-CA");
 };
-/** The dates the When step fills in by itself: two weeks away, leaving on the first Saturday two months from today. */
-export function suggestedDates(today: string): { startDate: string; latestReturn: string } {
+/** The dates the When step fills in by itself: two weeks away (or `nights`), leaving on the first Saturday two months from today. */
+export function suggestedDates(today: string, nights = GUESSED_NIGHTS): { startDate: string; latestReturn: string } {
   const out = addDays(today, 60);
   const saturday = addDays(out, (6 - new Date(`${out}T12:00:00`).getDay() + 7) % 7);
-  return { startDate: saturday, latestReturn: addDays(saturday, GUESSED_NIGHTS) };
+  return { startDate: saturday, latestReturn: addDays(saturday, nights) };
 }
 
 /** "When?": the day the trip starts and the day everyone has to be home. Both can wait. */
-export function WhenFields({ id, startDate, latestReturn, onChange }: { id: string; startDate: string; latestReturn: string; onChange: (dates: { startDate?: string; latestReturn?: string }) => void }) {
+export function WhenFields({ id, startDate, latestReturn, suggestedNights = null, onChange }: { id: string; startDate: string; latestReturn: string; suggestedNights?: number | null; onChange: (dates: { startDate?: string; latestReturn?: string }) => void }) {
   const today = useLocalToday();
+  const nights = suggestedNights ?? GUESSED_NIGHTS;
   const backwards = Boolean(startDate && latestReturn && latestReturn < startDate);
   const dayTrip = Boolean(startDate && latestReturn === startDate);
   // Autofill: with neither date answered, the step opens with a guess in both, said to be one. Once, when the step
@@ -405,12 +406,12 @@ export function WhenFields({ id, startDate, latestReturn, onChange }: { id: stri
     if (!today || asked.current) return;
     asked.current = true;
     if (startDate || latestReturn) return;
-    onChange(suggestedDates(today));
+    onChange(suggestedDates(today, nights));
     setGuessed(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [today]);
   // Leaving later than the guessed return moves the guess along; a return they picked themselves stays put.
-  const leave = (start: string) => onChange(guessed && start && latestReturn && latestReturn <= start ? { startDate: start, latestReturn: addDays(start, GUESSED_NIGHTS) } : { startDate: start });
+  const leave = (start: string) => onChange(guessed && start && latestReturn && latestReturn <= start ? { startDate: start, latestReturn: addDays(start, nights) } : { startDate: start });
   const field = `${LINE} [color-scheme:dark]`;
   return (
     <div>
@@ -433,7 +434,7 @@ export function WhenFields({ id, startDate, latestReturn, onChange }: { id: stri
           : dayTrip
             ? "A day trip: out and back the same day."
             : guessed
-            ? "Filled in with a guess: two weeks, a couple of months out. Change either, or clear them and Gadaboo pencils in a start and a length. You can change both on the trip."
+            ? `Filled in with a guess: ${suggestedNights ? "as long as your link says" : "two weeks"}, a couple of months out. Change either, or clear them and Gadaboo pencils in a start and a length. You can change both on the trip.`
             : "A rough guess is fine, and you can leave either one empty: Gadaboo pencils in a start about two months out and suggests a length. You can change both on the trip."}
       </p>
     </div>

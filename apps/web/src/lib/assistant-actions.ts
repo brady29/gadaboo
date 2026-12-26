@@ -1,10 +1,11 @@
 "use client";
 
-import type { AssistantProposal, AssistantProposalResult, AssistantThread, ChangeSetUndoResult, ChatMessage, ChatProposalResult } from "@gadaboo/contracts";
+import { endpoints, type AssistantProposal, type AssistantThread, type ChangeSetUndoResult, type ChatMessage } from "@gadaboo/contracts";
 import type { QueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
-import { api, ApiError } from "./api";
+import { ApiError } from "./api";
 import { proposalChange, withChangeUndone, withProposal } from "./assistant";
+import { call } from "./call";
 import { keys, refreshAfter } from "./query-keys";
 
 /**
@@ -40,15 +41,17 @@ const threadIsOutOfDate = (qc: Cache, tripId: string) => void qc.invalidateQueri
  */
 export async function decideProposal(qc: Cache, place: ProposalPlace, proposal: AssistantProposal, action: "apply" | "dismiss"): Promise<AssistantProposal> {
   const tripId = place.in === "chat" ? place.message.tripId : place.tripId;
-  const id = encodeURIComponent(proposal.id);
   const inThread = (p: AssistantProposal) => qc.setQueryData<AssistantThread>(keys.assistantThread(tripId), (old) => withProposal(old, p));
   let next: AssistantProposal;
   try {
     if (place.in === "assistant") {
-      next = (await api<AssistantProposalResult>(`/trips/${tripId}/assistant/proposals/${id}/${action}`, { method: "POST" })).proposal;
+      const params = { id: tripId, proposalId: proposal.id };
+      const res = action === "apply" ? await call(endpoints.assistant.applyProposal, { params }) : await call(endpoints.assistant.dismissProposal, { params });
+      next = res.proposal;
       inThread(next);
     } else {
-      const { message } = await api<ChatProposalResult>(`/messages/${place.message.id}/proposals/${id}/${action}`, { method: "POST" });
+      const params = { id: place.message.id, proposalId: proposal.id };
+      const { message } = action === "apply" ? await call(endpoints.chat.applyProposal, { params }) : await call(endpoints.chat.dismissProposal, { params });
       place.onMessage(message);
       next = message.proposals.find((p) => p.id === proposal.id) ?? proposal;
     }
@@ -82,7 +85,7 @@ export async function decideProposal(qc: Cache, place: ProposalPlace, proposal: 
 export async function undoChangeSet(qc: Cache, tripId: string, changeSetId: string): Promise<ChangeSetUndoResult> {
   let res: ChangeSetUndoResult;
   try {
-    res = await api<ChangeSetUndoResult>(`/changesets/${encodeURIComponent(changeSetId)}/undo`, { method: "POST" });
+    res = await call(endpoints.changesets.undo, { params: { id: changeSetId } });
   } catch (e) {
     // Undo is turned down once the route has changed after it: the card on screen is behind.
     threadIsOutOfDate(qc, tripId);

@@ -1,6 +1,6 @@
 "use client";
 
-import type { TripListItem } from "@gadaboo/contracts";
+import { endpoints, type TripListItem } from "@gadaboo/contracts";
 import { daysBetween, shortDate } from "@gadaboo/rules";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -9,7 +9,8 @@ import { BoardHeader, Flaps, RequireAuth } from "@/components/shell";
 import { useConfirm } from "@/components/confirm";
 import { useToast } from "@/components/toast";
 import { ActionMenu, Button, ErrorNote, Spinner, Tag } from "@/components/ui";
-import { api, storage } from "@/lib/api";
+import { storage } from "@/lib/api";
+import { call } from "@/lib/call";
 import { useAuth } from "@/lib/auth";
 import { useTripMadeElsewhere, waitingAnswers } from "@/lib/first-trip-once";
 import { localToday } from "@/lib/local-date";
@@ -293,7 +294,7 @@ function useDeleteTrip() {
       return next;
     });
   const remove = useMutation({
-    mutationFn: (trip: TripListItem) => api(`/trips/${trip.id}`, { method: "DELETE" }),
+    mutationFn: (trip: TripListItem) => call(endpoints.trips.remove, { params: { id: trip.id } }),
     onMutate: (trip) => mark(trip.id, true),
     onSettled: (_data, _error, trip) => mark(trip.id, false),
     onSuccess: (_data, trip) => {
@@ -363,11 +364,11 @@ function Trips() {
   // When those answers are enough to plan from (somewhere to go, and a start still ahead or none given, which is
   // pencilled in), the trip is made from them now and the planner starts on it. Guests too: the banner offers them an
   // account to keep it. For a brand-new account (a first visit the API itself confirmed, not an offline copy of an
-  // empty list), or for anyone who got as far as the last question; never for the demo.
+  // empty list), or for anyone who answered the last question; never for the demo.
   // Once it starts, the answers move from `draft` to `autoPlan`, so a refreshed list can't start it again.
   const [autoPlan, setAutoPlan] = useState<SignupDraft | null>(null);
   const [autoFailed, setAutoFailed] = useState(false);
-  const asked = firstVisit || Boolean(trips.data && !isDemo && draft?.style);
+  const asked = firstVisit || Boolean(trips.data && !isDemo && draft?.finished);
   const autoPlanNow = early === null && asked && !autoFailed && !autoPlan && canAutoPlan(draft, today());
   useEffect(() => {
     if (!autoPlanNow || !draft) return;

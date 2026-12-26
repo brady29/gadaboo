@@ -32,11 +32,16 @@ export interface SignupDraft {
   travellers: number | null;
   /** How comfortably they travel; null until the comfort step, the last question, has been opened. */
   style: BudgetStyle | null;
+  /**
+   * Whether they pressed the last question's button, which asks for the trip. Opening the comfort step isn't enough,
+   * and changing an answer afterwards doesn't take it back.
+   */
+  finished: boolean;
   /** When it was last changed, in milliseconds. */
   savedAt: number;
 }
 
-export const EMPTY_DRAFT: SignupDraft = { home: null, places: [], shape: null, startDate: "", latestReturn: "", travellers: null, style: null, savedAt: 0 };
+export const EMPTY_DRAFT: SignupDraft = { home: null, places: [], shape: null, startDate: "", latestReturn: "", travellers: null, style: null, finished: false, savedAt: 0 };
 
 // Storage keys keep the app's first name on purpose (see the rename notes): the data on people's devices stays put.
 const KEY = "trippr.signup-draft";
@@ -78,7 +83,7 @@ export function parseDraft(raw: string | null, now = Date.now()): SignupDraft | 
   const shape = v.shape === "stay" || v.shape === "tour" ? v.shape : null;
   const places = Array.isArray(v.places) ? v.places.filter(isPlace).slice(0, shape === "stay" ? 1 : MAX_PLACES) : [];
   const style = v.style && typeof v.style === "object" ? normalizeStyle(v.style) : null;
-  const draft: SignupDraft = { home, places, shape, startDate, latestReturn, travellers, style, savedAt };
+  const draft: SignupDraft = { home, places, shape, startDate, latestReturn, travellers, style, finished: v.finished === true, savedAt };
   return hasAnswers(draft) ? draft : null;
 }
 

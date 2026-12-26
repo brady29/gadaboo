@@ -17,7 +17,7 @@ const idParams = z.object({ id: z.string().min(1) });
  * assign, delete and tick group to-dos.
  */
 export function todoRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { repos, guards } = ctx;
+  const { repos } = ctx;
 
   async function guardTodo(user: AuthUser, id: string) {
     const found = await repos.todos.get(id, user.id);
@@ -54,18 +54,17 @@ export function todoRoutes(app: FastifyInstance, ctx: AppContext) {
     };
   }
 
-  app.get("/trips/:id/todos", async (req): Promise<TodosView> => {
+  app.get("/trips/:id/todos", { config: { access: { trip: "viewer" } } }, async (req): Promise<TodosView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.trip(user, id, "viewer");
+    const { role } = ctx.granted(req);
     const todos = await view(id, hasRole(role, "editor") && !user.isDemo);
     return { ...todos, members: namesFor(user, todos.members) };
   });
 
-  app.post("/trips/:id/todos", async (req, reply): Promise<TodoView> => {
+  app.post("/trips/:id/todos", { config: { access: { trip: "editor" } } }, async (req, reply): Promise<TodoView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "editor");
     const body = ctx.parse(todoBody, req.body);
     if (body.assignee) {
       if (body.scope === "each") throw badRequest("An each-person to-do is for everyone; it can't be assigned");
@@ -92,7 +91,7 @@ export function todoRoutes(app: FastifyInstance, ctx: AppContext) {
     return created;
   });
 
-  app.patch("/todos/:id", async (req): Promise<TodoView> => {
+  app.patch("/todos/:id", { config: { access: { own: "an editor of the Trip the to-do is on" } } }, async (req): Promise<TodoView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const found = await guardTodo(user, id);
@@ -118,7 +117,7 @@ export function todoRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Tick or untick. Group to-dos: editors (or whoever it's assigned to). Each-person to-dos: the caller's own part. */
-  app.post("/todos/:id/check", async (req): Promise<TodoView> => {
+  app.post("/todos/:id/check", { config: { access: { own: "an editor, whoever it is assigned to, or anyone's own part" } } }, async (req): Promise<TodoView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const found = await guardTodo(user, id);
@@ -139,7 +138,7 @@ export function todoRoutes(app: FastifyInstance, ctx: AppContext) {
     return updated!;
   });
 
-  app.delete("/todos/:id", async (req, reply) => {
+  app.delete("/todos/:id", { config: { access: { own: "an editor of the Trip the to-do is on" } } }, async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const found = await guardTodo(user, id);

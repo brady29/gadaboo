@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { forbidden, notFound } from "../src/errors";
 import { createMemberActions, type MemberActionsContext } from "../src/services/members";
 
 /** A guest's account takes over their session while several of its requests are on their way (services/setup). */
@@ -14,7 +15,20 @@ function session(claimedBy: () => Promise<string | null>) {
       const ok = who === "account";
       return { statusCode: ok ? 200 : 403, json: () => (ok ? { who } : { error: { code: "forbidden", message: "Not on this trip" } }) };
     },
-    repos: {},
+    routeEdits: {
+      view: async (editor: { id: string }) => {
+        sent.push(`view ${editor.id}`);
+        if (editor.id !== "account") throw notFound("Route");
+        return { route: { id: "r1", version: 1 }, stops: [] };
+      },
+      apply: async (editor: { id: string }) => {
+        sent.push(`apply ${editor.id}`);
+        if (editor.id !== "account") throw forbidden("Not on this trip");
+        return { view: { route: { id: "r1", version: 2 }, stops: [] }, added: null };
+      },
+    },
+    live: { hold: (work: () => Promise<unknown>) => work() },
+    repos: { access: { stopRole: async () => ({ routeId: "r1", role: "editor" }) } },
   } as unknown as MemberActionsContext;
   return { sent, waiting, owner: createMemberActions(ctx).as({ id: "guest", name: null }, { successor: claimedBy }) };
 }
@@ -35,6 +49,19 @@ describe("a session whose guest signed up", () => {
     expect(sent).toEqual(["guest", "guest", "guest", "account", "account", "account"]);
     expect(claimedBy).toHaveBeenCalledOnce();
     expect(s.member.id).toBe("account");
+  });
+
+  it.each([
+    ["reads the Route", { kind: "patchRoute", routeId: "r1", body: { name: "Slow" } }, ["view guest", "view account", "apply account"]],
+    ["makes the write", { kind: "plan", stopId: "s1", activityId: "a1", body: {} }, ["apply guest", "apply account"]],
+  ] as const)("%s again as the account when that is what was refused", async (_what, write, expected) => {
+    const { sent, waiting, owner } = session(async () => "account");
+    const s = await owner;
+    const done = s.write(write, "latest");
+    await vi.waitFor(() => expect(waiting.length).toBe(1));
+    waiting[0]!();
+    expect((await done).version).toBe(2);
+    expect(sent).toEqual(expected);
   });
 
   it("passes the refusal on when nobody took over", async () => {

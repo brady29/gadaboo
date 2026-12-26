@@ -8,7 +8,7 @@ const answers: SignupDraft = {
   startDate: "2027-05-03",
   latestReturn: "",
   travellers: 4,
-  shape: null, style: null,
+  shape: null, style: null, finished: false,
   savedAt: NOW - 60_000,
 };
 const DRAFT = "trippr.signup-draft";

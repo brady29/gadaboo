@@ -1,36 +1,28 @@
 "use client";
 
-import type {
-  ActivityFacets,
-  ActivityPage,
-  ActivityPageQuery,
-  City,
-  Comment,
-  CompareResult,
-  CreateActivityBody,
-  CreateRouteBody,
-  InboxResult,
-  LibraryActivity,
-  PatchActivityBody,
-  PathResult,
-  PlaceBody,
-  PlaceLookupResult,
-  SearchRequest,
-  SearchResponse,
-  SuggestionsRequest,
-  SuggestionsResponse,
-  RouteView,
-  StopLibrary,
-  TripDetail,
-  TripListItem,
-  TodosView,
-  ClimateResponse,
+import {
+  endpoints,
+  type ActivityPage,
+  type ActivityPageQuery,
+  type Comment,
+  type CreateActivityBody,
+  type CreateRouteBody,
+  type LibraryActivity,
+  type PatchActivityBody,
+  type PlaceBody,
+  type SearchRequest,
+  type SuggestionsRequest,
+  type RouteView,
+  type StopLibrary,
+  type TripDetail,
+  type TripListItem,
+  type ClimateResponse,
 } from "@gadaboo/contracts";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type Query, type QueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { api } from "./api";
 import { useToast } from "@/components/toast";
 import { useAuth } from "./auth";
+import { call, ideaOrGone } from "./call";
 import { keys, refreshAfter } from "./query-keys";
 import { routeHref } from "./routes";
 
@@ -79,17 +71,17 @@ export function forgetTrip(qc: QueryClient, tripId: string) {
 
 export const useTrips = () => {
   const ready = useReady();
-  return useQuery({ queryKey: keys.trips, queryFn: () => api<TripListItem[]>("/trips"), enabled: ready });
+  return useQuery({ queryKey: keys.trips, queryFn: () => call(endpoints.trips.list), enabled: ready });
 };
 
 export const useTrip = (id: string) => {
   const ready = useReady();
-  return useQuery({ queryKey: keys.trip(id), queryFn: () => api<TripDetail>(`/trips/${id}`), enabled: ready && Boolean(id) });
+  return useQuery({ queryKey: keys.trip(id), queryFn: () => call(endpoints.trips.get, { params: { id } }), enabled: ready && Boolean(id) });
 };
 
 export const useRoute = (id: string) => {
   const ready = useReady();
-  return useQuery({ queryKey: keys.route(id), queryFn: () => api<RouteView>(`/routes/${id}`), enabled: ready && Boolean(id) });
+  return useQuery({ queryKey: keys.route(id), queryFn: () => call(endpoints.routes.get, { params: { id } }), enabled: ready && Boolean(id) });
 };
 
 /** The cities an answer is still waiting on: the API names them; an older API just leaves them out. */
@@ -125,7 +117,7 @@ export const useClimate = (cityCodes: readonly string[]) => {
     queryKey,
     queryFn: () =>
       fetchClimate(codes, qc.getQueryData<ClimateResponse>(queryKey), (list) =>
-        api<ClimateResponse>(`/climate?cities=${list.map(encodeURIComponent).join(",")}`),
+        call(endpoints.climate.get, { query: { cities: list.join(",") } }),
       ),
     enabled: ready && codes.length > 0,
     // An answer with a city still to come is never "fresh": the next visit asks for the rest.
@@ -139,7 +131,7 @@ export const useRouteLibrary = (routeId: string, enabled = true) => {
   const ready = useReady();
   return useQuery({
     queryKey: keys.library(routeId),
-    queryFn: () => api<StopLibrary[]>(`/routes/${routeId}/library`),
+    queryFn: () => call(endpoints.routes.library, { params: { id: routeId } }),
     enabled: ready && Boolean(routeId) && enabled,
   });
 };
@@ -148,7 +140,7 @@ export const useTripActivities = (tripId: string) => {
   const ready = useReady();
   return useQuery({
     queryKey: keys.tripActivities(tripId),
-    queryFn: () => api<LibraryActivity[]>(`/trips/${tripId}/activities`),
+    queryFn: () => call(endpoints.activities.list, { params: { id: tripId } }),
     enabled: ready && Boolean(tripId),
   });
 };
@@ -156,29 +148,26 @@ export const useTripActivities = (tripId: string) => {
 /** The Trip's to-dos, for its own page and the ones still open for me on Home. */
 export const useTodoList = (tripId: string) => {
   const ready = useReady();
-  return useQuery({ queryKey: keys.todos(tripId), queryFn: () => api<TodosView>(`/trips/${tripId}/todos`), enabled: ready && Boolean(tripId) });
+  return useQuery({ queryKey: keys.todos(tripId), queryFn: () => call(endpoints.todos.list, { params: { id: tripId } }), enabled: ready && Boolean(tripId) });
 };
 
 /** Everyone on the trip reads the inbox; a page asks once it knows they're on the trip. */
 export const useInbox = (tripId: string, allowed: boolean) => {
   const ready = useReady();
-  return useQuery({ queryKey: keys.inbox(tripId), queryFn: () => api<InboxResult>(`/trips/${tripId}/inbox`), enabled: ready && allowed });
+  return useQuery({ queryKey: keys.inbox(tripId), queryFn: () => call(endpoints.inbox.list, { params: { id: tripId } }), enabled: ready && allowed });
 };
 
-const queryString = (params: Record<string, string | number | boolean | undefined>) => {
-  const search = new URLSearchParams();
+/** The query with an empty string or false as undefined, so it is left out: a filter that isn't set asks for nothing. */
+const onlySet = <Query extends object>(query: Query): Query =>
   // false means "leave out", except for the indoor filter, where false asks for outdoor places.
-  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "" && (v !== false || k === "indoor")) search.set(k, String(v));
-  const text = search.toString();
-  return text ? `?${text}` : "";
-};
+  Object.fromEntries(Object.entries(query).map(([k, v]) => [k, v === "" || (v === false && k !== "indoor") ? undefined : v])) as Query;
 
 /** The activity library, filtered and paged 50 at a time; "show more" fetches the next page. */
 export const useActivityPages = (tripId: string, filters: ActivityPageQuery) => {
   const ready = useReady();
   return useInfiniteQuery({
     queryKey: keys.activityPage(tripId, filters),
-    queryFn: ({ pageParam }) => api<ActivityPage>(`/trips/${tripId}/activities/page${queryString({ ...filters, offset: pageParam })}`),
+    queryFn: ({ pageParam }) => call(endpoints.activities.page, { params: { id: tripId }, query: onlySet({ ...filters, offset: pageParam }) }),
     initialPageParam: 0,
     getNextPageParam: (last) => last.nextOffset ?? undefined,
     enabled: ready && Boolean(tripId),
@@ -194,7 +183,7 @@ export const useSearch = (tripId: string, request: SearchRequest | null) => {
   return useQuery({
     // Under the activities prefix, so a vote or an edit refreshes the open results.
     queryKey: keys.search(tripId, request),
-    queryFn: ({ signal }) => api<SearchResponse>(`/trips/${tripId}/search${queryString({ ...request! })}`, { signal }),
+    queryFn: ({ signal }) => call(endpoints.search.ideas, { params: { id: tripId }, query: onlySet({ ...request! }), signal }),
     enabled: ready && Boolean(tripId) && request !== null,
     staleTime: 60_000,
     retry: false,
@@ -209,7 +198,7 @@ export const useSuggestions = (tripId: string, stopId: string, request: Suggesti
   const ready = useReady();
   return useQuery({
     queryKey: keys.suggestions(tripId, stopId, request),
-    queryFn: ({ signal }) => api<SuggestionsResponse>(`/stops/${stopId}/suggestions${queryString({ ...request })}`, { signal }),
+    queryFn: ({ signal }) => call(endpoints.recommend.forStop, { params: { id: stopId }, query: onlySet({ ...request }), signal }),
     enabled: ready && Boolean(tripId) && Boolean(stopId),
     staleTime: 30_000,
     retry: false,
@@ -220,7 +209,7 @@ export const useActivityFacets = (tripId: string) => {
   const ready = useReady();
   return useQuery({
     queryKey: keys.activityFacets(tripId),
-    queryFn: () => api<ActivityFacets>(`/trips/${tripId}/activities/facets`),
+    queryFn: () => call(endpoints.activities.facets, { params: { id: tripId } }),
     enabled: ready && Boolean(tripId),
   });
 };
@@ -229,7 +218,7 @@ export const useComments = (activityId: string, enabled: boolean) => {
   const ready = useReady();
   return useQuery({
     queryKey: keys.comments(activityId),
-    queryFn: () => api<Comment[]>(`/activities/${activityId}/comments`),
+    queryFn: () => call(endpoints.activities.comments, { params: { id: activityId } }),
     enabled: ready && enabled,
   });
 };
@@ -238,7 +227,7 @@ export const useCompare = (a: string, b: string) => {
   const ready = useReady();
   return useQuery({
     queryKey: keys.compare(a, b),
-    queryFn: () => api<CompareResult>(`/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`),
+    queryFn: () => call(endpoints.trips.compare, { query: { a, b } }),
     enabled: ready && Boolean(a && b && a !== b),
   });
 };
@@ -247,7 +236,7 @@ export const useCitySearch = (q: string) => {
   const ready = useReady();
   return useQuery({
     queryKey: keys.cities(q),
-    queryFn: () => api<City[]>(`/cities?q=${encodeURIComponent(q)}&limit=8`),
+    queryFn: () => call(endpoints.meta.cities, { query: { q, limit: 8 } }),
     staleTime: 5 * 60_000,
     enabled: ready,
   });
@@ -257,10 +246,7 @@ export const usePath = (params: { from: string; to: string; by: string; railOnly
   const ready = useReady();
   return useQuery({
     queryKey: keys.path(params),
-    queryFn: () =>
-      api<PathResult>(
-        `/paths?from=${params!.from}&to=${params!.to}&by=${params!.by}&railOnly=${params!.railOnly ? "true" : "false"}`,
-      ),
+    queryFn: () => call(endpoints.meta.path, { query: { from: params!.from, to: params!.to, by: params!.by, railOnly: params!.railOnly } }),
     enabled: ready && Boolean(params),
   });
 };
@@ -270,8 +256,8 @@ export function useVote() {
   const qc = useQueryClient();
   const toast = useToast();
   return useMutation({
-    mutationFn: ({ activityId, value }: { activityId: string; value: -1 | 0 | 1 }) =>
-      api<LibraryActivity>(`/activities/${activityId}/vote`, { method: "PUT", body: { value } }),
+    mutationFn: async ({ activityId, value }: { activityId: string; value: -1 | 0 | 1 }) =>
+      ideaOrGone(await call(endpoints.activities.vote, { params: { id: activityId }, body: { value } })),
     onMutate: ({ activityId, value }) => {
       const patch = <T extends { id: string; votes: number; myVote: -1 | 0 | 1 }>(a: T): T =>
         a.id === activityId ? { ...a, votes: a.votes - a.myVote + value, myVote: value } : a;
@@ -299,7 +285,7 @@ export function useCreateRoute(tripId: string) {
   const qc = useQueryClient();
   const router = useRouter();
   return useMutation({
-    mutationFn: (body: CreateRouteBody) => api<RouteView>(`/trips/${tripId}/routes`, { method: "POST", body }),
+    mutationFn: (body: CreateRouteBody) => call(endpoints.trips.createRoute, { params: { id: tripId }, body }),
     onSuccess: (view) => {
       qc.setQueryData(keys.route(view.route.id), view);
       refreshAfter(qc, { kind: "route", tripId, routeId: view.route.id }, { holds: [keys.route(view.route.id)] });
@@ -311,7 +297,7 @@ export function useCreateRoute(tripId: string) {
 export function useCreateActivity() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: CreateActivityBody) => api<LibraryActivity>("/activities", { method: "POST", body }),
+    mutationFn: async (body: CreateActivityBody) => ideaOrGone(await call(endpoints.activities.create, { body })),
     onSuccess: (_idea, body) => refreshAfter(qc, { kind: "idea", tripId: body.tripId }),
   });
 }
@@ -322,8 +308,8 @@ const invalidateActivityViews = (qc: QueryClient) => refreshAfter(qc, { kind: "i
 export function useUpdateActivity() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, body }: { id: string; body: PatchActivityBody }) =>
-      api<LibraryActivity>(`/activities/${id}`, { method: "PATCH", body }),
+    mutationFn: async ({ id, body }: { id: string; body: PatchActivityBody }) =>
+      ideaOrGone(await call(endpoints.activities.update, { params: { id }, body })),
     onSuccess: () => invalidateActivityViews(qc),
   });
 }
@@ -332,7 +318,7 @@ export function useUpdateActivity() {
 export function useLookupPlace() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api<PlaceLookupResult>(`/activities/${id}/lookup`, { method: "POST" }),
+    mutationFn: (id: string) => call(endpoints.activities.lookup, { params: { id } }),
     onSuccess: () => invalidateActivityViews(qc),
   });
 }
@@ -341,7 +327,7 @@ export function useLookupPlace() {
 export function useSetPlace() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, body }: { id: string; body: PlaceBody }) => api<LibraryActivity>(`/activities/${id}/place`, { method: "PATCH", body }),
+    mutationFn: async ({ id, body }: { id: string; body: PlaceBody }) => ideaOrGone(await call(endpoints.activities.place, { params: { id }, body })),
     onSuccess: () => invalidateActivityViews(qc),
   });
 }
@@ -350,7 +336,7 @@ export function useDeleteActivity() {
   const qc = useQueryClient();
   const toast = useToast();
   return useMutation({
-    mutationFn: (id: string) => api<void>(`/activities/${id}`, { method: "DELETE" }),
+    mutationFn: (id: string) => call(endpoints.activities.remove, { params: { id } }),
     onSuccess: () => invalidateActivityViews(qc),
     onError: (error) => toast(error instanceof Error ? error.message : "I couldn't delete that activity", "error"),
   });
@@ -365,7 +351,7 @@ export function useAddComment(activityId: string) {
   const toast = useToast();
   const { me } = useAuth();
   return useMutation({
-    mutationFn: (text: string) => api<Comment[]>(`/activities/${activityId}/comments`, { method: "POST", body: { text } }),
+    mutationFn: (text: string) => call(endpoints.activities.addComment, { params: { id: activityId }, body: { text } }),
     onMutate: async (text) => {
       await qc.cancelQueries({ queryKey: keys.comments(activityId) });
       const previous = qc.getQueryData<Comment[]>(keys.comments(activityId));

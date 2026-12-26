@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { askText, distanceText, fallbackLine, fallbackPoint, localAt, nearbyPath, planNowTarget, roundCoord } from "./nearby";
+import { describe, expect, it, vi } from "vitest";
+import { askText, distanceText, fallbackLine, fallbackPoint, findNearby, localAt, planNowTarget, roundCoord } from "./nearby";
 import type { TodayPlan } from "./today";
+
+const api = vi.fn(async (..._args: unknown[]) => ({ places: [] }));
+vi.mock("./api", async (importOriginal) => ({ ...(await importOriginal<object>()), api: (...args: unknown[]) => api(...args) }));
 
 const city = { code: "TYO", name: "Tokyo", lat: 35.6812, lon: 139.7671 };
 const hotel = { id: "h1", name: "Hotel Gracery", lat: 35.69456, lon: 139.70123 };
@@ -9,10 +12,11 @@ const tonight = (stay: unknown) =>
 const during = { phase: "during" as const, date: "2027-04-06", tonight: tonight({ status: "booked", hotel }) };
 
 describe("near you now", () => {
-  it("rounds a location to 3 decimals, about 100 m", () => {
+  it("rounds a location to 3 decimals, about 100 m", async () => {
     expect(roundCoord(35.694567)).toBe(35.695);
     expect(roundCoord(-0.0004)).toBe(-0);
-    expect(nearbyPath("asia-2027", { lat: 35.694567, lon: 139.701234 }, "2027-04-06T12:30")).toBe("/trips/asia-2027/nearby?lat=35.695&lon=139.701&at=2027-04-06T12%3A30");
+    await findNearby("asia-2027", { lat: 35.694567, lon: 139.701234 }, "2027-04-06T12:30");
+    expect(api).toHaveBeenCalledWith("/trips/asia-2027/nearby?lat=35.695&lon=139.701&at=2027-04-06T12%3A30", { method: "GET" });
   });
 
   it("falls back to tonight's hotel, then the city centre, and says which", () => {

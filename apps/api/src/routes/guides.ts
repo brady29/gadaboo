@@ -47,7 +47,7 @@ export interface GuideRouteOptions {
  * - Write it up: after the trip's last day, a draft guide per city from what was planned, liked and commented on.
  */
 export function guideRoutes(app: FastifyInstance, ctx: AppContext, options: GuideRouteOptions) {
-  const { repos, guards } = ctx;
+  const { repos } = ctx;
   const wikivoyage = loadWikivoyageSections(options.sectionsFile, ctx.log);
   const admins = new Set(ctx.config.ADMIN_USER_IDS);
   const isAdmin = (user: AuthUser | undefined) => Boolean(user && !user.isDemo && admins.has(user.id));
@@ -111,10 +111,9 @@ export function guideRoutes(app: FastifyInstance, ctx: AppContext, options: Guid
 
   // --- member guides ------------------------------------------------------------------------------------------
 
-  app.get("/trips/:id/guides", async (req): Promise<TripGuidesView> => {
+  app.get("/trips/:id/guides", { config: { access: { trip: "viewer" } } }, async (req): Promise<TripGuidesView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "viewer");
     const { city } = ctx.parse(tripGuidesQuery, req.query);
     const viewer = viewerOf(user);
     const facts = await tripFacts(id);
@@ -128,10 +127,9 @@ export function guideRoutes(app: FastifyInstance, ctx: AppContext, options: Guid
     };
   });
 
-  app.post("/trips/:id/guides", async (req, reply): Promise<GuideView> => {
+  app.post("/trips/:id/guides", { config: { access: { trip: "viewer" } } }, async (req, reply): Promise<GuideView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "viewer");
     const body = ctx.parse(guideBody, req.body);
     const cityCode = await checkCity(body.cityCode);
     const bodyMd = cleanGuideMarkdown(body.bodyMd);
@@ -159,13 +157,13 @@ export function guideRoutes(app: FastifyInstance, ctx: AppContext, options: Guid
   });
 
   /** One guide. Public, reviewed guides can be read without signing in (the share page shows them). */
-  app.get("/guides/:id", async (req): Promise<GuideView> => {
+  app.get("/guides/:id", { config: { access: "public" } }, async (req): Promise<GuideView> => {
     const { id } = ctx.parse(idParams, req.params);
     const viewer = viewerOf(req.authUser);
     return toView(deps, await findVisible(id, viewer), viewer);
   });
 
-  app.patch("/guides/:id", async (req): Promise<GuideView> => {
+  app.patch("/guides/:id", { config: { access: { own: "the author of the guide" } } }, async (req): Promise<GuideView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const viewer = viewerOf(user)!;
@@ -200,7 +198,7 @@ export function guideRoutes(app: FastifyInstance, ctx: AppContext, options: Guid
     return reload(id, viewer);
   });
 
-  app.delete("/guides/:id", async (req, reply) => {
+  app.delete("/guides/:id", { config: { access: { own: "the author of the guide, the Trip's owner or an admin" } } }, async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const viewer = viewerOf(user);
@@ -211,7 +209,7 @@ export function guideRoutes(app: FastifyInstance, ctx: AppContext, options: Guid
   });
 
   /** Report a public guide. Each person has one open report per guide; the admins are told about each. */
-  app.post("/guides/:id/report", async (req, reply) => {
+  app.post("/guides/:id/report", { config: { access: { own: "a guide the caller can see" } } }, async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const row = await findVisible(id, viewerOf(user));
@@ -231,7 +229,7 @@ export function guideRoutes(app: FastifyInstance, ctx: AppContext, options: Guid
     return user;
   }
 
-  app.get("/admin/guides", async (req): Promise<AdminGuidesView> => {
+  app.get("/admin/guides", { config: { access: { own: "Gadaboo's admins" } } }, async (req): Promise<AdminGuidesView> => {
     const user = requireAdmin(req);
     const viewer = viewerOf(user)!;
     const item = async (row: GuideRow): Promise<AdminGuideItem> => ({
@@ -248,7 +246,7 @@ export function guideRoutes(app: FastifyInstance, ctx: AppContext, options: Guid
     return { pending: await Promise.all(pending.map(item)), reported: await Promise.all(reported.map(item)) };
   });
 
-  app.post("/admin/guides/:id/review", async (req): Promise<GuideView> => {
+  app.post("/admin/guides/:id/review", { config: { access: { own: "Gadaboo's admins" } } }, async (req): Promise<GuideView> => {
     const user = requireAdmin(req);
     const { id } = ctx.parse(idParams, req.params);
     const { decision, note } = ctx.parse(guideReviewBody, req.body);
@@ -268,10 +266,9 @@ export function guideRoutes(app: FastifyInstance, ctx: AppContext, options: Guid
 
   // --- write it up -----------------------------------------------------------------------------------------------
 
-  app.post("/trips/:id/guides/write-up", async (req, reply): Promise<WriteUpResult> => {
+  app.post("/trips/:id/guides/write-up", { config: { access: { trip: "viewer" } } }, async (req, reply): Promise<WriteUpResult> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "viewer");
     const facts = await tripFacts(id);
     if (!facts) throw badRequest("This trip has no stops to write about yet");
     if (today() < facts.end) throw badRequest("You can write it up once the trip's last day has passed");
@@ -341,8 +338,7 @@ export function guideRoutes(app: FastifyInstance, ctx: AppContext, options: Guid
 
   // --- Wikivoyage ------------------------------------------------------------------------------------------------
 
-  app.get("/cities/:code/wikivoyage", async (req, reply): Promise<WikivoyageCity> => {
-    ctx.user(req);
+  app.get("/cities/:code/wikivoyage", { config: { access: "user" } }, async (req, reply): Promise<WikivoyageCity> => {
     const { code } = ctx.parse(codeParams, req.params);
     const city = wikivoyage.forCity(code);
     if (!city) throw notFound("Wikivoyage text for this city");

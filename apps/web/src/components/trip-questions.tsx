@@ -417,6 +417,7 @@ export function TripQuestions({
   busy = false,
   error,
   planning = false,
+  suggestedNights = null,
   children,
 }: {
   step: number;
@@ -430,6 +431,8 @@ export function TripQuestions({
   error?: string | null;
   /** The trip is already being planned, which the account step says. */
   planning?: boolean;
+  /** How long the link the trip started from says it is, for the dates filled in as a guess. */
+  suggestedNights?: number | null;
   children?: ReactNode;
 }) {
   const home = draft.home;
@@ -517,7 +520,7 @@ export function TripQuestions({
                     <PlacesField id="signup-places" value={draft.places} single={draft.shape === "stay"} onChange={(places) => update({ places })} />
                   </div>
                 ) : null}
-                {step === 2 ? <WhenFields id="signup-when" startDate={draft.startDate} latestReturn={draft.latestReturn} onChange={update} /> : null}
+                {step === 2 ? <WhenFields id="signup-when" startDate={draft.startDate} latestReturn={draft.latestReturn} suggestedNights={suggestedNights} onChange={update} /> : null}
                 {step === 3 ? <GroupField id="signup-group" value={draft.travellers} onChange={(travellers) => update({ travellers })} /> : null}
                 {step === 4 ? <ComfortField id="signup-comfort" value={draft.style} places={draft.places} onChange={(style) => update({ style })} /> : null}
               </div>

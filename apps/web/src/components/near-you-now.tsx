@@ -3,15 +3,14 @@
 import type { NearbyPlace, NearbyResponse } from "@gadaboo/contracts";
 import dynamic from "next/dynamic";
 import { useCallback, useRef, useState } from "react";
-import { api } from "@/lib/api";
 import {
   askText,
   distanceText,
   fallbackLine,
   fallbackPoint,
+  findNearby,
   LOCATION_MAX_AGE_MS,
   localAt,
-  nearbyPath,
   planNowTarget,
   roundCoord,
   type NearPoint,
@@ -85,7 +84,7 @@ export function NearYouNow({
     }
     setBusy("loading");
     try {
-      setResult(await api<NearbyResponse>(nearbyPath(tripId, next.point, localAt(new Date()))));
+      setResult(await findNearby(tripId, next.point, localAt(new Date())));
     } catch (e) {
       setError(e);
     } finally {

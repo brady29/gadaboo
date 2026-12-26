@@ -1,4 +1,6 @@
-import { api, ApiError, storage } from "./api";
+import { endpoints } from "@gadaboo/contracts";
+import { ApiError, storage } from "./api";
+import { call } from "./call";
 import { localToday } from "./local-date";
 import { signupTripDraft, tripBody } from "./new-trip";
 import { loadDraft, parseDraft, type SignupDraft } from "./signup-draft";
@@ -28,8 +30,8 @@ const SETTLE_MS = 8_000;
 /** How long planning has to be refused in: a refusal is quick, and a plan that was taken on answers in a minute. */
 const REFUSED_MS = 1_500;
 
-/** The answers as this device would read them back, so the ones on screen and the ones saved compare as equal. */
-const answersOf = (draft: SignupDraft) => JSON.stringify({ ...parseDraft(JSON.stringify({ ...draft, savedAt: Date.now() })), savedAt: 0 });
+/** The answers alone, as this device would read them back, so the ones on screen and the ones saved compare as equal. */
+const answersOf = (draft: SignupDraft) => JSON.stringify({ ...parseDraft(JSON.stringify({ ...draft, savedAt: Date.now() })), finished: false, savedAt: 0 });
 
 /** The trip this device started early, if there is one. */
 export function heldEarlyTrip(now = Date.now()): EarlyTrip | null {
@@ -66,7 +68,7 @@ export function startEarlyTrip(draft: SignupDraft, newGuest: () => Promise<strin
     try {
       const token = held?.token ?? (await newGuest());
       if (held) await discard(held);
-      const { id } = await api<{ id: string }>("/trips", { method: "POST", token, body: tripBody(signupTripDraft(draft, localToday())) });
+      const { id } = await call(endpoints.trips.create, { token, body: tripBody(signupTripDraft(draft, localToday())) });
       if (mine !== given) {
         await discard({ token, tripId: id }).catch(() => undefined);
         return false;
@@ -74,7 +76,7 @@ export function startEarlyTrip(draft: SignupDraft, newGuest: () => Promise<strin
       holdEarlyTrip({ token, tripId: id, answers, savedAt: Date.now() });
       // Planning takes a minute and goes on without this page; the trip's own page shows how it is going.
       // Only by the AI planner (`modelOnly`): a guest over the limit would get the rules' plan, and the account wouldn't.
-      return await planning(api(`/trips/${id}/setup`, { method: "POST", token, body: { modelOnly: true } }));
+      return await planning(call(endpoints.trips.runSetup, { params: { id }, token, body: { modelOnly: true } }));
     } catch {
       return false;
     }
@@ -99,7 +101,7 @@ async function planning(setup: Promise<unknown>): Promise<boolean> {
 /** Deletes a trip that was started early. One already gone is fine. */
 async function discard({ token, tripId }: Pick<EarlyTrip, "token" | "tripId">) {
   try {
-    await api(`/trips/${tripId}`, { method: "DELETE", token });
+    await call(endpoints.trips.remove, { params: { id: tripId }, token });
   } catch (error) {
     if (!(error instanceof ApiError && error.status === 404)) throw error;
   }
@@ -140,7 +142,7 @@ export async function readyEarlyTrip(): Promise<EarlyTrip | null> {
  */
 export async function claimEarlyTrip(early: EarlyTrip): Promise<void> {
   const claim = async () => {
-    await api("/auth/claim", { method: "POST", body: { guestToken: early.token } });
+    await call(endpoints.auth.claim, { body: { guestToken: early.token } });
   };
   const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
   await (locks ? locks.request(`${KEY}.claim`, claim) : claim());

@@ -1,13 +1,13 @@
 "use client";
 
 import type { GraphEdge, GraphJSON, GraphNode, GraphNodeType, GraphScope, LegStatus } from "@gadaboo/contracts";
-import { GRAPH_NODE_TYPES } from "@gadaboo/contracts";
+import { endpoints, GRAPH_NODE_TYPES } from "@gadaboo/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useMemo } from "react";
 import { addDays } from "@gadaboo/rules";
-import { api } from "./api";
 import { useAuth } from "./auth";
+import { call } from "./call";
 import { ACTIVITY_TAGS, type ActivityTag } from "./graph-palette";
 import { keys } from "./query-keys";
 
@@ -115,10 +115,10 @@ export function useGraph(tripId: string, scope: GraphScope, routeId: string | nu
     queryKey: keys.graph(tripId, scope, routeId, city),
     queryFn: async () => {
       if (fixture) return scopeFixture(await loadFixture(), scope, routeId, city);
-      const q = new URLSearchParams({ scope });
-      if (scope === "route" && routeId) q.set("routeId", routeId);
-      if (scope === "city" && city) q.set("city", city);
-      return api<GraphJSON>(`/trips/${encodeURIComponent(tripId)}/graph?${q.toString()}`);
+      return call(endpoints.explorer.graph, {
+        params: { id: tripId },
+        query: { scope, routeId: (scope === "route" && routeId) || undefined, city: (scope === "city" && city) || undefined },
+      });
     },
     enabled: enabled && Boolean(tripId) && (fixture || status === "signedIn"),
     staleTime: 30_000,
@@ -128,9 +128,7 @@ export function useGraph(tripId: string, scope: GraphScope, routeId: string | nu
 /** Neighbours of one node (G5), merged into the current graph by the caller. */
 export async function fetchNeighbours(tripId: string, nodeId: string): Promise<GraphJSON | null> {
   try {
-    return await api<GraphJSON>(
-      `/trips/${encodeURIComponent(tripId)}/graph/nodes/${encodeURIComponent(nodeId)}/neighbours?limit=50`,
-    );
+    return await call(endpoints.explorer.neighbours, { params: { id: tripId, nodeId }, query: { limit: 50 } });
   } catch {
     return null;
   }

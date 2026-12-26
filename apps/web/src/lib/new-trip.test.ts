@@ -82,6 +82,16 @@ describe("the trip the questions make", () => {
     expect(signupTripDraft(signup(), TODAY, { seed: { ...seed, title: null, cities: [], country: null } }).name).toBe("Kyoto and Vietnam trip");
   });
 
+  it("is as long as the link said when nobody picked a day to be home by", () => {
+    const home = (over: Partial<SignupDraft>, days: number | null = 4) => signupTripDraft(signup(over), TODAY, { seed: { ...seed, suggestedDays: days } }).latestReturn;
+    expect(home({ latestReturn: "" })).toBe("2027-05-06");
+    expect(home({ startDate: "", latestReturn: "" })).toBe("2027-03-10");
+    expect(home({})).toBe("2027-05-17");
+    expect(home({ latestReturn: "" }, null)).toBe("");
+    // One day there is still a night away, not a day trip.
+    expect(home({ latestReturn: "" }, 1)).toBe("2027-05-04");
+  });
+
   it("is named after its own places once a city the link named is taken off", () => {
     const osaka = inCity(city("OSA", "Osaka"));
     const named = (places: HomePlace[]) => signupTripDraft(signup({ places }), TODAY, { seed }).name;

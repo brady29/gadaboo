@@ -82,37 +82,15 @@ export function cancelledNotice(b: StoredBooking, providerName: string) {
 
 export type ApplyOutcome = "applied" | "duplicate" | "unknown";
 
-export function createBookingSettler(ctx: Pick<AppContext, "repos" | "notify" | "notices" | "log">, provider: BookingProvider) {
+export function createBookingSettler(ctx: Pick<AppContext, "repos" | "routeEdits" | "notify" | "notices" | "log">, provider: BookingProvider) {
   const { repos } = ctx;
 
-  /**
-   * Make a confirmed stay the stop's booked hotel, with the booking's dates. A route write, so it goes in at the
-   * route's current version and tries again if someone changed the route at the same moment.
-   */
-  async function bookStay(b: StoredBooking): Promise<string | null> {
-    if (!b.stopId || !b.hotelId) return null;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const role = await repos.access.stopRole(b.stopId, b.userId);
-      const routeId = (role as { routeId?: string } | null)?.routeId;
-      if (!routeId) return null;
-      const stored = await repos.routes.load(routeId);
-      const stop = stored?.stops.find((s) => s.id === b.stopId);
-      if (!stored || !stop) return null;
-      const dated = Boolean(b.date && b.endDate && b.date < b.endDate);
-      const version = await repos.routes.setStay(b.stopId, b.hotelId, stored.route.version, {
-        status: "booked",
-        rooms: Math.ceil(b.people / 2),
-        arrive: dated ? b.date : null,
-        depart: dated ? b.endDate : null,
-        freeCancelUntil: b.freeCancelUntil,
-      });
-      if (version !== null) {
-        await repos.routes.demoteOtherStays(b.stopId, b.hotelId);
-        return routeId;
-      }
-    }
-    ctx.log.warn({ bookingId: b.id }, "booking: the route kept changing, so the stay wasn't marked booked");
-    return null;
+  /** Make a confirmed stay the stop's booked hotel, with the booking's dates. `record` tells everyone viewing the trip. */
+  async function bookStay(b: StoredBooking): Promise<void> {
+    if (!b.stopId || !b.hotelId) return;
+    const body = { status: "booked" as const, rooms: Math.ceil(b.people / 2), arrive: b.date, depart: b.endDate, freeCancelUntil: b.freeCancelUntil };
+    const outcome = await ctx.routeEdits.record({ kind: "setStay", stopId: b.stopId, hotelId: b.hotelId, body }, b.userId);
+    if (outcome === "kept_changing") ctx.log.warn({ bookingId: b.id }, "booking: the route kept changing, so the stay wasn't marked booked");
   }
 
   return {
@@ -126,10 +104,7 @@ export function createBookingSettler(ctx: Pick<AppContext, "repos" | "notify" | 
       if (event.type === "confirmed") {
         if (b.status === "confirmed") return "duplicate";
         await repos.bookingRecords.update(b.id, { status: "confirmed", reference: event.reference, confirmedAt: at, updatedAt: at });
-        if (b.kind === "stay") {
-          const routeId = await bookStay(b);
-          if (routeId) ctx.notify(b.tripId, { kind: "route", routeId }, "system");
-        }
+        if (b.kind === "stay") await bookStay(b);
         ctx.notify(b.tripId, { kind: "activities" }, "system");
         const sent = await ctx.notices.send(b.userId, confirmedNotice(b, event.reference, provider.name));
         if (sent.status === "failed") ctx.log.warn({ bookingId: b.id }, "booking: the confirmation notice didn't go out");

@@ -1,9 +1,9 @@
 "use client";
 
-import type { ActivityPage } from "@gadaboo/contracts";
+import { endpoints, type ActivityPage } from "@gadaboo/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import { useAuth } from "@/lib/auth";
 import { TAG_COLOR, TAG_LABEL } from "@/lib/graph-palette";
 import { consensusHighlights, consensusPoints, tasteProfile, type ConsensusPoint } from "@/lib/taste";
@@ -174,7 +174,7 @@ export function GroupTaste({ tripId }: { tripId: string }) {
     queryFn: async () => {
       const items: ActivityPage["items"] = [];
       for (let offset: number | null | undefined = 0, pages = 0; offset != null && pages < 10; pages++) {
-        const page: ActivityPage = await api<ActivityPage>(`/trips/${tripId}/activities/page?voted=true&limit=100&offset=${offset}`);
+        const page: ActivityPage = await call(endpoints.activities.page, { params: { id: tripId }, query: { voted: true, limit: 100, offset } });
         items.push(...page.items);
         offset = page.nextOffset;
       }

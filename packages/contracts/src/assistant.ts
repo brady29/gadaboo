@@ -182,7 +182,7 @@ export type AssistantProposalKind = (typeof ASSISTANT_PROPOSAL_KINDS)[number];
  */
 export type AssistantProposalStatus = "open" | "applied" | "dismissed" | "stale" | "failed";
 
-/** Exactly what Apply sends through the normal API, checked when it was suggested. */
+/** Exactly what Apply makes through Member actions, checked when it was suggested. */
 export type AssistantChange =
   | {
       kind: "add_activity";

@@ -38,7 +38,7 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
     return buildRouteView(stored, role);
   }
 
-  app.get("/trips", async (req) => {
+  app.get("/trips", { config: { access: "user" } }, async (req) => {
     const trips = await repos.trips.listForUser(ctx.user(req).id);
     return trips.map((t) => (config.DEMO_TRIP_ID && t.id === config.DEMO_TRIP_ID ? { ...t, demo: true } : t));
   });
@@ -54,7 +54,7 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
    * the request id and the trip asked for, so the same request finds the trip it made. One still being made here is
    * waited for, so both hear the same answer.
    */
-  app.post("/trips", async (req, reply) => {
+  app.post("/trips", { config: { access: "user" } }, async (req, reply) => {
     const user = ctx.user(req);
     const { requestId, ...body } = ctx.parse(createTripBody, req.body);
     reply.status(201);
@@ -123,7 +123,7 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
           draft.stops.map((s) => s.cityCode),
           { date: body.startDate, travellers, cabin: body.styleFlight ?? 1 },
         );
-        // Laid out as the owner through the app's own routes; a conflict is an error, not a half-drafted route.
+        // Laid out as the owner through Member actions; a conflict is an error, not a half-drafted route.
         const owner = await ctx.members.as({ id: user.id, name: user.name ?? null, isDemo: user.isDemo });
         const laid = await owner.layOut(
           routeId,
@@ -142,10 +142,8 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
   }
 
   /** Trip setup's answers, progress and last result. Poll it while POST /trips/:id/setup runs. */
-  app.get("/trips/:id/setup", async (req) => {
-    const user = ctx.user(req);
+  app.get("/trips/:id/setup", { config: { access: { trip: "viewer" } } }, async (req) => {
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "viewer");
     return ctx.setup.status(id);
   });
 
@@ -155,10 +153,9 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
    * 409 while another run is going. `modelOnly` refuses (429) where it would fall back to the rules because the
    * allowance is used: the web starts a trip that way before its maker has an account, whose own allowance is larger.
    */
-  app.post("/trips/:id/setup", async (req) => {
+  app.post("/trips/:id/setup", { config: { access: { trip: "owner" } } }, async (req) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "owner");
     const body = ctx.parse(z.object({ answers: tripSetupBody.optional(), modelOnly: z.boolean().optional() }), req.body);
     // A plan by the Model is one setup from today's allowance (taken before the claim); the rules planner is free, so
     // once the allowance is used (or guests are paused) the trip is planned by the rules rather than not at all.
@@ -177,17 +174,16 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Countries by name, for the trip setup "where" box. */
-  app.get("/countries", async (req) => {
-    ctx.user(req);
+  app.get("/countries", { config: { access: "user" } }, async (req) => {
     const { q } = ctx.parse(z.object({ q: z.string().max(60).default("") }), req.query);
     return repos.setup.countries(q);
   });
 
   /** Trip, members and routes with summary stats (and a checks level for the badge). */
-  app.get("/trips/:id", async (req): Promise<TripDetail> => {
+  app.get("/trips/:id", { config: { access: { trip: "viewer" } } }, async (req): Promise<TripDetail> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.trip(user, id, "viewer");
+    const { role } = ctx.granted(req);
     const [trip, members, routeIds] = await Promise.all([
       repos.trips.get(id),
       repos.trips.members(id),
@@ -199,10 +195,9 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
     return { trip, role, members: namesFor(user, members), routes };
   });
 
-  app.patch("/trips/:id", async (req) => {
+  app.patch("/trips/:id", { config: { access: { trip: "owner" } } }, async (req) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "owner");
     const { homeCityCode, ...patch } = ctx.parse(patchTripBody, req.body);
     let home: { code: string; lat: number; lon: number } | null | undefined = undefined;
     if (homeCityCode === null) home = null;
@@ -241,10 +236,9 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
    * An owner deletes the trip for everyone, with everything in it. It can't be undone (archiving is the gentle
    * way to put a trip away). The demo's trip can't be deleted: the demo sign-in opens it.
    */
-  app.delete("/trips/:id", async (req, reply) => {
+  app.delete("/trips/:id", { config: { access: { trip: "owner" } } }, async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "owner");
     if (config.DEMO_TRIP_ID && id === config.DEMO_TRIP_ID) throw badRequest("This is the demo's trip, so it can't be deleted. Archive it instead.");
     await repos.trips.remove(id);
     // The bytes of its chat photos go too. The trip is already gone, so a failure here only leaves bytes behind.
@@ -255,10 +249,9 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Owner changes a member's role. */
-  app.put("/trips/:id/members/:userId", { config: { needsAccount: true } }, async (req) => {
+  app.put("/trips/:id/members/:userId", { config: { needsAccount: true, access: { trip: "owner" } } }, async (req) => {
     const user = ctx.user(req);
     const { id, userId } = ctx.parse(idParams.extend({ userId: z.string().min(1) }), req.params);
-    await guards.trip(user, id, "owner");
     const { role } = ctx.parse(z.object({ role: roleSchema }), req.body);
     if (userId === user.id && role !== "owner") throw badRequest("Owners cannot demote themselves");
     const member = await repos.access.tripRole(id, userId);
@@ -272,11 +265,12 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
    * The owner removes a member, or any member leaves (their own id).
    * A trip always keeps at least one owner.
    */
-  app.delete("/trips/:id/members/:userId", async (req) => {
+  app.delete("/trips/:id/members/:userId", { config: { access: { trip: "viewer" } } }, async (req) => {
     const user = ctx.user(req);
     const { id, userId } = ctx.parse(idParams.extend({ userId: z.string().min(1) }), req.params);
     const leaving = userId === user.id;
-    await guards.trip(user, id, leaving ? "viewer" : "owner");
+    // Any Member may leave. Only an owner removes someone else.
+    if (!leaving) await guards.trip(user, id, "owner");
     const members = await repos.trips.members(id);
     const target = members.find((m) => m.id === userId);
     if (!target) throw notFound("Member");
@@ -291,10 +285,9 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
 
   // --- invites ---------------------------------------------------------------
 
-  app.post("/trips/:id/invites", { config: { needsAccount: true } }, async (req, reply): Promise<Invite> => {
+  app.post("/trips/:id/invites", { config: { needsAccount: true, access: { trip: "owner" } } }, async (req, reply): Promise<Invite> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "owner");
     const body = ctx.parse(createInviteBody, req.body);
     const token = newToken();
     const expiresAt = new Date(Date.now() + body.expiresInDays * 86_400_000).toISOString();
@@ -304,14 +297,14 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Public preview so the invite page can show the trip name before sign-in. */
-  app.get("/invites/:token", async (req): Promise<InvitePreview> => {
+  app.get("/invites/:token", { config: { access: "public" } }, async (req): Promise<InvitePreview> => {
     const { token } = ctx.parse(z.object({ token: z.string().min(8) }), req.params);
     const invite = await repos.trips.getInvite(token);
     if (!invite) throw notFound("Invite");
     return { ...invite, expired: invite.expiresAt < new Date().toISOString() };
   });
 
-  app.post("/invites/:token/accept", { config: { needsAccount: true } }, async (req) => {
+  app.post("/invites/:token/accept", { config: { needsAccount: true, access: { own: "the invite token" } } }, async (req) => {
     const user = ctx.user(req);
     const { token } = ctx.parse(z.object({ token: z.string().min(8) }), req.params);
     const invite = await repos.trips.getInvite(token);
@@ -330,10 +323,10 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
   // --- routes in a trip --------------------------------------------------------
 
   /** New empty route, or a duplicate of { fromRouteId }. */
-  app.post("/trips/:id/routes", async (req, reply): Promise<RouteView> => {
+  app.post("/trips/:id/routes", { config: { access: { trip: "editor" } } }, async (req, reply): Promise<RouteView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.trip(user, id, "editor");
+    const { role } = ctx.granted(req);
     const body = ctx.parse(createRouteBody, req.body);
     let routeId: string;
     if (body.fromRouteId) {
@@ -350,10 +343,11 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Two routes side by side: shared and unique cities, nights per country, activities gained or lost. */
-  app.get("/compare", async (req): Promise<CompareResult> => {
+  app.get("/compare", { config: { access: { route: "viewer", from: "query.a" } } }, async (req): Promise<CompareResult> => {
     const user = ctx.user(req);
     const { a, b } = ctx.parse(compareQuery, req.query);
-    const [ga, gb] = await Promise.all([guards.route(user, a, "viewer"), guards.route(user, b, "viewer")]);
+    const ga = ctx.granted(req);
+    const gb = await guards.route(user, b, "viewer");
     const [viewA, viewB, cities, nightsA, nightsB] = await Promise.all([
       routeView(a, ga.role),
       routeView(b, gb.role),

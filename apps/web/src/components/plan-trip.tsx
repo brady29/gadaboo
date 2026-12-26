@@ -1,16 +1,16 @@
 "use client";
 
-import type { SeedResult } from "@gadaboo/contracts";
+import { endpoints, type SeedResult } from "@gadaboo/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { call } from "@/lib/call";
 import { answersRequestId, makeFirstTrip, newRequestId, useTripMadeElsewhere, waitingAnswers } from "@/lib/first-trip-once";
 import { localToday } from "@/lib/local-date";
 import { signupTripDraft, tripBody } from "@/lib/new-trip";
 import { refreshAfter } from "@/lib/query-keys";
-import { clearSeed, ideasFrom, loadSeed, savePendingIdeas, seedPlacesLine } from "@/lib/seed";
+import { clearSeed, ideasFrom, loadSeed, savePendingIdeas, seedNights, seedPlacesLine } from "@/lib/seed";
 import { EMPTY_DRAFT, MAX_PLACES, type SignupDraft } from "@/lib/signup-draft";
 import { answeredTaste, useMyTaste } from "@/lib/taste-quiz";
 import { usePageTitle } from "@/lib/title";
@@ -54,7 +54,7 @@ export function PlanTrip() {
     mutationFn: async () => {
       const body = tripBody(signupTripDraft(draft, localToday(), { taste: answeredTaste(taste.data), seed }));
       const first = answers && !usedFor ? answers : null;
-      const send = () => api<{ id: string }>("/trips", { method: "POST", body: { ...body, requestId: first ? answersRequestId(first) : requestId } });
+      const send = () => call(endpoints.trips.create, { body: { ...body, requestId: first ? answersRequestId(first) : requestId } });
       if (!first) return { body, id: (await send()).id };
       const result = await makeFirstTrip(first, send);
       return result.outcome === "made" ? { body, id: result.trip.id } : null;
@@ -99,6 +99,7 @@ export function PlanTrip() {
         onStep={(to) => (to < 0 ? router.push("/") : setStep(to))}
         draft={draft}
         update={(patch) => setDraft((d) => ({ ...d, ...patch }))}
+        suggestedNights={seedNights(seed)}
         onDone={() => {
           if (sent.current) return;
           sent.current = true;

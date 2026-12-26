@@ -1,5 +1,5 @@
-import { seedResultSchema, type City, type SeedIdeasResult, type SeedPlace, type SeedResult } from "@gadaboo/contracts";
-import { api, upload } from "./api";
+import { endpoints, seedResultSchema, type City, type SeedIdeasResult, type SeedPlace, type SeedResult } from "@gadaboo/contracts";
+import { call, callUpload } from "./call";
 import { prepareUploads } from "./image-resize";
 
 /**
@@ -38,11 +38,11 @@ export async function readSeed(source: SeedSource): Promise<SeedResult> {
     const body = seedBodyFor({ ...source, file: null });
     if (body?.text) form.append("text", body.text);
     if (body?.url) form.append("url", body.url);
-    return upload<SeedResult>("/seed", form);
+    return callUpload(endpoints.seed.read, { body: form });
   }
   const body = seedBodyFor(source);
   if (!body) throw new Error("Paste a link, or choose a screenshot.");
-  return api<SeedResult>("/seed", { method: "POST", body });
+  return call(endpoints.seed.read, { body });
 }
 
 // --- keeping a seed while the questions and setup run ----------------------------------------------------------
@@ -108,7 +108,7 @@ export function takePendingIdeas(tripId: string): PendingIdeas | null {
 
 /** Adds a seed's places to the trip as ideas (the rest of a long list waits in the inbox). */
 export const addSeedIdeas = (tripId: string, ideas: PendingIdeas) =>
-  api<SeedIdeasResult>(`/trips/${tripId}/seed`, { method: "POST", body: { places: ideas.places, more: ideas.more, ...(ideas.url ? { url: ideas.url } : {}) } });
+  call(endpoints.seed.ideas, { params: { id: tripId }, body: { places: ideas.places, more: ideas.more, ...(ideas.url ? { url: ideas.url } : {}) } });
 
 /** "10 places will become ideas on the trip, and 5 more will wait in the inbox." */
 export function seedPlacesLine(ideas: Pick<PendingIdeas, "places" | "more">): string {
@@ -124,6 +124,9 @@ export function seedIdeasLine(result: SeedIdeasResult): string {
   const waiting = result.waiting ? ` ${result.waiting} ${result.waiting === 1 ? "place is" : "places are"} waiting in the inbox.` : "";
   return `${added}${waiting}`;
 }
+
+/** How many nights the trip a seed suggests is ("5 days" is 4 nights), or null when it doesn't say. */
+export const seedNights = (seed: SeedResult | null | undefined): number | null => (seed?.suggestedDays ? Math.max(1, seed.suggestedDays - 1) : null);
 
 // --- filling in the questions --------------------------------------------------------------------------------
 

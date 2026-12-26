@@ -1,6 +1,6 @@
 "use client";
 
-import { CAMERA_UPLOAD, acceptAttribute, type CameraIdentification, type CameraItem, type CameraMode, type CameraResult, type CameraTranslation, type LibraryActivity } from "@gadaboo/contracts";
+import { CAMERA_UPLOAD, acceptAttribute, endpoints, type CameraIdentification, type CameraItem, type CameraMode, type CameraTranslation } from "@gadaboo/contracts";
 import { buildItinerary, cameraDefaultMode } from "@gadaboo/rules";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -10,7 +10,7 @@ import { AlertIcon, CameraIcon } from "@/components/icons";
 import { BoardHeader, RequireAuth } from "@/components/shell";
 import { useToast } from "@/components/toast";
 import { Button, ErrorNote, Select, Spinner } from "@/components/ui";
-import { api, upload } from "@/lib/api";
+import { call, callUpload, ideaOrGone } from "@/lib/call";
 import { appendNote, browserLanguages, cameraForm, cameraHref, dishLine, photoProblem, placeHint } from "@/lib/camera";
 import { prepareUploads } from "@/lib/image-resize";
 import { localToday } from "@/lib/local-date";
@@ -131,7 +131,7 @@ function Camera() {
       const [ready] = await prepareUploads([file]);
       const problem = photoProblem(ready ?? null);
       if (problem) throw new Error(problem);
-      return upload<CameraResult>("/camera", cameraForm(ready!, { mode: as, to: languages[0], place: placeHint(stop?.city) }));
+      return callUpload(endpoints.camera.read, { body: cameraForm(ready!, { mode: as, to: languages[0], place: placeHint(stop?.city) }) });
     },
     onSuccess: () => void tap(),
   });
@@ -173,11 +173,12 @@ function Camera() {
       if (!stop || !result.name) throw new Error("There's no stop today to add it to.");
       // Ask for the location first: the permission prompt belongs to this press.
       const where = pin ? await currentPosition() : null;
-      const idea = await api<LibraryActivity>("/activities", {
-        method: "POST",
-        body: { tripId, cityCode: stop.city.code, title: result.name.slice(0, 120), tags: result.kind === "dish" ? ["food"] : [], ...(result.source ? { url: result.source.url } : {}) },
-      });
-      if (where) await api(`/activities/${idea.id}/place`, { method: "PATCH", body: where });
+      const idea = ideaOrGone(
+        await call(endpoints.activities.create, {
+          body: { tripId, cityCode: stop.city.code, title: result.name.slice(0, 120), tags: result.kind === "dish" ? ["food"] : [], ...(result.source ? { url: result.source.url } : {}) },
+        }),
+      );
+      if (where) ideaOrGone(await call(endpoints.activities.place, { params: { id: idea.id }, body: where }));
       return { pinned: Boolean(where), wanted: pin };
     },
     onSuccess: ({ pinned, wanted }) => {

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { completionOf, suggestedDates } from "./signup-steps";
-import type { SignupDraft } from "@/lib/signup-draft";
+import { loadDraft, type SignupDraft } from "@/lib/signup-draft";
 import { flightPlan, placeStops, planRoute, rebase, stepProgress } from "./trip-questions";
 import { Welcome } from "./welcome";
 
@@ -165,7 +165,10 @@ describe("the welcome page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Japan" }));
     for (let i = 0; i < 3; i++) next();
     expect(onAnswered).not.toHaveBeenCalled();
+    // Looking at the last question doesn't ask for the trip; its button does.
+    expect(loadDraft()).toMatchObject({ style: { stay: 3 }, finished: false });
     next();
+    expect(loadDraft()?.finished).toBe(true);
     expect(onAnswered).toHaveBeenCalledOnce();
     expect(onAnswered.mock.calls[0]![0]).toMatchObject({ places: [{ kind: "country", country: { iso: "JP" } }], travellers: 2, style: { stay: 3, food: 3, activities: 3, flight: 1 } });
     expect(await screen.findByText(/drafting your route now/)).toBeTruthy();
@@ -226,5 +229,8 @@ describe("autofill", () => {
     expect(new Date(`${startDate}T12:00:00`).getDay()).toBe(6);
     expect(startDate >= "2027-02-16" && startDate <= "2027-02-22").toBe(true);
     expect(Math.round((Date.parse(latestReturn) - Date.parse(startDate)) / 864e5)).toBe(14);
+    // From a link that says how long the trip is, it is that long.
+    const linked = suggestedDates("2026-12-18", 4);
+    expect(Math.round((Date.parse(linked.latestReturn) - Date.parse(linked.startDate)) / 864e5)).toBe(4);
   });
 });

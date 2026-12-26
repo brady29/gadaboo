@@ -141,6 +141,7 @@ export function Welcome({
             onDone={() => {
               setStep(SIGNUP_STEPS - 1);
               setPlanning(false);
+              update({ finished: true });
               void onAnswered?.(draft).then(setPlanning);
             }}
           >

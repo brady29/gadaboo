@@ -10,15 +10,14 @@ export function metaRoutes(app: FastifyInstance, ctx: AppContext) {
   const { db, repos } = ctx;
 
   /** Uptime check: runs one trivial query. */
-  app.get("/health", async (_req, reply): Promise<Health> => {
+  app.get("/health", { config: { access: "public" } }, async (_req, reply): Promise<Health> => {
     const ok = await db.ping().catch(() => false);
     reply.status(ok ? 200 : 503);
     return { ok, db: ok ? "up" : "down", dialect: db.dialect };
   });
 
   /** City search for the add-stop box. */
-  app.get("/cities", async (req) => {
-    ctx.user(req);
+  app.get("/cities", { config: { access: "user" } }, async (req) => {
     const { q, limit } = ctx.parse(citySearchQuery, req.query);
     return repos.cities.search(q, limit);
   });
@@ -28,8 +27,7 @@ export function metaRoutes(app: FastifyInstance, ctx: AppContext) {
    * the world list. One request per search someone asks for, never as they type. Each says which city
    * Gadaboo already has for it (the same name within 10 km), so it isn't added twice.
    */
-  app.get("/cities/towns", async (req): Promise<TownResult[]> => {
-    ctx.user(req);
+  app.get("/cities/towns", { config: { access: "user" } }, async (req): Promise<TownResult[]> => {
     const { q } = ctx.parse(townSearchQuery, req.query);
     const hits = await ctx.places.towns(q);
     const names = await repos.cities.countryNames([...new Set(hits.map((h) => h.countryIso))]);
@@ -43,7 +41,7 @@ export function metaRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Add a looked-up town as a city (or return the city Gadaboo already has there) so it can be a stop. */
-  app.post("/cities", async (req, reply): Promise<City> => {
+  app.post("/cities", { config: { access: "user" } }, async (req, reply): Promise<City> => {
     const user = ctx.user(req);
     const body = ctx.parse(createTownBody, req.body);
     const near = await repos.cities.near(body.lat, body.lon, 10);
@@ -76,8 +74,7 @@ export function metaRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Pathfinding over stored train and flight links (stretch). */
-  app.get("/paths", async (req): Promise<PathResult> => {
-    ctx.user(req);
+  app.get("/paths", { config: { access: "user" } }, async (req): Promise<PathResult> => {
     const query = ctx.parse(pathQuery, req.query);
     if (query.from === query.to) throw badRequest("Pick two different cities");
     const [from, to] = await Promise.all([repos.cities.get(query.from), repos.cities.get(query.to)]);

@@ -17,17 +17,16 @@ const EXPLORE_READ_CAP = 400;
  * The Map tab's Explore layer and each member's Saved places (docs/mindtrip-features-spec.md, feature 9).
  */
 export function mapRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { repos, guards } = ctx;
+  const { repos } = ctx;
   const map = mapRepository(ctx.db);
 
   /**
    * Catalogue places around a point that are not ideas in this trip yet: ?lat=&lon=&km=&tags=&limit= (60 at most).
    * Viewers can explore. Search can't leave out the trip's own ideas, so the map asks here instead.
    */
-  app.get("/trips/:id/explore", async (req): Promise<ExploreResponse> => {
+  app.get("/trips/:id/explore", { config: { access: { trip: "viewer" } } }, async (req): Promise<ExploreResponse> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "viewer");
     const params = ctx.parse(exploreQuery, req.query);
     const rows = await map.explore(id, boxAround(params.lat, params.lon, params.km), params.tags ?? null, EXPLORE_READ_CAP);
     const near = rows
@@ -41,13 +40,13 @@ export function mapRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Your saved places, from every trip you are in, newest first. */
-  app.get("/me/saved", async (req): Promise<SavedResponse> => {
+  app.get("/me/saved", { config: { access: "user" } }, async (req): Promise<SavedResponse> => {
     const user = ctx.user(req);
     return { places: await map.saved(user.id) };
   });
 
   /** Save a place (a heart on the map's pin card). Anyone who can see it can save it to their own list. */
-  app.put("/activities/:id/save", { config: { demoMessage: "The demo account can't save places" } }, async (req) => {
+  app.put("/activities/:id/save", { config: { demoMessage: "The demo account can't save places", access: { own: "a role on a Trip with the place" } } }, async (req) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     if (!(await map.saveRole(id, user.id))) throw notFound("Activity");
@@ -55,7 +54,7 @@ export function mapRoutes(app: FastifyInstance, ctx: AppContext) {
     return { id, saved: true, savedAt };
   });
 
-  app.delete("/activities/:id/save", { config: { demoMessage: "The demo account can't save places" } }, async (req) => {
+  app.delete("/activities/:id/save", { config: { demoMessage: "The demo account can't save places", access: { own: "a role on a Trip with the place" } } }, async (req) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     if (!(await map.saveRole(id, user.id))) throw notFound("Activity");
@@ -68,10 +67,10 @@ export function mapRoutes(app: FastifyInstance, ctx: AppContext) {
    * idea) gets your up-vote, which makes it one of the group's ideas, as "Add to ideas" does elsewhere. A place from
    * another trip is copied in as a new idea, which needs the editor role.
    */
-  app.post("/trips/:id/saved/:activityId", async (req, reply): Promise<AddSavedResult> => {
+  app.post("/trips/:id/saved/:activityId", { config: { access: { trip: "viewer" } } }, async (req, reply): Promise<AddSavedResult> => {
     const user = ctx.user(req);
     const { id, activityId } = ctx.parse(savedParams, req.params);
-    const { role } = await guards.trip(user, id, "viewer");
+    const { role } = ctx.granted(req);
     if (!(await map.saveRole(activityId, user.id))) throw notFound("Activity");
     if (await map.inTrip(activityId, id)) {
       await repos.activities.vote(user.id, activityId, 1);

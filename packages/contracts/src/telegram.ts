@@ -29,3 +29,4 @@ export interface TelegramStatus {
 
 /** PUT /trips/:id/telegram/chats/:chatId/mirror: turn "Mirror chat" on or off for a linked group. */
 export const telegramMirrorBody = z.object({ on: z.boolean() });
+export type TelegramMirrorBody = z.input<typeof telegramMirrorBody>;

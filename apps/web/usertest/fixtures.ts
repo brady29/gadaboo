@@ -89,13 +89,16 @@ export class User {
     const started = Date.now();
     let ok = true;
     let error: string | undefined;
+    /** Playwright's whole message: what it waited for and what was in the way. */
+    let detail = "";
     await base.step(title, async () => {
       try {
         await action?.();
         await this.settle();
       } catch (e) {
         ok = false;
-        error = firstLine(e instanceof Error ? e.message : String(e));
+        detail = (e instanceof Error ? e.message : String(e)).replace(ANSI, "");
+        error = firstLine(detail);
       }
     });
     const ms = Date.now() - started;
@@ -112,7 +115,7 @@ export class User {
     if (!ok && opts.required) {
       this.stopped = true;
       // The rest of the journey depends on this step, so the journey stops here (and counts as failed).
-      throw new Error(`"${title}" couldn't be done, so the journey stopped: ${error}`);
+      throw new Error(`"${title}" couldn't be done, so the journey stopped: ${detail}`);
     }
     return ok;
   }

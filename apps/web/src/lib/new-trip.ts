@@ -1,7 +1,7 @@
 import type { City, SeedResult, Taste, TripSetupInput } from "@gadaboo/contracts";
-import { DEFAULT_BUDGET_STYLE, dailyEstimateCad, guessTripShape, type BudgetStyle, type Interest, type TripPace, type TripShape } from "@gadaboo/rules";
+import { addDays, DEFAULT_BUDGET_STYLE, dailyEstimateCad, guessTripShape, type BudgetStyle, type Interest, type TripPace, type TripShape } from "@gadaboo/rules";
 import type { HomePlace } from "./home-airports";
-import { seedPrefill } from "./seed";
+import { seedNights, seedPrefill } from "./seed";
 import { autoPlanDates, draftTripName, type SignupDraft, type SignupShape } from "./signup-draft";
 
 /**
@@ -27,14 +27,17 @@ export interface NewTripDraft {
 /**
  * The trip the answers make. A start left empty is pencilled in (autoPlanDates; `today` is the person's own date).
  * Interests and pace aren't asked: they come from the person's taste quiz when there is one. A trip started from a
- * link or a screenshot takes its notes from that, and its title while every city it named is still picked.
+ * link or a screenshot takes its notes from that, its length when "home by" was left empty, and its title while every
+ * city it named is still picked.
  */
 export function signupTripDraft(
   signup: SignupDraft,
   today: string,
   from: { taste?: Pick<Taste, "tags" | "pace"> | null; seed?: SeedResult | null } = {},
 ): NewTripDraft {
-  const { startDate, latestReturn } = autoPlanDates(signup, today);
+  const { startDate, latestReturn: homeBy } = autoPlanDates(signup, today);
+  const nights = seedNights(from.seed);
+  const latestReturn = homeBy || (nights ? addDays(startDate, nights) : "");
   const seeded = from.seed ? seedPrefill(from.seed) : null;
   const picked = new Set(cityPlaces(signup.places).map((c) => c.code));
   const title = seeded?.cities.every((c) => picked.has(c.code)) ? seeded.title : "";

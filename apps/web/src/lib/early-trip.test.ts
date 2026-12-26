@@ -83,6 +83,9 @@ describe("starting the trip before there is an account", () => {
     await startEarlyTrip(draft, guest);
     saveDraft(draft);
     expect(await readyEarlyTrip()).toMatchObject({ answers: expect.any(String), token: "guest-token" });
+    // The press that asked for the trip isn't an answer.
+    saveDraft({ ...draft, finished: true });
+    expect(await readyEarlyTrip()).toMatchObject({ token: "guest-token" });
     expect(calls().some((c) => c.startsWith("DELETE"))).toBe(false);
   });
 

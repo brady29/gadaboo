@@ -1,10 +1,10 @@
 "use client";
 
-import type { AddSavedResult, ExploreQuery, ExploreResponse, SavedResponse } from "@gadaboo/contracts";
+import { endpoints, type ExploreQuery, type SavedResponse } from "@gadaboo/contracts";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useToast } from "@/components/toast";
-import { api } from "./api";
 import { useAuth } from "./auth";
+import { call } from "./call";
 import { keys, refreshAfter } from "./query-keys";
 
 /**
@@ -26,14 +26,8 @@ export function useExplore(tripId: string, request: ExploreQuery | null) {
   const ready = useReady();
   return useQuery({
     queryKey: keys.explore(tripId, request),
-    queryFn: ({ signal }) => {
-      const q = new URLSearchParams();
-      for (const [k, v] of Object.entries(request ?? {})) {
-        if (v === undefined || v === null) continue;
-        q.set(k, Array.isArray(v) ? v.join(",") : String(v));
-      }
-      return api<ExploreResponse>(`/trips/${tripId}/explore?${q.toString()}`, { signal });
-    },
+    // A list of tags is sent with commas between them.
+    queryFn: ({ signal }) => call(endpoints.map.explore, { params: { id: tripId }, query: { ...request! }, signal }),
     enabled: ready && Boolean(tripId) && request !== null,
     staleTime: 60_000,
     placeholderData: (previous) => previous,
@@ -44,7 +38,7 @@ export function useSaved(enabled = true) {
   const { status, me } = useAuth();
   return useQuery({
     queryKey: keys.saved,
-    queryFn: () => api<SavedResponse>("/me/saved"),
+    queryFn: () => call(endpoints.map.saved),
     enabled: enabled && status === "signedIn" && !me?.isDemo,
     staleTime: 30_000,
   });
@@ -55,8 +49,8 @@ export function useToggleSave() {
   const qc = useQueryClient();
   const toast = useToast();
   return useMutation({
-    mutationFn: ({ activityId, saved }: { activityId: string; saved: boolean; title?: string }) =>
-      api(`/activities/${encodeURIComponent(activityId)}/save`, { method: saved ? "PUT" : "DELETE" }),
+    mutationFn: async ({ activityId, saved }: { activityId: string; saved: boolean; title?: string }) =>
+      saved ? call(endpoints.map.save, { params: { id: activityId } }) : call(endpoints.map.unsave, { params: { id: activityId } }),
     onMutate: async ({ activityId, saved, title }) => {
       await qc.cancelQueries({ queryKey: keys.saved });
       const previous = qc.getQueryData<SavedResponse>(keys.saved);
@@ -83,7 +77,7 @@ export function useAddSaved(tripId: string) {
   const qc = useQueryClient();
   const toast = useToast();
   return useMutation({
-    mutationFn: (activityId: string) => api<AddSavedResult>(`/trips/${encodeURIComponent(tripId)}/saved/${encodeURIComponent(activityId)}`, { method: "POST" }),
+    mutationFn: (activityId: string) => call(endpoints.map.addSaved, { params: { id: tripId, activityId } }),
     onSuccess: (result) => {
       refreshTripPlaces(qc, tripId);
       void qc.invalidateQueries({ queryKey: keys.saved });

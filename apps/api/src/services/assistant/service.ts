@@ -163,7 +163,7 @@ const attachment = (media: InlineMedia): Attachment => ({ mediaType: media.mimeT
  * references to stops, activities, legs, hotels and cities it used.
  *
  * Editors and owners also get change_plan, which makes their changes
- * through the normal API as one change set with an Undo, or returns cards
+ * through Member actions as one change set with an Undo, or returns cards
  * when a change must be approved first. With "Ask me first" on, or
  * AGENT_DIRECT_CHANGES=off, they get propose_changes instead, which writes
  * nothing: its suggestions are stored on the finished turn as proposals the

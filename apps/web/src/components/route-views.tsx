@@ -1,9 +1,9 @@
 "use client";
 
 import { revealStop } from "@/lib/reveal-stop";
-import type { RouteView, StopView, TravelMatrixResult } from "@gadaboo/contracts";
+import { endpoints, type RouteView, type StopView, type TravelMatrixResult } from "@gadaboo/contracts";
 import { bestOrder, bestOrderByTime, editImpact, formatDuration, travelTimes, type RuleLeg, type RuleStop } from "@gadaboo/rules";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { GlobeIcon } from "./icons";
@@ -173,7 +173,7 @@ export function BetterOrder({
     let matrix: TravelMatrixResult | null = null;
     try {
       const codes = [...new Set(stops.map((s) => s.code))].join(",");
-      matrix = await api<TravelMatrixResult>(`/travel-matrix?codes=${encodeURIComponent(codes)}`);
+      matrix = await call(endpoints.travel.matrix, { query: { codes } });
     } catch {
       matrix = null; // Offline or an older API: the straight line still gives a useful answer.
     } finally {

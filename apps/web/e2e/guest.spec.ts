@@ -30,6 +30,14 @@ test("a guest plans a trip, gets a draft, and keeps it by signing up", async ({ 
   await page.goto("/");
   await expect(page.getByTestId("next-departure").filter({ hasText: "Tokyo trip" })).toBeVisible();
   await expect(page.getByTestId("next-departure").filter({ hasText: "Tokyo trip" })).toContainText("owner");
+
+  // It opens with the mouse resting on the card's bottom edge, which lifts away from the pointer.
+  const card = page.getByTestId("next-departure").filter({ hasText: "Tokyo trip" });
+  await card.scrollIntoViewIfNeeded();
+  const box = (await card.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height - 1);
+  await card.getByTestId("open-trip").click();
+  await expect(page).toHaveURL(/\/trips\/[^/]+$/);
 });
 
 test("a guest is asked to sign up before inviting anyone", async ({ page }) => {

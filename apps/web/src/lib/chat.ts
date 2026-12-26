@@ -1,9 +1,9 @@
 "use client";
 
-import type { ChatLive, ChatMessage, ChatPage, ChatRef, ChatUnread } from "@gadaboo/contracts";
+import { endpoints, type ChatLive, type ChatMessage, type ChatPage, type ChatRef, type ChatUnread } from "@gadaboo/contracts";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
-import { api } from "./api";
 import { useAuth } from "./auth";
+import { call } from "./call";
 import { keys } from "./query-keys";
 
 /** Trip chat (feature 7): query keys, the unread badge, and how live messages go into the cache. */
@@ -16,7 +16,7 @@ export function useChatUnread(tripId: string | undefined) {
   const { status } = useAuth();
   return useQuery({
     queryKey: keys.chatUnread(tripId ?? ""),
-    queryFn: () => api<ChatUnread>(`/trips/${tripId}/chat/unread`),
+    queryFn: () => call(endpoints.chat.unread, { params: { id: tripId! } }),
     enabled: Boolean(tripId) && status === "signedIn",
     staleTime: 60_000,
     retry: false,

@@ -192,10 +192,12 @@ test("Not for us votes the place down and it leaves the suggestions; the Data pa
   await expect(cardTitled(page, drawer.getByTestId("suggestions-list"), name)).toHaveCount(0);
 
   await page.goto("/data");
-  const panel = page.getByTestId("data-recommendations");
+  // Looked for inside the page: the panels stream in, and React's own copy sits outside it for a moment.
+  const data = page.getByTestId("data-page");
+  const panel = data.getByTestId("data-recommendations");
   await expect(panel).toContainText("people were shown");
   await expect(panel).toContainText("By reason given");
   // The same page says how many idea cards have photos, and where photos come from.
-  await expect(page.getByTestId("data-media")).toContainText("Wikimedia Commons");
-  await expect(page.getByTestId("data-media")).toContainText("Openverse");
+  await expect(data.getByTestId("data-media")).toContainText("Wikimedia Commons");
+  await expect(data.getByTestId("data-media")).toContainText("Openverse");
 });

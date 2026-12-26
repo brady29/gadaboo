@@ -1,11 +1,11 @@
 "use client";
 
-import { changedByLine, type ChangeSetList, type ChangeSetView } from "@gadaboo/contracts";
+import { changedByLine, endpoints, type ChangeSetView } from "@gadaboo/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { changeToastText, undoneLine } from "@/lib/assistant";
 import { undoChangeSet, useAction } from "@/lib/assistant-actions";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import { useDialogFocus } from "@/lib/focus";
 import { CHANGESET_EVENT, type ChangeSetEvent } from "@/lib/live";
 import { XIcon } from "./icons";
@@ -17,7 +17,7 @@ import { keys } from "@/lib/query-keys";
 export function useChangeSets(tripId: string, enabled = true) {
   return useQuery({
     queryKey: keys.changeSets(tripId),
-    queryFn: () => api<ChangeSetList>(`/trips/${tripId}/changesets?limit=20`),
+    queryFn: () => call(endpoints.changesets.list, { params: { id: tripId }, query: { limit: 20 } }),
     enabled,
   });
 }

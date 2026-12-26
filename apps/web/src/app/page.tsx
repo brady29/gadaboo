@@ -1,15 +1,16 @@
 "use client";
 
-import type { SeedResult, TripListItem } from "@gadaboo/contracts";
+import { endpoints, type TripListItem } from "@gadaboo/contracts";
 import { daysBetween, shortDate } from "@gadaboo/rules";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BoardHeader, Flaps, RequireAuth } from "@/components/shell";
 import { useConfirm } from "@/components/confirm";
 import { useToast } from "@/components/toast";
 import { ActionMenu, Button, ErrorNote, Spinner, Tag } from "@/components/ui";
-import { api, storage } from "@/lib/api";
+import { storage } from "@/lib/api";
+import { call } from "@/lib/call";
 import { useAuth } from "@/lib/auth";
 import { useTripMadeElsewhere, waitingAnswers } from "@/lib/first-trip-once";
 import { localToday } from "@/lib/local-date";
@@ -17,13 +18,12 @@ import { fetchedThisVisit } from "@/lib/persist";
 import { forgetTrip, useRoute, useTrip, useTrips } from "@/lib/queries";
 import { mapStops } from "@/lib/geo/stops";
 import { NightMap } from "@/components/night-map";
-import { NewTripWizard, START_TRIP_EVENT } from "@/components/new-trip";
 import { Carousel } from "@/components/carousel";
 import { PlusIcon } from "@/components/icons";
 import { TasteNudge } from "@/components/taste-quiz";
-import { FirstTripAutoPlan, FirstTripWelcome } from "@/components/first-trip";
+import { EarlyTripLanding, FirstTripAutoPlan, FirstTripWelcome } from "@/components/first-trip";
 import { tripTile } from "@/lib/routes";
-import { loadSeed } from "@/lib/seed";
+import { readyEarlyTrip, type EarlyTrip } from "@/lib/early-trip";
 import { refreshAfter } from "@/lib/query-keys";
 import { canAutoPlan, type SignupDraft } from "@/lib/signup-draft";
 
@@ -183,12 +183,11 @@ function TripCard({
   );
 }
 
-/** The last card: opens the new-trip form below the carousel. */
+/** The last card: the questions a new trip is made from. */
 function NewTripCard() {
   return (
-    <button
-      type="button"
-      onClick={() => window.dispatchEvent(new Event(START_TRIP_EVENT))}
+    <Link
+      href="/new"
       aria-label="Plan a new trip"
       className="home-card home-card-lift group flex flex-col items-center justify-center gap-4 border-2 border-dashed bg-transparent! p-6 text-center shadow-none! hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky"
       data-testid="new-trip-card"
@@ -200,7 +199,7 @@ function NewTripCard() {
         <span className="block text-lg font-semibold">Plan a new trip</span>
         <span className="mt-1 block text-sm text-ink-soft">Tell me where and when, and I&apos;ll sketch the route.</span>
       </span>
-    </button>
+    </Link>
   );
 }
 
@@ -295,7 +294,7 @@ function useDeleteTrip() {
       return next;
     });
   const remove = useMutation({
-    mutationFn: (trip: TripListItem) => api(`/trips/${trip.id}`, { method: "DELETE" }),
+    mutationFn: (trip: TripListItem) => call(endpoints.trips.remove, { params: { id: trip.id } }),
     onMutate: (trip) => mark(trip.id, true),
     onSettled: (_data, _error, trip) => mark(trip.id, false),
     onSuccess: (_data, trip) => {
@@ -348,26 +347,29 @@ function Trips() {
   const returning = userId ? storage.get(hadTripsKey(userId)) === "1" : false;
   // The soonest trip not long past (a trip that started recently may still be under way).
   const next = list.find((t) => daysBetween(today(), t.startDate) > -60) ?? list.at(-1);
-  // Back from "Start from a link or a screenshot" (/?seed=1): the wizard opens with what Gadaboo read.
-  const [seed, setSeed] = useState<SeedResult | null>(null);
+  // Signed up from the welcome page, where answering the last question started the trip already (lib/early-trip): it
+  // is theirs to open, whether or not they had trips before. Undefined until this device has been looked at.
+  const isDemo = Boolean(me?.isDemo);
+  const [early, setEarly] = useState<EarlyTrip | null | undefined>(undefined);
+  const looked = useRef(false);
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("seed") !== "1") return;
-    setSeed(loadSeed());
-    window.history.replaceState(null, "", "/");
-  }, []);
-  // Signed up from the welcome page: what they answered there (where they are based, where to, when, how many)
-  // waits on this device, and the trip form opens with it.
+    if (looked.current || !me || isDemo) return;
+    looked.current = true;
+    void readyEarlyTrip().then(setEarly);
+  }, [me, isDemo]);
+  const earlyGone = useCallback(() => setEarly(null), []);
+  // Otherwise what they answered there waits on this device.
   const [draft, setDraft] = useState<SignupDraft | null>(null);
   useEffect(() => setDraft(waitingAnswers()), []);
   // When those answers are enough to plan from (somewhere to go, and a start still ahead or none given, which is
-  // pencilled in), a brand-new account doesn't get the form at all: the first trip is made from them and the planner
-  // agent starts on it. Guests too ("Plan a trip" after answering): the banner offers them an account to keep it.
-  // Only on a first visit the API itself confirmed (not an offline copy of an empty list), and never for the demo.
-  // Once it starts, the answers move from `draft` to `autoPlan`: the form below never gets them while the trip is
-  // being made, even after the refreshed list (now with that trip) arrives before the setup page opens.
+  // pencilled in), the trip is made from them now and the planner starts on it. Guests too: the banner offers them an
+  // account to keep it. For a brand-new account (a first visit the API itself confirmed, not an offline copy of an
+  // empty list), or for anyone who answered the last question; never for the demo.
+  // Once it starts, the answers move from `draft` to `autoPlan`, so a refreshed list can't start it again.
   const [autoPlan, setAutoPlan] = useState<SignupDraft | null>(null);
   const [autoFailed, setAutoFailed] = useState(false);
-  const autoPlanNow = firstVisit && !seed && !autoFailed && !autoPlan && canAutoPlan(draft, today());
+  const asked = firstVisit || Boolean(trips.data && !isDemo && draft?.finished);
+  const autoPlanNow = early === null && asked && !autoFailed && !autoPlan && canAutoPlan(draft, today());
   useEffect(() => {
     if (!autoPlanNow || !draft) return;
     setAutoPlan(draft);
@@ -383,7 +385,7 @@ function Trips() {
     setAutoPlan(null);
     refreshAfter(qc, { kind: "tripList" });
   }, [qc]);
-  // Another tab made it while the form here was still open with the same answers: the form says so and links to it.
+  // Another tab made it from the same answers after making it failed here: the list has it, so there is nothing to retry.
   const madeElsewhere = useTripMadeElsewhere(draft);
   useEffect(() => {
     if (madeElsewhere) refreshAfter(qc, { kind: "tripList" });
@@ -413,16 +415,22 @@ function Trips() {
           </div>
         ) : null}
         {autoPlan ? <FirstTripAutoPlan draft={autoPlan} onFailed={autoPlanFailed} onTaken={autoPlanTaken} /> : null}
-        {firstVisit && !autoPlan && !autoPlanNow ? <FirstTripWelcome name={me?.name} returning={returning} /> : null}
+        {firstVisit && early === undefined ? <Spinner /> : null}
+        {early ? <EarlyTripLanding early={early} onGone={earlyGone} /> : null}
+        {firstVisit && early === null && !autoPlan && !autoPlanNow ? <FirstTripWelcome name={me?.name} returning={returning} /> : null}
         {autoFailed && !madeElsewhere ? (
           <p className="rounded-2xl border border-warn/40 bg-card px-4 py-3 text-sm" role="alert" data-testid="first-trip-autoplan-failed">
-            I couldn&apos;t make your trip just now. Your answers are filled in below: check them and make the trip from the last step.
+            I couldn&apos;t make your trip just now. Your answers are saved:{" "}
+            <Link href="/new" className="font-medium underline underline-offset-2">
+              check them and try again
+            </Link>
+            .
           </p>
         ) : null}
         {empty && !firstVisit ? (
           <div className="rounded-2xl border border-dashed border-line bg-card px-5 py-8 text-center">
             <p className="font-semibold">No trips yet</p>
-            <p className="mt-1 text-sm text-ink-soft">Tell me about your first one below, or open an invite link a friend sent you.</p>
+            <p className="mt-1 text-sm text-ink-soft">Plan your first one, or open an invite link a friend sent you.</p>
             <p className="mt-2 text-sm">
               New to Gadaboo?{" "}
               <Link href="/guide" className="font-medium text-accent-text underline-offset-2 hover:underline">
@@ -440,8 +448,8 @@ function Trips() {
             </div>
           ) : null}
           <Carousel label="Your trips">
-            {/* After signing up: the taste quiz, once (guests get it when they set up their first trip). */}
-            {!me?.isDemo && !me?.guest ? <TasteNudge layout="card" /> : null}
+            {/* The taste quiz, once: the next trip's interests and pace come from it. */}
+            {!me?.isDemo ? <TasteNudge layout="card" /> : null}
             {next ? <NextDeparture trip={next} onDelete={canDelete(next)} deleting={deleteTrip.deleting.has(next.id)} /> : null}
             {/* The next departure is the map card; every other trip gets a card of its own. */}
             {list
@@ -449,13 +457,12 @@ function Trips() {
               .map((t) => (
                 <TripCard key={t.id} trip={t} onDelete={canDelete(t)} deleting={deleteTrip.deleting.has(t.id)} />
               ))}
-            {/* The form it opens is only there once the trips are. */}
             {!me?.isDemo && trips.data ? <NewTripCard /> : null}
           </Carousel>
         </>
         {trips.data && !list.length && archived.length ? (
           <p className="rounded-2xl border border-dashed border-line bg-card px-5 py-6 text-center text-sm text-ink-soft">
-            Nothing on the go right now. Plan a new trip below, or bring one back from the archive.
+            Nothing on the go right now. Plan a new trip, or bring one back from the archive.
           </p>
         ) : null}
         {archived.length ? (
@@ -469,11 +476,6 @@ function Trips() {
               ))}
             </ul>
           </details>
-        ) : null}
-        {!me?.isDemo && trips.data && !autoPlan && !autoPlanNow ? (
-          <div className="mx-auto max-w-3xl empty:hidden">
-            <NewTripWizard startOpen={empty || Boolean(seed)} seed={seed} draft={draft} launcher={false} />
-          </div>
         ) : null}
       </main>
     </>

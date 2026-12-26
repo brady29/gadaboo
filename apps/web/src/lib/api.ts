@@ -60,6 +60,15 @@ export async function request(path: string, init: RequestInit = {}, explicitToke
   return res;
 }
 
+/**
+ * One JSON request. A call site doesn't use this, or upload(), download() or request(): it names its endpoint and uses
+ * call(), callUpload() or callDownload() in call.ts. A lint rule stops any other file from importing these four, apart
+ * from tests and
+ * - call.ts, which is built on them.
+ * - route-save.ts, which sends the request `requestFor` makes of a Route write.
+ * - outbox.ts, which sends again the paths stored on the device.
+ * - event-stream.ts, which reads a stream and not one answer.
+ */
 export async function api<T>(path: string, options: { method?: string; body?: unknown; signal?: AbortSignal; token?: string } = {}): Promise<T> {
   const res = await request(
     path,

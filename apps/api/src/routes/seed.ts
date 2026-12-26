@@ -25,7 +25,7 @@ const JSON_LIMIT = 64 * 1024;
  *   another read, since each place is looked up with Gemini.
  */
 export function seedRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { config, repos, guards } = ctx;
+  const { config, repos } = ctx;
   const on = () => config.SEED !== "off";
 
   multipartScope(app, (scope) => {
@@ -33,7 +33,7 @@ export function seedRoutes(app: FastifyInstance, ctx: AppContext) {
       "/seed",
       {
         bodyLimit: uploadBodyLimit(UPLOAD_RULES.seed),
-        config: { demoMessage: "The demo is read-only. Sign in to start a trip of your own." },
+        config: { demoMessage: "The demo is read-only. Sign in to start a trip of your own.", access: "user" },
         preParsing: async (req) => {
           const multipart = typeof req.isMultipart === "function" && req.isMultipart();
           if (!multipart && Number(req.headers["content-length"] ?? 0) > JSON_LIMIT) throw new AppError(413, "bad_request", "That's too long. Paste a link or a shorter text.");
@@ -82,11 +82,11 @@ export function seedRoutes(app: FastifyInstance, ctx: AppContext) {
     );
   });
 
-  app.post("/trips/:id/seed", async (req, reply): Promise<SeedIdeasResult> => {
+  app.post("/trips/:id/seed", { config: { access: { trip: "editor" } } }, async (req, reply): Promise<SeedIdeasResult> => {
     if (!on()) throw notFound("Starting from a link");
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.trip(user, id, "editor");
+    const { role } = ctx.granted(req);
     const body = ctx.parse(seedIdeasBody, req.body);
     const all = [...body.places, ...body.more];
     if (!all.length) return { added: 0, waiting: 0 };

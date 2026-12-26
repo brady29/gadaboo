@@ -9,3 +9,4 @@ One page per decision that shaped the code, with what was weighed and what it co
 | [0003](0003-mcp-server.md) | An MCP server built from the agent's own tools, writing only suggestions | 2026-12-16 |
 | [0004](0004-server-components.md) | Next.js 16, and Server Components only where the data is public | 2026-12-16 |
 | [0005](0005-mobile-ci.md) | Generate the Capacitor Android project in CI instead of committing it | 2026-12-16 |
+| [0006](0006-route-writes.md) | One server module makes every Route write, and the endpoints are adapters over it | 2026-12-25 |

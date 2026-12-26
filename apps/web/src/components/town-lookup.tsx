@@ -1,8 +1,8 @@
 "use client";
 
-import type { City, TownResult } from "@gadaboo/contracts";
+import { endpoints, type City, type TownResult } from "@gadaboo/contracts";
 import { useCallback, useState } from "react";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 
 /**
  * "Not in the list? Look it up": towns and villages too small for Gadaboo's
@@ -19,7 +19,7 @@ export function useTownLookup() {
   const search = useCallback(async (q: string) => {
     setState({ q, status: "loading", towns: [], adding: null });
     try {
-      const towns = await api<TownResult[]>(`/cities/towns?q=${encodeURIComponent(q)}`);
+      const towns = await call(endpoints.meta.towns, { query: { q } });
       setState({ q, status: "done", towns, adding: null });
     } catch {
       setState({ q, status: "error", towns: [], adding: null });
@@ -28,8 +28,7 @@ export function useTownLookup() {
   const add = useCallback(async (town: TownResult): Promise<City | null> => {
     setState((s) => ({ ...s, adding: town.osmId ?? town.name }));
     try {
-      return await api<City>("/cities", {
-        method: "POST",
+      return await call(endpoints.meta.addTown, {
         body: { name: town.name, lat: town.lat, lon: town.lon, countryIso: town.countryIso, population: town.population, osmId: town.osmId },
       });
     } catch {

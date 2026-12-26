@@ -1,26 +1,36 @@
-import { applyEdit, arriveModeFor, deriveRoute, isPendingId, type City, type Hotel, type Hub, type Leg, type RouteEdit, type RouteView, type StopLibrary, type StopStay } from "@gadaboo/contracts";
+import {
+  applyEdit,
+  arriveModeFor,
+  deriveRoute,
+  isPendingId,
+  requestFor,
+  toWrite,
+  type City,
+  type Hotel,
+  type Hub,
+  type Leg,
+  type RouteView,
+  type SavedEdit,
+  type StopLibrary,
+  type StopStay,
+} from "@gadaboo/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { signIn, startHarness, type Harness } from "./harness";
+import { sendEdit } from "./route-kit";
 
 /**
  * The browser's Preview of a Route edit (applyEdit) against what the server returns for the same edit: the
  * dates, how each Stop is reached, its Legs and Stays, the Legs home, every Check (Leg labels included), the
- * Budget, the Estimate and the Route's name and tags must match.
+ * Budget, the Estimate and the Route's name and tags must match. The whole suite runs twice: with each edit sent
+ * over HTTP, and with each one made straight through the module behind it (`services/route-edits`).
  */
+
+const TRANSPORTS = ["over HTTP", "through the module"] as const;
 
 let h: Harness;
 let editor: Awaited<ReturnType<typeof signIn>>;
+let transport: (typeof TRANSPORTS)[number];
 const MAIN = "route-main";
-
-beforeAll(async () => {
-  h = await startHarness();
-  editor = await signIn(h.app, "Brady");
-  await editor.api.post(`/invites/${h.ownerInvite}/accept`);
-});
-
-afterAll(async () => {
-  await h?.close();
-});
 
 const get = async () => (await editor.api.get<RouteView>(`/routes/${MAIN}`)).body;
 
@@ -51,58 +61,17 @@ const worked = (v: RouteView) => ({
   estimate: v.estimate,
 });
 
-/** The edit over HTTP, as the web app sends it. */
-async function send(view: RouteView, edit: RouteEdit): Promise<RouteView> {
-  const version = view.route.version;
-  const res = await (() => {
-    switch (edit.kind) {
-      case "reorder":
-        return editor.api.put<RouteView>(`/routes/${MAIN}/order`, { stopIds: edit.stopIds, version });
-      case "setNights":
-        return editor.api.put<RouteView>(`/routes/${MAIN}/nights`, { nights: edit.nights, version });
-      case "patchStop":
-        return editor.api.patch<RouteView>(`/stops/${edit.stopId}`, { ...edit.body, version });
-      case "deleteStop":
-        return editor.api.del<RouteView>(`/stops/${edit.stopId}?version=${version}`);
-      case "plan":
-        return editor.api.put<RouteView>(`/stops/${edit.stopId}/plans/${edit.activity.id}`);
-      case "unplan":
-        return editor.api.del<RouteView>(`/stops/${edit.stopId}/plans/${edit.activityId}`);
-      case "planDay":
-        return editor.api.put<RouteView>(`/stops/${edit.stopId}/plans/${edit.activityId}`, edit.body);
-      case "patchRoute":
-        return editor.api.patch<RouteView>(`/routes/${MAIN}`, { ...edit.body, version });
-      case "addStop":
-        return editor.api.post<RouteView>(`/routes/${MAIN}/stops`, { ...edit.body, version });
-      case "addLeg":
-        return editor.api.post<RouteView>(`/stops/${edit.stopId}/legs`, { ...edit.body, from: ref(edit.body.from), to: ref(edit.body.to), version });
-      case "addHomeLeg":
-        return editor.api.post<RouteView>(`/routes/${MAIN}/home-legs`, { ...edit.body, from: ref(edit.body.from), to: ref(edit.body.to), version });
-      case "patchLeg": {
-        const { from, to, ...rest } = edit.body;
-        return editor.api.patch<RouteView>(`/legs/${edit.legId}`, { ...rest, ...(from ? { from: ref(from) } : {}), ...(to ? { to: ref(to) } : {}), version });
-      }
-      case "deleteLeg":
-        return editor.api.del<RouteView>(`/legs/${edit.legId}?version=${version}`);
-      case "setStay":
-        return editor.api.put<RouteView>(`/stops/${edit.stopId}/stays/${edit.hotel.id}`, {
-          status: edit.status,
-          ...(edit.rooms != null ? { rooms: edit.rooms } : {}),
-          ...(edit.dates ?? {}),
-          ...(edit.freeCancelUntil !== undefined ? { freeCancelUntil: edit.freeCancelUntil } : {}),
-          version,
-        });
-      case "removeStay":
-        return editor.api.del<RouteView>(`/stops/${edit.stopId}/stays/${edit.hotelId}?version=${version}`);
-      default:
-        throw new Error(`The server has no ${edit.kind}`);
-    }
-  })();
+/** Makes the edit the way this run does, and answers the Route view that came back. */
+async function send(view: RouteView, edit: SavedEdit): Promise<RouteView> {
+  const write = toWrite(MAIN, edit);
+  if (transport === "through the module") {
+    return (await h.routeEdits.apply({ id: editor.id }, write, view.route.version)).view;
+  }
+  const res = await sendEdit(editor.api, requestFor(view.route.version, write));
   expect([200, 201]).toContain(res.status);
   return res.body;
 }
 
-const ref = (hub: Hub) => ({ kind: hub.kind, id: hub.id });
 const idsOf = (v: RouteView) => [...v.stops.flatMap((s) => [s.id, ...s.legs.map((l) => l.id)]), ...v.homeLegs.map((l) => l.id)];
 
 /** The Preview with the pending id of what it added swapped for the id the server gave it. */
@@ -116,7 +85,7 @@ function named(preview: RouteView, before: RouteView, saved: RouteView): RouteVi
   return JSON.parse(JSON.stringify(preview).replaceAll(pending[0]!, added[0]!)) as RouteView;
 }
 
-async function expectParity(edit: (view: RouteView) => RouteEdit) {
+async function expectParity(edit: (view: RouteView) => SavedEdit) {
   const before = await get();
   const e = edit(before);
   const preview = applyEdit(before, e);
@@ -125,7 +94,19 @@ async function expectParity(edit: (view: RouteView) => RouteEdit) {
   return saved;
 }
 
-describe("Preview and server agree", () => {
+describe.each(TRANSPORTS)("Preview and server agree, %s", (how) => {
+  // Each run has its own harness, started and closed inside it: on Neo4j they share one database.
+  beforeAll(async () => {
+    transport = how;
+    h = await startHarness();
+    editor = await signIn(h.app, "Brady");
+    await editor.api.post(`/invites/${h.ownerInvite}/accept`);
+  });
+
+  afterAll(async () => {
+    await h?.close();
+  });
+
   beforeAll(async () => {
     // A booked flight into Beijing that leaves the day before arrival, and a ticket home with no number.
     let view = await get();
@@ -340,7 +321,7 @@ describe("Preview and server agree", () => {
     const cities = (await Promise.all(["a", "e", "o", "u"].map(async (q) => (await editor.api.get<City[]>(`/cities?q=${q}&limit=50`)).body))).flat();
     const city = cities.find((c) => !countries.has(c.countryIso))!;
     expect(city).toBeTruthy();
-    const edit: RouteEdit = { kind: "addStop", body: { cityCode: city.code, nights: 2 }, city };
+    const edit: SavedEdit = { kind: "addStop", body: { cityCode: city.code, nights: 2 }, city };
     const raw = applyEdit(before, edit);
     const saved = await send(before, edit);
     const preview = named(raw, before, saved);

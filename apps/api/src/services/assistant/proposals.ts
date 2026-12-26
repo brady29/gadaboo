@@ -39,7 +39,7 @@ import { previewChange, type PreviewFacts } from "../changesets/preview";
  * propose_changes tools' schema, checking each change against the route the
  * editor sees, the "always ask first" rules, the words on each card, and
  * status bookkeeping on stored turns. Nothing here writes; the changes are
- * made through the normal API as the editor (see changes.ts and
+ * made through Member actions, as the editor (see changes.ts and
  * ../changesets).
  */
 

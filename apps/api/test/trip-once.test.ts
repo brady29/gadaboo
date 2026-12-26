@@ -80,7 +80,7 @@ describe("making a trip twice with one request id", () => {
   it("finishes a trip whose first route was never laid out, or only part of it", async () => {
     const whole = [["SEL", expect.any(Number), ["Concert"]], ["TYO", expect.any(Number), ["Sumo"]]];
     for (const left of [0, 1, 2]) {
-      const body = { ...twoCities, requestId: `left-${left}` };
+      const body = { ...twoCities, requestId: `left-behind-${left}` };
       const { body: made } = await owner.api.post<Made>("/trips", body);
       expect(await routeOf(made.routeId)).toEqual(whole);
       const { body: view } = await owner.api.get<RouteView>(`/routes/${made.routeId}`);

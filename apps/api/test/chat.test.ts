@@ -121,6 +121,8 @@ describe("trip chat", () => {
 
   it("lets authors edit and delete their own messages, and the owner delete any", async () => {
     const mine = (await post(viewer, "Hot pot is too spicy")).body;
+    expect((await outsider.api.patch(`/messages/${mine.id}`, { text: "nope" })).status).toBe(404);
+    expect((await outsider.api.del(`/messages/${mine.id}`)).status).toBe(404);
     expect((await editor.api.patch(`/messages/${mine.id}`, { text: "nope" })).status).toBe(403);
     const edited = await viewer.api.patch<ChatMessage>(`/messages/${mine.id}`, { text: "Hot pot is perfect" });
     expect(edited.body).toMatchObject({ text: "Hot pot is perfect", editedAt: expect.any(String) });
@@ -252,6 +254,10 @@ describe("@gadaboo in trip chat", () => {
     expect((await route()).stops.find((s) => s.id === seoul.id)!.nights).toBe(seoul.nights);
 
     const proposal = card.proposals[0]!;
+    for (const what of ["apply", "dismiss"]) {
+      const res = await outsider.api.post(`/messages/${card.id}/proposals/${proposal.id}/${what}`);
+      expect([what, res.status, res.body.error.message]).toEqual([what, 404, "Message not found"]);
+    }
     expect((await viewer.api.post(`/messages/${card.id}/proposals/${proposal.id}/apply`)).status).toBe(403);
     const applied = await editor.api.post<{ message: ChatMessage }>(`/messages/${card.id}/proposals/${proposal.id}/apply`);
     expect(applied.status).toBe(200);
@@ -350,20 +356,35 @@ describe("Mirror chat with a Telegram group", () => {
 
 describe("with CHAT off", () => {
   let off: Harness;
+  let boss: Awaited<ReturnType<typeof signIn>>;
   beforeAll(async () => {
     off = await startHarness({ env: { CHAT: "off" } });
+    boss = await signIn(off.app, "No Chat");
+    await boss.api.post(`/invites/${off.ownerInvite}/accept`);
   });
   afterAll(async () => {
     await off?.close();
   });
 
   it("has no chat, and says so to the web", async () => {
-    const someone = await signIn(off.app, "No Chat");
-    await someone.api.post(`/invites/${off.ownerInvite}/accept`);
-    expect((await someone.api.get(chatUrl)).status).toBe(404);
-    expect((await someone.api.post(chatUrl, { text: "hi" })).status).toBe(404);
-    expect((await someone.api.get<ChatUnread>(`${chatUrl}/unread`)).body).toEqual({ enabled: false, unread: 0 });
+    expect((await boss.api.get(chatUrl)).status).toBe(404);
+    expect((await boss.api.post(chatUrl, { text: "hi" })).status).toBe(404);
+    expect((await boss.api.get<ChatUnread>(`${chatUrl}/unread`)).body).toEqual({ enabled: false, unread: 0 });
     // Comments still work, with no line anywhere.
-    expect((await someone.api.post("/activities/act-teamlab/comments", { text: "Nice" })).status).toBe(201);
+    expect((await boss.api.post("/activities/act-teamlab/comments", { text: "Nice" })).status).toBe(201);
+  });
+
+  it("checks the role before it says chat is off", async () => {
+    const watcher = await signIn(off.app, "Quiet Viewer");
+    const invite = await boss.api.post(`/trips/${TRIP}/invites`, { role: "viewer" });
+    await watcher.api.post(`/invites/${invite.body.token}/accept`);
+    const stranger = await signIn(off.app, "Quiet Stranger");
+    const mirror = async (who: typeof boss) => {
+      const res = await who.api.put(`/trips/${TRIP}/telegram/chats/-2002/mirror`, { on: true });
+      return [res.status, res.body.error.message];
+    };
+    expect(await mirror(watcher)).toEqual([403, "This needs the editor role on the trip"]);
+    expect(await mirror(boss)).toEqual([404, "Trip chat not found"]);
+    expect(await mirror(stranger)).toEqual([404, "Trip not found"]);
   });
 });

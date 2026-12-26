@@ -85,6 +85,7 @@ export type ChatPostBody = z.input<typeof chatPostBody>;
 export const chatEditBody = z.object({
   text: z.string().trim().min(1, "Write something").max(CHAT_MAX_TEXT, `Keep messages under ${CHAT_MAX_TEXT} characters`),
 });
+export type ChatEditBody = z.input<typeof chatEditBody>;
 
 /** GET /trips/:id/chat?before=<message id>&limit=50. */
 export const chatPageQuery = z.object({
@@ -124,6 +125,7 @@ export interface ChatReadResult {
 
 /** POST /trips/:id/chat/suggestions: post suggestions from my agent panel to the chat for an editor to apply. */
 export const chatSuggestBody = z.object({ proposalIds: z.array(z.string().min(1).max(80)).min(1).max(5) });
+export type ChatSuggestBody = z.input<typeof chatSuggestBody>;
 
 /** POST /messages/:id/proposals/:proposalId/apply and .../dismiss. */
 export interface ChatProposalResult {

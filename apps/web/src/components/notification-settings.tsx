@@ -1,9 +1,9 @@
 "use client";
 
-import { ADMIN_NOTICE_KINDS, NOTICE_KINDS, type NoticeChannel, type NoticeKind, type NotificationSettingsBody, type NotificationsView, type PushPublicKey } from "@gadaboo/contracts";
+import { ADMIN_NOTICE_KINDS, endpoints, NOTICE_KINDS, type NoticeChannel, type NoticeKind, type NotificationSettingsBody, type NotificationsView } from "@gadaboo/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import { useAuth } from "@/lib/auth";
 import { isNative, registerNativePush } from "@/lib/native";
 import { browserPushAvailability, currentSubscription, subscribe, unsubscribe, type PushAvailability } from "@/lib/push";
@@ -35,8 +35,8 @@ export function NotificationSettings() {
   const ready = status === "signedIn";
   const qc = useQueryClient();
   const toast = useToast();
-  const q = useQuery({ queryKey: KEY, queryFn: () => api<NotificationsView>("/me/notifications"), enabled: ready });
-  const key = useQuery({ queryKey: keys.pushKey, queryFn: () => api<PushPublicKey>("/push/public-key"), staleTime: Infinity });
+  const q = useQuery({ queryKey: KEY, queryFn: () => call(endpoints.notify.get), enabled: ready });
+  const key = useQuery({ queryKey: keys.pushKey, queryFn: () => call(endpoints.notify.publicKey), staleTime: Infinity });
   // What the browser can do and whether it is subscribed are only known in the browser.
   const [availability, setAvailability] = useState<PushAvailability | null>(null);
   const [subscribed, setSubscribed] = useState(false);
@@ -52,7 +52,7 @@ export function NotificationSettings() {
 
   const fail = (e: unknown) => toast(e instanceof Error ? e.message : "That didn't work", "error");
   const save = useMutation({
-    mutationFn: (body: NotificationSettingsBody) => api<NotificationsView>("/me/notifications", { method: "PATCH", body }),
+    mutationFn: (body: NotificationSettingsBody) => call(endpoints.notify.save, { body }),
     onSuccess: (data) => qc.setQueryData(KEY, data),
     onError: fail,
   });
@@ -60,7 +60,7 @@ export function NotificationSettings() {
     mutationFn: async () => {
       if (!key.data?.publicKey) throw new Error("Notifications aren't set up on this server yet.");
       const sub = await subscribe(key.data.publicKey);
-      return api<NotificationsView>("/me/push-subscriptions", { method: "POST", body: sub });
+      return call(endpoints.notify.pushAdd, { body: sub });
     },
     onSuccess: (data) => {
       qc.setQueryData(KEY, data);
@@ -76,7 +76,7 @@ export function NotificationSettings() {
     mutationFn: async () => {
       let view: NotificationsView | null = null;
       const outcome = await registerNativePush(async (body) => {
-        view = await api<NotificationsView>("/me/push-subscriptions", { method: "POST", body });
+        view = await call(endpoints.notify.pushAdd, { body });
       });
       if (outcome === "denied") throw new Error("Notifications are off for Gadaboo. You can allow them in the phone's Settings.");
       if (outcome === "unsupported") throw new Error("This version of the app can't show notifications. Update it from the store.");
@@ -99,7 +99,7 @@ export function NotificationSettings() {
     onError: fail,
   });
   const test = useMutation({
-    mutationFn: () => api<{ sent: number; failed: number }>("/me/notifications/test", { method: "POST" }),
+    mutationFn: () => call(endpoints.notify.test),
     onSuccess: (r) => toast(r.sent ? `Sent to ${r.sent} device${r.sent === 1 ? "" : "s"}` : "It didn't go through. Try again in a minute.", r.sent ? "ok" : "error"),
     onError: fail,
   });

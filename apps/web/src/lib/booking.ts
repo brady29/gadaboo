@@ -1,9 +1,9 @@
 "use client";
 
-import type { BookingOffersResult, BookingProviderInfo, BookingRecord, CheckoutBody, CheckoutMessage, CheckoutResult, TripBookingRecords } from "@gadaboo/contracts";
+import { endpoints, type BookingProviderInfo, type BookingRecord, type CheckoutBody, type CheckoutMessage } from "@gadaboo/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "./api";
 import { useAuth } from "./auth";
+import { call } from "./call";
 import { keys } from "./query-keys";
 
 /**
@@ -22,13 +22,6 @@ export function useBookingProvider(): BookingProviderInfo | null {
   return useAuth().config?.booking ?? null;
 }
 
-/** The address of a target's offers. */
-export function offersPath(target: BookTarget, people: number): string {
-  if (target.kind === "stay") return `/stops/${encodeURIComponent(target.stopId)}/stays/${encodeURIComponent(target.hotelId)}/offers?people=${people}`;
-  const date = target.date ? `&date=${target.date}` : "";
-  return `/activities/${encodeURIComponent(target.activityId)}/offers?people=${people}${date}`;
-}
-
 /** The checkout request for one offer. */
 export function checkoutRequest(target: BookTarget, offerId: string, people: number): CheckoutBody {
   return target.kind === "activity"
@@ -41,7 +34,10 @@ export function useBookingOffers(target: BookTarget, people: number, enabled: bo
   const provider = useBookingProvider();
   return useQuery({
     queryKey: keys.bookingOffers(target, people),
-    queryFn: () => api<BookingOffersResult>(offersPath(target, people)),
+    queryFn: () =>
+      target.kind === "stay"
+        ? call(endpoints.bookingCheckout.stayOffers, { params: { id: target.stopId, hotelId: target.hotelId }, query: { people } })
+        : call(endpoints.bookingCheckout.activityOffers, { params: { id: target.activityId }, query: { people, date: target.date || undefined } }),
     enabled: ready && enabled && provider !== null,
     staleTime: 10 * 60_000,
     retry: false,
@@ -54,7 +50,7 @@ export function useBookingRecords(tripId: string) {
   const provider = useBookingProvider();
   return useQuery({
     queryKey: keys.bookingRecords(tripId),
-    queryFn: () => api<TripBookingRecords>(`/trips/${encodeURIComponent(tripId)}/booking-records`),
+    queryFn: () => call(endpoints.bookingCheckout.records, { params: { id: tripId } }),
     enabled: ready && provider !== null,
     staleTime: 60_000,
     refetchInterval: (q) => (q.state.data?.records.some((r) => r.mine && r.status === "pending") ? 4_000 : false),
@@ -64,7 +60,7 @@ export function useBookingRecords(tripId: string) {
 export function useCheckout(tripId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: CheckoutBody) => api<CheckoutResult>("/bookings/checkout", { method: "POST", body }),
+    mutationFn: (body: CheckoutBody) => call(endpoints.bookingCheckout.checkout, { body }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: keys.bookingRecords(tripId) }),
   });
 }

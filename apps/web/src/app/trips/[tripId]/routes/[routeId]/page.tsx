@@ -1,6 +1,6 @@
 "use client";
 
-import { deriveRoute, hasRole, type City, type RouteView, type StopView } from "@gadaboo/contracts";
+import { deriveRoute, endpoints, hasRole, type City, type RouteView, type StopView } from "@gadaboo/contracts";
 import {
   bookingNames,
   describeAnchors,
@@ -67,7 +67,7 @@ import { StaySummary } from "@/components/stay-summary";
 import { TripStrip } from "@/components/trip-strip";
 import { useToast } from "@/components/toast";
 import { ActionMenu, Tag, type MenuAction } from "@/components/ui";
-import { api, download } from "@/lib/api";
+import { call, callDownload } from "@/lib/call";
 import { useAuth } from "@/lib/auth";
 import { useTripFlightPrices } from "@/lib/flights";
 import { likedIdeas } from "@/lib/liked";
@@ -181,7 +181,7 @@ function Editor({ view }: { view: RouteView }) {
     if (view.role !== "owner") return;
     if (styleSave.current) clearTimeout(styleSave.current);
     styleSave.current = setTimeout(() => {
-      void api(`/trips/${view.trip.id}`, { method: "PATCH", body: { styleStay: next.stay, styleFood: next.food, styleActivities: next.activities, styleFlight: next.flight } })
+      void call(endpoints.trips.update, { params: { id: view.trip.id }, body: { styleStay: next.stay, styleFood: next.food, styleActivities: next.activities, styleFlight: next.flight } })
         .then(() => {
           styleSave.current = null;
           refreshAfter(qc, { kind: "trip", tripId: view.trip.id });
@@ -391,11 +391,11 @@ function Editor({ view }: { view: RouteView }) {
   const exports: MenuAction[] = [
     {
       label: "As text (.txt)",
-      onSelect: () => void download(`/routes/${routeId}/export.txt`, "itinerary.txt").catch((e) => toast(String(e.message), "error")),
+      onSelect: () => void callDownload(endpoints.routes.exportText, "itinerary.txt", { params: { id: routeId } }).catch((e) => toast(String(e.message), "error")),
     },
     {
       label: "As a calendar (.ics)",
-      onSelect: () => void download(`/routes/${routeId}/export.ics`, "itinerary.ics").catch((e) => toast(String(e.message), "error")),
+      onSelect: () => void callDownload(endpoints.routes.exportCalendar, "itinerary.ics", { params: { id: routeId } }).catch((e) => toast(String(e.message), "error")),
     },
   ];
   // A link to one stop (the Itinerary's "pick things to do", "add the ticket") lands on that stop. The stops are
@@ -816,7 +816,7 @@ function Editor({ view }: { view: RouteView }) {
                 canSetTarget={view.role === "owner"}
                 canEdit={canEdit}
                 onTarget={(budgetPerPerson) =>
-                  void api(`/trips/${view.trip.id}`, { method: "PATCH", body: { budgetPerPerson } })
+                  void call(endpoints.trips.update, { params: { id: view.trip.id }, body: { budgetPerPerson } })
                     .then(() => {
                       refreshAfter(qc, { kind: "trip", tripId: view.trip.id });
                       toast(budgetPerPerson == null ? "Budget cleared" : `Budget set to $${budgetPerPerson} per person`, "ok");

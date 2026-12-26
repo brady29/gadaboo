@@ -111,6 +111,8 @@ describe("member guides", () => {
     expect((await viewer.api.patch(`/guides/${guide.id}`, { title: "Mine now" })).status).toBe(403);
     expect((await editor.api.patch(`/guides/${guide.id}`, { title: "Mine now" })).status).toBe(403);
     expect((await stranger.api.patch(`/guides/${guide.id}`, { title: "Mine now" })).status).toBe(404);
+    expect((await stranger.api.del(`/guides/${guide.id}`)).body.error.message).toBe("Guide not found");
+    expect((await stranger.api.post(`/guides/${guide.id}/report`, { reason: "Spam" })).body.error.message).toBe("Guide not found");
     expect((await viewer.api.del(`/guides/${guide.id}`)).status).toBe(403);
 
     const theirs = await editor.api.post<GuideView>(`/trips/${TRIP}/guides`, { title: "Editor's Beijing", cityCode: "BJS", status: "published" });

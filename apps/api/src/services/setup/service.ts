@@ -30,7 +30,7 @@ import type { HomePlace, Planner, PlannerInput, PlannerTools, SavedAnswers } fro
 
 /**
  * Trip setup's shell around the pure core (core.ts): it claims the run, looks up what the core needs, asks the
- * planner the core names, writes the settled plan as the owner through the app's own routes (members), prices it,
+ * planner the core names, writes the settled plan as the owner through Member actions, prices it,
  * and records the progress and the result. What to plan, what to keep and what to say is the core's.
  */
 
@@ -228,7 +228,8 @@ export function createTripSetup(deps: TripSetupDeps) {
         // Who's going (spec feature 6): the members' quizzes, and their interests when the setup quiz named none.
         tripTastes(repos, tripId).catch(() => []),
         trip.homeCityCode ? repos.cities.get(trip.homeCityCode) : Promise.resolve(null),
-        deps.members.as({ id: userId, name: null }).then(async (owner) => [owner, await owner.currentRoute(tripId)] as const),
+        // A guest can sign up while their trip is being planned: the plan goes on as their new account.
+        deps.members.as({ id: userId, name: null }, { successor: () => repos.guests.claimedBy(tripId, userId) }).then(async (owner) => [owner, await owner.currentRoute(tripId)] as const),
         lookUp(mustDos.map((m) => m.cityCode)),
       ]);
       const group = plannerWhoIsGoing(people);
@@ -406,8 +407,9 @@ export function createTripSetup(deps: TripSetupDeps) {
       if (!(await repos.setup.finish(tripId, runId, { state: "done", steps: JSON.stringify(finalSteps), result: JSON.stringify(result) }))) {
         deps.log.warn({ tripId }, "trip setup: a newer run took over; this run's plan is written but not its result");
       }
-      deps.notify(tripId, "trip", userId);
-      deps.notify(tripId, "activities", userId);
+      const by = await runBy(tripId, userId).catch(() => userId);
+      deps.notify(tripId, "trip", by);
+      deps.notify(tripId, "activities", by);
       return result;
     } catch (error) {
       // A draft still being written finishes (or fails) before the run's end is recorded.
@@ -421,8 +423,18 @@ export function createTripSetup(deps: TripSetupDeps) {
       await repos.setup
         .finish(tripId, runId, { state: "failed", steps: JSON.stringify(steps), error: error instanceof Error ? error.message : String(error) })
         .catch(() => undefined);
+      await runBy(tripId, userId).catch(() => undefined);
       throw error;
     }
+  }
+
+  /** Whose run it was by its end: a guest's account, if they signed up meanwhile, which gets what was still written as the guest. */
+  async function runBy(tripId: string, userId: string): Promise<string> {
+    const by = await repos.guests.claimedBy(tripId, userId);
+    if (!by) return userId;
+    await repos.guests.moveCreatedBy(userId, by);
+    await repos.guests.clearClaimed(tripId, userId);
+    return by;
   }
 
   /**

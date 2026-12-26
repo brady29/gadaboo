@@ -22,6 +22,8 @@ export async function claimGuest(repos: Repositories, guestId: string, userId: s
     const current = await repos.access.tripRole(trip.id, userId);
     if (!hasRole(current?.role, trip.role)) await repos.trips.setMemberRole(trip.id, userId, trip.role);
   }
+  // Before the guest goes: a plan still being written for them looks here for who to go on as (services/setup).
+  await repos.guests.stampClaimed(guestId, userId, trips.map((t) => t.id));
   let expenses = 0;
   for (const trip of trips) expenses += await movePersonInLedger(repos, trip.id, guestId, userId);
   const votes = await repos.guests.moveVotes(guestId, userId);

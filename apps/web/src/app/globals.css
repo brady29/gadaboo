@@ -714,7 +714,9 @@ html {
 .home-card-wide {
   width: min(40rem, 90cqi);
 }
-.home-card-lift:hover,
+/* The card's slot in the row takes the hover, because it stays put: on the card itself, a pointer resting on the bottom
+   edge is left behind by the lift, so the card drops, is hovered again, and bobs for as long as the pointer is there. */
+.home-shelf > li:hover > .home-card-lift,
 .home-card-lift:focus-within {
   transform: translateY(-3px);
   border-color: color-mix(in srgb, var(--color-ink) 28%, var(--color-line));
@@ -728,7 +730,7 @@ html {
   .home-card {
     transition: none;
   }
-  .home-card-lift:hover,
+  .home-shelf > li:hover > .home-card-lift,
   .home-card-lift:focus-within {
     transform: none;
   }

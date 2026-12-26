@@ -855,6 +855,14 @@ describe("live updates", () => {
       const change = await ownerStream.waitFor((e) => e.event === "change" && e.data.kind === "route");
       expect(change.data).toEqual({ kind: "route", routeId: SHANGHAI, by: editor.id });
 
+      // Someone refused gets an ordinary answer, never a stream.
+      for (const [token, status] of [[null, 401], [stranger.token, 404]] as const) {
+        const refused = await fetch(`${address}/trips/${TRIP}/live`, { headers: token ? { authorization: `Bearer ${token}` } : {} });
+        expect(refused.status).toBe(status);
+        expect(refused.headers.get("content-type")).toContain("application/json");
+        expect(await refused.json()).toMatchObject({ error: { code: status === 401 ? "unauthorized" : "not_found" } });
+      }
+
       // Strangers cannot listen in.
       const res = await fetch(`${address}/trips/${TRIP}/live`, { headers: { authorization: `Bearer ${stranger.token}` } });
       expect(res.status).toBe(404);

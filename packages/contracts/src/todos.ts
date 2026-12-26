@@ -18,6 +18,7 @@ export type TodoPatchBody = z.input<typeof todoPatchBody>;
 
 /** Tick or untick: a group to-do for everyone, an each-person one for the caller. */
 export const todoCheckBody = z.object({ done: z.boolean() });
+export type TodoCheckBody = z.input<typeof todoCheckBody>;
 
 export interface TodoView {
   id: string;

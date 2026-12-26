@@ -13,21 +13,14 @@ test("First-time planner makes a trip", async ({ user, page }, info) => {
 
   await user.step("Sign in with a name", () => user.signInLocal(name), { required: true });
 
-  await user.step("Open the new-trip form", async () => {
-    const form = page.getByRole("form", { name: "Plan a new trip" });
-    if (!(await form.isVisible().catch(() => false))) await page.getByRole("button", { name: /plan a new trip/i }).click();
-    await expect(form).toBeVisible();
+  await user.step("Start a new trip", async () => {
+    await page.getByRole("link", { name: /plan a (new )?trip/i }).filter({ visible: true }).first().click();
+    await expect(page.getByRole("combobox", { name: "Based out of" })).toBeVisible();
   }, { required: true });
 
-  await user.step("Name the trip and pick a start date", async () => {
-    await page.getByLabel("Trip name").fill("Japan 2027");
-    await page.getByLabel(/^Starts/).fill("2027-04-01");
-  });
-
   await user.step("Say where the trip goes", async () => {
-    // The places are on the form's second step.
-    const where = page.getByRole("combobox", { name: /places you want to go/i });
-    if (!(await where.isVisible().catch(() => false))) await page.getByRole("button", { name: /^Next/ }).click();
+    await page.getByRole("button", { name: /^Next/ }).click();
+    const where = page.getByRole("combobox", { name: /places the group wants to go/i });
     for (const city of ["Tokyo", "Osaka"]) {
       await where.fill(city);
       await page.getByRole("option", { name: new RegExp(city) }).first().click();
@@ -35,18 +28,24 @@ test("First-time planner makes a trip", async ({ user, page }, info) => {
     await expect(page.getByRole("list", { name: "Places picked" })).toContainText("Osaka");
   }, { required: true });
 
-  await user.step("Go through the rest of the form", async () => {
-    for (let i = 0; i < 8; i++) {
+  await user.step("Pick a start date", async () => {
+    await page.getByRole("button", { name: /^Next/ }).click();
+    await page.getByLabel("Leaving on").fill("2027-04-01");
+    await page.getByLabel("Home by").fill("2027-04-15");
+  });
+
+  await user.step("Go through the rest of the questions", async () => {
+    for (let i = 0; i < 4; i++) {
       const next = page.getByRole("button", { name: /^Next/ });
       if (!(await next.isVisible().catch(() => false))) break;
       await next.click();
       await page.waitForTimeout(250);
     }
-    await expect(page.getByRole("button", { name: /^Create trip/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Draft our route" })).toBeVisible();
   });
 
   await user.step("Create the trip", async () => {
-    await page.getByRole("button", { name: /^Create trip/ }).click();
+    await page.getByRole("button", { name: "Draft our route" }).click();
     await page.waitForURL(/\/trips\/[^/]+/, { timeout: 60_000 });
   }, { required: true });
 

@@ -9,6 +9,7 @@ import {
 } from "@gadaboo/contracts";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
+import type { Granted } from "../access";
 import type { AppContext } from "../app";
 import type { AuthUser } from "../auth";
 import { AppError, badRequest, forbidden, notFound } from "../errors";
@@ -32,7 +33,9 @@ const bookingOff = () => new AppError(404, "not_found", "Booking inside Gadaboo 
  * the provider's page, and the provider's signed webhook settles the record: the stay or activity shows as booked with
  * its reference, and the member gets a booking_confirmed notice. Gadaboo never takes card details.
  *
- * With no provider (the default) every route here answers 404 and the web keeps the affiliate links.
+ * With no provider (the default) nothing can be booked and the web keeps the affiliate links. Offers, checkout and the
+ * webhook answer 404. The offers check the role before that. Checkout checks only sign-in before it, and its guards
+ * run after.
  */
 export function bookingCheckoutRoutes(app: FastifyInstance, ctx: AppContext) {
   const { repos, guards, config } = ctx;
@@ -47,9 +50,8 @@ export function bookingCheckoutRoutes(app: FastifyInstance, ctx: AppContext) {
     return Math.max(1, (await repos.trips.get(tripId))?.travellers ?? 1);
   }
 
-  /** An activity as the provider needs it, after checking the caller is on its trip. */
-  async function activityTarget(user: AuthUser, activityId: string, minimum: "viewer" | "editor") {
-    const { tripId, role } = await guards.activity(user, activityId, minimum);
+  /** An activity as the provider needs it, from what the guard on the activity found. */
+  async function activityTarget(user: AuthUser, activityId: string, { tripId, role }: Granted) {
     const activity = await repos.activities.get(tripId, user.id, activityId);
     if (!activity) throw notFound("Activity");
     const target: BookingTarget = {
@@ -65,9 +67,12 @@ export function bookingCheckoutRoutes(app: FastifyInstance, ctx: AppContext) {
     return { tripId, role, target, fixedDate: fixed };
   }
 
-  /** A stop's hotel as the provider needs it: the stop's dates, or the ones its booking already has. */
-  async function stayTarget(user: AuthUser, stopId: string, hotelId: string, minimum: "viewer" | "editor") {
-    const { tripId, routeId, role } = await guards.stop(user, stopId, minimum);
+  /**
+   * A stop's hotel as the provider needs it: the stop's dates, or the ones its booking already has. Takes what the
+   * guard on the stop found, and guards the hotel itself.
+   */
+  async function stayTarget(user: AuthUser, stopId: string, hotelId: string, { tripId, routeId, role }: Granted) {
+    if (!routeId) throw notFound("Route");
     const hotelAccess = await guards.hotel(user, hotelId, "viewer");
     if (hotelAccess.tripId !== tripId) throw notFound("Hotel");
     const stored = await repos.routes.load(routeId);
@@ -93,22 +98,22 @@ export function bookingCheckoutRoutes(app: FastifyInstance, ctx: AppContext) {
     return { tripId, routeId, role, target };
   }
 
-  app.get("/activities/:id/offers", async (req): Promise<BookingOffersResult> => {
+  app.get("/activities/:id/offers", { config: { access: { activity: "viewer" } } }, async (req): Promise<BookingOffersResult> => {
     const user = ctx.user(req);
     if (!info) throw bookingOff();
     const { id } = ctx.parse(idParams, req.params);
     const query = ctx.parse(activityOffersQuery, req.query);
-    const { tripId, target, fixedDate } = await activityTarget(user, id, "viewer");
+    const { tripId, target, fixedDate } = await activityTarget(user, id, ctx.granted(req));
     const people = query.people ?? (await travellers(tripId));
     return { provider: info, offers: await provider.offers({ target, people, date: query.date ?? fixedDate }) };
   });
 
-  app.get("/stops/:id/stays/:hotelId/offers", async (req): Promise<BookingOffersResult> => {
+  app.get("/stops/:id/stays/:hotelId/offers", { config: { access: { stop: "viewer" } } }, async (req): Promise<BookingOffersResult> => {
     const user = ctx.user(req);
     if (!info) throw bookingOff();
     const { id, hotelId } = ctx.parse(stayParams, req.params);
     const query = ctx.parse(stayOffersQuery, req.query);
-    const { tripId, target } = await stayTarget(user, id, hotelId, "viewer");
+    const { tripId, target } = await stayTarget(user, id, hotelId, ctx.granted(req));
     const people = query.people ?? (await travellers(tripId));
     return { provider: info, offers: await provider.offers({ target, people, date: null }) };
   });
@@ -117,7 +122,7 @@ export function bookingCheckoutRoutes(app: FastifyInstance, ctx: AppContext) {
    * Start paying for one offer: a pending booking record, and the provider's checkout address. Editors only, since
    * a booking changes the plan. The offer is asked for again, so its price is the provider's, not the caller's.
    */
-  app.post("/bookings/checkout", async (req, reply): Promise<CheckoutResult> => {
+  app.post("/bookings/checkout", { config: { access: { own: "an editor of the Trip the Idea or the Stop is on" } } }, async (req, reply): Promise<CheckoutResult> => {
     const user = ctx.user(req);
     if (!info) throw bookingOff();
     requireAccount(user, "Sign up to book. It takes a minute, and everything you planned comes with you.");
@@ -129,7 +134,7 @@ export function bookingCheckoutRoutes(app: FastifyInstance, ctx: AppContext) {
     let target: BookingTarget;
     let offers: BookingOffer[];
     if (body.kind === "activity") {
-      const found = await activityTarget(user, body.activityId, "editor");
+      const found = await activityTarget(user, body.activityId, await guards.activity(user, body.activityId, "editor"));
       tripId = found.tripId;
       target = found.target;
       if (body.stopId) {
@@ -140,7 +145,7 @@ export function bookingCheckoutRoutes(app: FastifyInstance, ctx: AppContext) {
       }
       offers = await provider.offers({ target, people: body.people, date: body.date ?? found.fixedDate });
     } else {
-      const found = await stayTarget(user, body.stopId, body.hotelId, "editor");
+      const found = await stayTarget(user, body.stopId, body.hotelId, await guards.stop(user, body.stopId, "editor"));
       ({ tripId, routeId, target } = found);
       stopId = body.stopId;
       offers = await provider.offers({ target, people: body.people, date: null });
@@ -185,10 +190,10 @@ export function bookingCheckoutRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** The trip's bookings through the provider (any member); references for editors and whoever booked. */
-  app.get("/trips/:id/booking-records", async (req): Promise<TripBookingRecords> => {
+  app.get("/trips/:id/booking-records", { config: { access: { trip: "viewer" } } }, async (req): Promise<TripBookingRecords> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.trip(user, id, "viewer");
+    const { role } = ctx.granted(req);
     const records = await repos.bookingRecords.forTrip(id);
     return {
       provider: info,
@@ -203,7 +208,7 @@ export function bookingCheckoutRoutes(app: FastifyInstance, ctx: AppContext) {
     hook.addContentTypeParser("*", { parseAs: "buffer" }, (_req, body, done) => done(null, body));
 
     /** The provider says how a checkout ended. Signed with BOOKING_WEBHOOK_SECRET; anything unsigned is refused. */
-    hook.post<{ Params: { provider: string } }>("/webhooks/booking/:provider", async (req) => {
+    hook.post<{ Params: { provider: string } }>("/webhooks/booking/:provider", { config: { access: "public" } }, async (req) => {
       if (!info || req.params.provider !== provider.id) throw notFound("Booking webhook");
       const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
       const event = provider.verifyWebhook({ headers: req.headers, rawBody });
@@ -235,7 +240,7 @@ export function bookingCheckoutRoutes(app: FastifyInstance, ctx: AppContext) {
 
     const sessionParams = z.object({ sessionId: z.string().min(10).max(2000) });
 
-    page.get("/booking-demo/checkout/:sessionId", async (req, reply) => {
+    page.get("/booking-demo/checkout/:sessionId", { config: { access: "public" } }, async (req, reply) => {
       const { sessionId } = ctx.parse(sessionParams, req.params);
       const session = readDemoSession(secret, sessionId);
       reply.type("text/html; charset=utf-8");
@@ -243,7 +248,7 @@ export function bookingCheckoutRoutes(app: FastifyInstance, ctx: AppContext) {
       return demoCheckoutPage(session, `${publicBase(req)}/booking-demo/checkout/${sessionId}`);
     });
 
-    page.post<{ Params: { sessionId: string; action: string } }>("/booking-demo/checkout/:sessionId/:action", async (req, reply) => {
+    page.post<{ Params: { sessionId: string; action: string } }>("/booking-demo/checkout/:sessionId/:action", { config: { access: "public" } }, async (req, reply) => {
       const { sessionId } = ctx.parse(sessionParams, req.params);
       const action = req.params.action;
       if (action !== "confirm" && action !== "cancel") throw notFound("Checkout action");

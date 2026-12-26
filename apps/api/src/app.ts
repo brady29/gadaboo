@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import cors from "@fastify/cors";
 import Fastify, { type FastifyBaseLogger, type FastifyInstance, type FastifyRequest, type InjectOptions } from "fastify";
 import { ZodError, type ZodTypeAny, type z } from "zod";
+import { checkAccess, checkDeclared, type Access, type Granted, type RouteEntry } from "./access";
 import { createAuth, type Auth, type AuthUser } from "./auth";
 import type { Config } from "./config";
 import type { GraphClient } from "./db/graph";
@@ -83,6 +84,7 @@ import type { MemberActions } from "./services/members";
 import type { Places } from "./services/places/service";
 import type { Recommend } from "./services/recommend/service";
 import type { Releases } from "./services/releases/service";
+import type { RouteEdits } from "./services/route-edits";
 import type { Search } from "./services/search/service";
 import type { TripSetup } from "./services/setup/service";
 import type { TelegramBot } from "./services/telegram/bot";
@@ -93,12 +95,20 @@ import { parseWebOrigins } from "./origins";
 declare module "fastify" {
   interface FastifyRequest {
     authUser?: AuthUser;
+    /** What the route's declared guard found. Read it with `ctx.granted(req)`. */
+    granted?: Granted;
+  }
+  interface FastifyInstance {
+    /** Every route the app has and the access it declares, one entry for each method. HEAD and OPTIONS are left out. */
+    routeTable: RouteEntry[];
   }
   interface FastifyContextConfig {
     /** What the read-only demo account sees when it calls this (non-GET) route. */
     demoMessage?: string;
     /** A guest can't call this route (any method): it answers `sign_up_needed`, and the web opens the sign-up sheet. */
     needsAccount?: boolean;
+    /** Who may call this route (access.ts). The app checks it before the handler, and won't register a route without it. */
+    access?: Access;
   }
 }
 
@@ -150,7 +160,9 @@ export interface AppContext {
   lookupModel: Model | null;
   /** Finds and sets activity pins. */
   places: Places;
-  /** Member actions: changes made as a Member through this API's own routes (the inbox and the assistant use it). */
+  /** Checks and makes every Route write, and builds the Route view a Member sees. */
+  routeEdits: RouteEdits;
+  /** Member actions: changes made as a Member, under that Member's own rules (the inbox and the assistant use it). */
   members: MemberActions;
   /** Semantic search over a trip's activities. */
   search: Search;
@@ -163,10 +175,14 @@ export interface AppContext {
   /** The Instagram bot; null unless INSTAGRAM_ACCESS_TOKEN, INSTAGRAM_APP_SECRET and INSTAGRAM_VERIFY_TOKEN are set. */
   instagram: InstagramBot | null;
   log: FastifyBaseLogger;
+  /** Logs and reports an unexpected error met outside a request, as the error handler does for one inside. */
+  reportError(error: unknown, context: { method: string; route: string }): void;
   /** Calls this API in-process (for member actions). In-process calls don't count against any rate limit. */
   inject(opts: InjectOptions): Promise<{ statusCode: number; json(): unknown; body: string }>;
   /** The signed-in caller; throws 401 when there is none. */
   user(req: FastifyRequest): AuthUser;
+  /** What the route's declared guard found: the Trip and the caller's role. Throws when the route declares no guard. */
+  granted(req: FastifyRequest): Granted;
   parse<S extends ZodTypeAny>(schema: S, data: unknown): z.output<S>;
 }
 
@@ -188,6 +204,8 @@ export interface BuildOptions extends ModuleOptions {
   onError?: (error: unknown, context: { method: string; route: string }) => void;
   /** Hands the built context to tests, which call modules (member actions, the live hub) directly. */
   expose?: (ctx: AppContext) => void;
+  /** For tests only: adds routes once the app has its own. They declare their access like any other. */
+  extraRoutes?: (app: FastifyInstance) => void;
 }
 
 /** The header that marks a request this process made to itself (ctx.inject). */
@@ -199,6 +217,7 @@ export async function buildApp({
   logger = true,
   onError,
   expose,
+  extraRoutes,
   pushSender,
   mailer,
   nativePushSender,
@@ -224,6 +243,22 @@ export async function buildApp({
   });
   // First, so a request's span wraps every other hook, the handler, the database and the AI (off without a tracer).
   traceRequests(app);
+
+  // Before any route, so the table has them all. A route with no declaration, or a malformed one, fails here, before the
+  // app can start.
+  const routeTable: RouteEntry[] = [];
+  app.decorate("routeTable", routeTable);
+  app.addHook("onRoute", ({ method, url, config: declared }) => {
+    const methods = [method].flat();
+    const route = `${methods.join(",")} ${url}`;
+    // The one route let through is the catch-all @fastify/cors adds for preflights. The plugin answers those in its own
+    // hook, and the route's handler gives nothing away.
+    if (declared?.access !== undefined) checkDeclared(declared.access, route);
+    else if (route !== "OPTIONS *") throw new Error(`${route} declares no access`);
+    for (const m of methods) {
+      if (m !== "HEAD" && m !== "OPTIONS") routeTable.push({ method: m, url, access: declared?.access });
+    }
+  });
 
   await app.register(cors, {
     origin: parseWebOrigins(config.WEB_ORIGIN).cors,
@@ -330,10 +365,18 @@ export async function buildApp({
       if (change.kind === "changeset") void ctx.chat.changeLine(tripId, change, by);
     },
     log: app.log,
+    reportError(error, context) {
+      app.log.error({ err: error, ...context }, "unhandled error");
+      onError?.(error, context);
+    },
     inject: (opts) => app.inject({ ...opts, headers: { ...opts.headers, [IN_PROCESS_HEADER]: inProcessKey.toString() } }),
     user(req) {
       if (!req.authUser) throw unauthorized();
       return req.authUser;
+    },
+    granted(req) {
+      if (!req.granted) throw new Error("This route declares no guarded access");
+      return req.granted;
     },
     parse(schema, data) {
       const result = schema.safeParse(data ?? {});
@@ -343,6 +386,15 @@ export async function buildApp({
   };
   const ctx: AppContext = { ...base, ...createModules(base, moduleOptions) };
   expose?.(ctx);
+
+  // Check the access the route declares. A hook of its own, after the one that reads the token and applies the demo and
+  // guest blocks, because that one stops early when there is no token.
+  app.addHook("preHandler", async (req) => {
+    const { access } = req.routeOptions.config;
+    if (!access) return; // A path with no route, or the CORS catch-all.
+    const granted = await checkAccess(access, req, ctx.guards, ctx.user);
+    if (granted) req.granted = granted;
+  });
 
   app.setErrorHandler((error, req, reply) => {
     if (error instanceof AppError) {
@@ -416,6 +468,7 @@ export async function buildApp({
     });
     nearbyRoutes(scope, ctx, { weatherFetch });
   });
+  extraRoutes?.(app);
 
   return app;
 }

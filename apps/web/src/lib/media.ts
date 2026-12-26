@@ -1,10 +1,10 @@
 "use client";
 
-import type { MediaItem, MediaResponse } from "@gadaboo/contracts";
+import { endpoints, type MediaItem } from "@gadaboo/contracts";
 import { keys } from "./query-keys";
 import { useQuery } from "@tanstack/react-query";
-import { api } from "./api";
 import { useAuth } from "./auth";
+import { call } from "./call";
 import { rubberBand } from "./rubber-band";
 
 /**
@@ -25,7 +25,7 @@ async function flush(tripId: string) {
   for (let i = 0; i < entries.length; i += BATCH) {
     const chunk = entries.slice(i, i + BATCH);
     try {
-      const res = await api<MediaResponse>(`/trips/${tripId}/media?ids=${chunk.map(([id]) => encodeURIComponent(id)).join(",")}`);
+      const res = await call(endpoints.media.forIdeas, { params: { id: tripId }, query: { ids: chunk.map(([id]) => id).join(",") } });
       for (const [id, waiters] of chunk) for (const w of waiters) w.resolve(res.items[id] ?? []);
     } catch (e) {
       for (const [, waiters] of chunk) for (const w of waiters) w.reject(e);

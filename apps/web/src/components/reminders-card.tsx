@@ -1,9 +1,9 @@
 "use client";
 
-import type { ReminderSettingsBody, RemindersView } from "@gadaboo/contracts";
+import { endpoints, type ReminderSettingsBody } from "@gadaboo/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import { useAuth } from "@/lib/auth";
 import { useToast } from "./toast";
 import { keys } from "@/lib/query-keys";
@@ -35,9 +35,9 @@ export function RemindersCard({ tripId }: { tripId: string }) {
   const qc = useQueryClient();
   const toast = useToast();
   const key = keys.reminders(tripId);
-  const q = useQuery({ queryKey: key, queryFn: () => api<RemindersView>(`/trips/${tripId}/reminders`), enabled: ready });
+  const q = useQuery({ queryKey: key, queryFn: () => call(endpoints.reminders.get, { params: { id: tripId } }), enabled: ready });
   const save = useMutation({
-    mutationFn: (body: ReminderSettingsBody) => api<RemindersView>(`/trips/${tripId}/reminders`, { method: "PUT", body }),
+    mutationFn: (body: ReminderSettingsBody) => call(endpoints.reminders.save, { params: { id: tripId }, body }),
     onSuccess: (data) => qc.setQueryData(key, data),
     onError: (e) => toast(e instanceof Error ? e.message : "I couldn't save that", "error"),
   });

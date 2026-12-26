@@ -13,7 +13,7 @@ const today = () => new Date().toISOString().slice(0, 10);
  * switch is the trip's (editors); email is each member's own choice.
  */
 export function reminderRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { repos, guards, config } = ctx;
+  const { repos, config } = ctx;
   const emailAvailable = Boolean(config.POSTMARK_SERVER_TOKEN && config.REMINDERS_FROM_EMAIL);
   const botOn = Boolean(config.TELEGRAM_BOT_TOKEN && config.TELEGRAM_WEBHOOK_SECRET);
 
@@ -29,17 +29,17 @@ export function reminderRoutes(app: FastifyInstance, ctx: AppContext) {
     };
   }
 
-  app.get("/trips/:id/reminders", async (req): Promise<RemindersView> => {
+  app.get("/trips/:id/reminders", { config: { access: { trip: "viewer" } } }, async (req): Promise<RemindersView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.trip(user, id, "viewer");
+    const { role } = ctx.granted(req);
     return view(id, user.id, role);
   });
 
-  app.put("/trips/:id/reminders", async (req): Promise<RemindersView> => {
+  app.put("/trips/:id/reminders", { config: { access: { trip: "viewer" } } }, async (req): Promise<RemindersView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.trip(user, id, "viewer");
+    const { role } = ctx.granted(req);
     const body = ctx.parse(reminderSettingsBody, req.body);
     if (body.telegram !== undefined) {
       if (!hasRole(role, "editor")) throw forbidden("Only editors can change the group chat's reminders");

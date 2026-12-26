@@ -1,10 +1,10 @@
 "use client";
 
-import type { FlightPriceHistory, TripFlightPrices } from "@gadaboo/contracts";
+import { endpoints } from "@gadaboo/contracts";
 import { nearbyDayText, shortDate } from "@gadaboo/rules";
 import { useQuery } from "@tanstack/react-query";
-import { api } from "./api";
 import { useAuth } from "./auth";
+import { call } from "./call";
 import { keys } from "./query-keys";
 
 /**
@@ -16,7 +16,7 @@ export function useTripFlightPrices(tripId: string | undefined) {
   const ready = useAuth().status === "signedIn";
   return useQuery({
     queryKey: keys.flightPrices.trip(tripId ?? ""),
-    queryFn: () => api<TripFlightPrices>(`/trips/${tripId}/flight-prices`),
+    queryFn: () => call(endpoints.flights.trip, { params: { id: tripId! } }),
     enabled: ready && Boolean(tripId),
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: true,
@@ -27,7 +27,7 @@ export function useLegFlightPrices(legId: string, enabled: boolean) {
   const ready = useAuth().status === "signedIn";
   return useQuery({
     queryKey: keys.flightPrices.leg(legId),
-    queryFn: () => api<FlightPriceHistory>(`/legs/${legId}/flight-prices`),
+    queryFn: () => call(endpoints.flights.leg, { params: { id: legId } }),
     enabled: ready && enabled,
     staleTime: 5 * 60_000,
   });

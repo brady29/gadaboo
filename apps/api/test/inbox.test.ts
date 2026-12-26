@@ -225,6 +225,10 @@ describe("trip inbox", () => {
     expect((await stranger.api.get(`/trips/${TRIP}/inbox`)).status).toBe(404);
     expect((await stranger.api.post(`/trips/${TRIP}/inbox`, { text: "hi" })).status).toBe(404);
     expect((await stranger.api.get(`/trips/${TRIP}/inbox/messages/${meta.id}`)).status).toBe(404);
+    for (const what of ["accept", "dismiss", "lookup", "undo"]) {
+      const res = await stranger.api.post(`/inbox/${sent.body[0]!.id}/${what}`, {});
+      expect([what, res.status, res.body.error.message]).toEqual([what, 404, "Trip not found"]);
+    }
     expect((await viewer.api.post(`/inbox/${sent.body[0]!.id}/accept`, {})).status).toBe(403);
     expect((await viewer.api.post(`/inbox/${sent.body[0]!.id}/dismiss`)).status).toBe(403);
     expect((await owner.api.post<InboxItem>(`/inbox/${sent.body[0]!.id}/dismiss`)).body.status).toBe("dismissed");

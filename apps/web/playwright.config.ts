@@ -32,6 +32,8 @@ const apiEnv = {
   GEOCODER: "none",
   // The starter picks (seed/picks) stay out of the trips here: the catalogue specs count the fixture bundle.
   PICKS: "off",
+  // Every welcome-page trip starts as a guest, all from one address here: more than a real day allows it.
+  AI_GUESTS_PER_IP: "50",
   // Trip chat (feature 7), for e2e/chat.spec.ts.
   CHAT: "on",
   // Never call Gemini from end-to-end runs: no project and no key, so the inbox uses the basic reader and the

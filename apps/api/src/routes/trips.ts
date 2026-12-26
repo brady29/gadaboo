@@ -19,7 +19,7 @@ import { z } from "zod";
 import type { AppContext } from "../app";
 import type { AuthUser } from "../auth";
 import { namesFor } from "../demo";
-import { badRequest, inviteExpired, notFound, tripChanged } from "../errors";
+import { AppError, badRequest, inviteExpired, notFound, tripChanged } from "../errors";
 import { budgetPerPerson, draftRoute, tripShape } from "@gadaboo/rules";
 import { arriveModes } from "../services/leg-evidence";
 import { AiLimitError } from "../services/ai-budget";
@@ -157,6 +157,9 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const body = ctx.parse(z.object({ answers: tripSetupBody.optional(), modelOnly: z.boolean().optional() }), req.body);
+    // Turned away before anything is taken from the allowance: the setup page asks too when a plan started before
+    // sign-up is only just under way.
+    if ((await ctx.setup.status(id)).state === "running") throw new AppError(409, "conflict", "Trip setup is already running");
     // A plan by the Model is one setup from today's allowance (taken before the claim); the rules planner is free, so
     // once the allowance is used (or guests are paused) the trip is planned by the rules rather than not at all.
     let rulesBecause: string | null = null;

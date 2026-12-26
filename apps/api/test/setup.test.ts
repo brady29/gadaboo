@@ -587,6 +587,18 @@ describe("trip setup once the AI allowance is used", () => {
     expect(row!.draft ?? null).toBeNull();
   });
 
+  it("takes nothing from the allowance for a plan turned away because one is running", async () => {
+    const ben = await signIn(h.app, "Asks while it runs");
+    const tripId = (await ben.api.post<{ id: string }>("/trips", quiz)).body.id;
+    const mark = (state: string) => h.db.query("MATCH (t:Trip {id: $tripId}) SET t.setupState = $state, t.setupDeadline = '2999-01-01T00:00:00.000Z' RETURN t.id AS id", { tripId, state });
+    await mark("running");
+    expect((await ben.api.post(`/trips/${tripId}/setup`)).status).toBe(409);
+    await mark("ready");
+    // Their one AI setup of the day is still there.
+    fake.script("planner", [{ answer: { summary: "Tokyo.", cities: [{ cityCode: "TYO", nights: 14, why: "The big city." }], stays: [], ideas: [], tips: [] } }]);
+    expect((await ben.api.post<TripSetupResult>(`/trips/${tripId}/setup`)).body.planner).toBe("gemini");
+  });
+
   it("refuses a trip started before sign-up, so the new account gets the AI plan its guest couldn't", async () => {
     const started = (await h.app.inject({ method: "POST", url: "/auth/guest", payload: {} })).json() as { token: string };
     const asGuest = client(h.app, started.token);

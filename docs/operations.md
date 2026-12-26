@@ -418,7 +418,11 @@ model request is counted for spend.
 | Member | 60 agent turns, 6 setups, 40 inbox or seed reads, 40 camera reads | `AI_MEMBER_AGENT_TURNS` (or the old `ASSISTANT_DAILY_LIMIT`), `AI_MEMBER_SETUPS`, `AI_MEMBER_READS`, `AI_MEMBER_CAMERA` |
 | Guest | 15 agent turns, 2 setups, 5 reads, 10 camera reads | `AI_GUEST_*` |
 | Each address | 3 new guest accounts | `AI_GUESTS_PER_IP` |
-| Everyone | `AI_DAILY_BUDGET_USD` (15) | Past 80%, guests are paused. Past 100%, only members can use AI |
+| Everyone | `AI_DAILY_BUDGET_USD` (15) | Past 80%, guests are paused. Past 100%, senders who aren't members are paused too. Members are never stopped by it |
+
+The day's budget is not a hard cap. Members keep their daily allowances past 100%, so a day can cost more than
+`AI_DAILY_BUDGET_USD`. The deploy passes `AI_DAILY_BUDGET_USD` and `ASSISTANT_DAILY_LIMIT`. It doesn't pass the
+`AI_MEMBER_*` settings, the `AI_GUEST_*` settings or `AI_GUESTS_PER_IP`, so in production those stay at their defaults.
 
 - **What people see.** Over an allowance the API answers 429 with `code: "ai_limit"` (details: kind, limit,
   seconds until midnight UTC) and a `retry-after` header. A paused guest or outside sender gets `code: "ai_busy"`.
@@ -795,8 +799,9 @@ the cities filled in; the name and notes go on the trip, and the places become i
 ## 18. Booking inside Gadaboo
 
 Spec feature 3, step 2. The partner choice is in [booking-partners-spike.md](booking-partners-spike.md). Until a
-partner agreement exists, `BOOKING_PROVIDER` is `none` (the default): there is no Book button, every route below
-answers 404, and the booking links from section 11 stay as they are.
+partner agreement exists, `BOOKING_PROVIDER` is `none` (the default): there is no Book button, and the
+booking links from section 11 stay as they are. The routes below answer 404, except `GET /trips/:id/booking-records`,
+which still lists the trip's bookings.
 
 | Setting | What it does |
 |---|---|

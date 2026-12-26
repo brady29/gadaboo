@@ -112,10 +112,18 @@ const ALWAYS_SET = [
 const root = join(import.meta.dirname, "../../..");
 const read = (path: string) => readFileSync(join(root, path), "utf8");
 
-/** The settings a piece of deploy.yml passes: each name followed by "=" outside a YAML comment. */
+/**
+ * The settings a piece of deploy.yml hands to Cloud Run: the entries of its --set-env-vars string, and those the job
+ * adds to SECRETS for --set-secrets. YAML comments and other shell assignments don't count.
+ */
 function passedIn(text: string): Set<string> {
-  const code = text.split("\n").filter((line) => !/^\s*#/.test(line));
-  const names = [...code.join("\n").matchAll(/\b([A-Z][A-Z0-9_]+)=/g)].map((m) => m[1]!);
+  const code = text.split("\n").filter((line) => !/^\s*#/.test(line)).join("\n");
+  const quoted = (pattern: RegExp) => [...code.matchAll(pattern)].map((m) => m[1]!);
+  const entries = [
+    ...quoted(/--set-env-vars "\^##\^([^"]*)"/g).flatMap((list) => list.split("##")),
+    ...(code.includes('--set-secrets "$SECRETS"') ? quoted(/\bSECRETS="([^"]*)"/g).flatMap((list) => list.split(",")) : []),
+  ];
+  const names = entries.flatMap((entry) => /^([A-Z][A-Z0-9_]+)=/.exec(entry)?.[1] ?? []);
   return new Set(names.filter((n) => SETTING_NAMES.includes(n)));
 }
 
@@ -142,7 +150,17 @@ describe("settings", () => {
   it.each(["WEB_ORIGIN", "PUBLIC_WEB_URL"] as const)("%s passed empty stays empty, not a development address", (name) =>
     expect(loadConfig({ ...base, [name]: "" })[name]).toBe(""));
 
-  it("finds a name deploy.yml passes", () => expect(passedIn("CHAT=on\n")).toEqual(new Set(["CHAT"])));
+  it("an entry of --set-env-vars is passed", () =>
+    expect(passedIn('--set-env-vars "^##^CHAT=on##OPENVERSE_CLIENT_ID=$OPENVERSE_CLIENT_ID" \\\n')).toEqual(new Set(["CHAT", "OPENVERSE_CLIENT_ID"])));
 
-  it("a name in a deploy.yml comment is not passed", () => expect(passedIn("# CHAT=on\n")).toEqual(new Set()));
+  it("an entry of --set-secrets is passed", () => {
+    const secrets = 'SECRETS="APP_JWT_SECRET=a:latest"\nif [ -n "$B" ]; then SECRETS="$SECRETS,YOUTUBE_API_KEY=$B:latest,VAPID_PUBLIC_KEY=$C:latest"; fi\n';
+    expect(passedIn(`${secrets}--set-secrets "$SECRETS"\n`)).toEqual(new Set(["APP_JWT_SECRET", "YOUTUBE_API_KEY", "VAPID_PUBLIC_KEY"]));
+    expect(passedIn(secrets), "the list is built but never handed over").toEqual(new Set());
+  });
+
+  it("a shell assignment of a setting's name is not passed", () =>
+    expect(passedIn('if [ -n "$X" ]; then CHAT=on; else OPENVERSE_CLIENT_ID=""; fi\n--set-env-vars "^##^SHARES=on"\n')).toEqual(new Set(["SHARES"])));
+
+  it("a name in a deploy.yml comment is not passed", () => expect(passedIn('# --set-env-vars "^##^CHAT=on"\n')).toEqual(new Set()));
 });

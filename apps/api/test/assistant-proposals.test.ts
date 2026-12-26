@@ -186,7 +186,7 @@ describe("assistant suggested changes", () => {
     expect(stopIn(await route(), "SEL").nights).toBe(seoul.nights + 1);
   });
 
-  it("applies each kind through the normal API, and applying one keeps its siblings open", async () => {
+  it("applies each kind as a Route write, and applying one keeps its siblings open", async () => {
     const before = await route();
     const seoul = stopIn(before, "SEL");
     const wuhan = stopIn(before, "WUH");

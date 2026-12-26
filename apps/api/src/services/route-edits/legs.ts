@@ -1,4 +1,4 @@
-import type { createLegBody, Hub, HubRef } from "@gadaboo/contracts";
+import type { createLegBody, HubRef } from "@gadaboo/contracts";
 import type { z } from "zod";
 import type { AppContext } from "../../app";
 import { badRequest, versionConflict } from "../../errors";
@@ -37,13 +37,12 @@ function newLeg(id: string, seq: number, body: NewLeg) {
  * changing one tells the Hub first.
  */
 export function createLegWrites({ repos, load }: Pick<AppContext, "repos"> & { load(routeId: string): Promise<StoredRoute> }) {
-  async function requireHubs(refs: HubRef[]): Promise<Map<string, Hub>> {
+  async function requireHubs(refs: HubRef[]): Promise<void> {
     const hubs = await repos.explorer.getHubs(refs.map((r) => r.id));
     for (const r of refs) {
       const hub = hubs.get(r.id);
       if (!hub || hub.kind !== r.kind) throw badRequest(`Unknown ${r.kind} "${r.id}"`);
     }
-    return hubs;
   }
 
   return {

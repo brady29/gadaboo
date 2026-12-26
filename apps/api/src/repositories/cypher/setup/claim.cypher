@@ -1,7 +1,7 @@
 // Starts a setup run only if none is going: FalkorDB has no transactions, so the check and the write are one
 // statement. A run that says running but is past its deadline stopped (its instance went away), so it can be
 // taken over. Sets the new run's id, deadline and fresh steps (and clears the last run's draft), and the new answers when given. Returns nothing
-// when another run holds it.
+// when another run holds it. A note left by a run that stopped, of the guest it was for (guests/stamp-claimed), goes.
 MATCH (t:Trip {id: $tripId})
 // Neo4j reads without locks: writing first locks t, so two writers at once see each other in the check below.
 SET t._lock = true
@@ -16,4 +16,5 @@ SET t.setupState = 'running',
     t.setupSteps = $steps,
     t.setupDraft = null,
     t.setupAnswers = coalesce($answers, t.setupAnswers)
+REMOVE t.claimedFrom, t.claimedBy
 RETURN t.id AS id

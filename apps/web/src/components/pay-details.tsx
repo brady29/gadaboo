@@ -1,10 +1,10 @@
 "use client";
 
-import type { MyPayDetails, PayDetailsBody, PayDetailsView } from "@gadaboo/contracts";
+import { endpoints, type PayDetailsBody } from "@gadaboo/contracts";
 import { PAY_HINT, PAY_KINDS, PAY_LABEL, payLink, readPayDetail, type PayDetail, type PayKind } from "@gadaboo/rules";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import { useAuth } from "@/lib/auth";
 import { keys } from "@/lib/query-keys";
 import { copyText } from "@/lib/trip-kit";
@@ -14,7 +14,7 @@ import { Button, buttonClass, ErrorNote, Input, Label, Spinner } from "./ui";
 /** How to pay the people I owe on this trip. The API only answers with those. */
 export function usePayDetails(tripId: string) {
   const { status, me } = useAuth();
-  return useQuery({ queryKey: keys.payDetails(tripId), queryFn: () => api<PayDetailsView>(`/trips/${tripId}/pay-details`), enabled: status === "signedIn" && !me?.isDemo && Boolean(tripId) });
+  return useQuery({ queryKey: keys.payDetails(tripId), queryFn: () => call(endpoints.expenses.payDetails, { params: { id: tripId } }), enabled: status === "signedIn" && !me?.isDemo && Boolean(tripId) });
 }
 
 /** Under "You pay Kai": their ways of being paid, each to copy or open. */
@@ -51,7 +51,7 @@ function PayForm({ saved }: { saved: PayDetail[] }) {
   const toast = useToast();
   const [typed, setTyped] = useState<Partial<Record<PayKind, string>>>(() => Object.fromEntries(saved.map((d) => [d.kind, d.value])));
   const save = useMutation({
-    mutationFn: (body: PayDetailsBody) => api<MyPayDetails>("/me/pay-details", { method: "PUT", body }),
+    mutationFn: (body: PayDetailsBody) => call(endpoints.profile.savePayDetails, { body }),
     onSuccess: (view) => {
       qc.setQueryData(keys.myPay, view);
       setTyped(Object.fromEntries(view.details.map((d) => [d.kind, d.value])));
@@ -102,7 +102,7 @@ function PayForm({ saved }: { saved: PayDetail[] }) {
 
 /** On my account page: how trip-mates who owe me can pay me back. */
 export function MyPaySettings() {
-  const q = useQuery({ queryKey: keys.myPay, queryFn: () => api<MyPayDetails>("/me/pay-details") });
+  const q = useQuery({ queryKey: keys.myPay, queryFn: () => call(endpoints.profile.payDetails) });
   return (
     <section className="ticket p-4 sm:p-5" id="pay" aria-label="How to pay you back" data-testid="my-pay">
       <h2 className="text-sm font-semibold">How to pay you back</h2>

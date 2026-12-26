@@ -1,10 +1,10 @@
-import { seedResultSchema, type City, type SeedIdeasResult, type SeedPlace, type SeedResult } from "@gadaboo/contracts";
-import { api, upload } from "./api";
+import { endpoints, seedResultSchema, type City, type SeedIdeasResult, type SeedPlace, type SeedResult } from "@gadaboo/contracts";
+import { call, callUpload } from "./call";
 import { prepareUploads } from "./image-resize";
 
 /**
  * Starting a trip from a link or a screenshot (spec feature 5). The landing page, /start and /share send what the
- * person has to POST /seed; the answer is kept in this tab while the new-trip wizard opens with it filled in, and
+ * person has to POST /seed; the answer is kept in this tab while the new trip's questions open with it filled in, and
  * after setup its places become ideas on the trip (POST /trips/:id/seed).
  */
 
@@ -38,14 +38,14 @@ export async function readSeed(source: SeedSource): Promise<SeedResult> {
     const body = seedBodyFor({ ...source, file: null });
     if (body?.text) form.append("text", body.text);
     if (body?.url) form.append("url", body.url);
-    return upload<SeedResult>("/seed", form);
+    return callUpload(endpoints.seed.read, { body: form });
   }
   const body = seedBodyFor(source);
   if (!body) throw new Error("Paste a link, or choose a screenshot.");
-  return api<SeedResult>("/seed", { method: "POST", body });
+  return call(endpoints.seed.read, { body });
 }
 
-// --- keeping a seed while the wizard and setup run ----------------------------------------------------------
+// --- keeping a seed while the questions and setup run ----------------------------------------------------------
 
 const SEED_KEY = "gadaboo.seed";
 const ideasKey = (tripId: string) => `gadaboo.seed-ideas.${tripId}`;
@@ -72,15 +72,15 @@ function writeJson(key: string, value: unknown) {
     if (value === null) session()?.removeItem(key);
     else session()?.setItem(key, JSON.stringify(value));
   } catch {
-    /* storage full or blocked: the wizard just opens empty */
+    /* storage full or blocked: the questions just open empty */
   }
 }
 
-/** Keeps a seed for the new-trip wizard in this tab. */
+/** Keeps a seed for the new trip's questions in this tab. */
 export const saveSeed = (seed: SeedResult) => writeJson(SEED_KEY, seed);
 export const clearSeed = () => writeJson(SEED_KEY, null);
 
-/** The seed the wizard should start from, if one was kept and still reads as one. */
+/** The seed the questions should start from, if one was kept and still reads as one. */
 export function loadSeed(): SeedResult | null {
   const parsed = seedResultSchema.safeParse(readJson(SEED_KEY));
   return parsed.success ? (parsed.data as unknown as SeedResult) : null;
@@ -108,7 +108,7 @@ export function takePendingIdeas(tripId: string): PendingIdeas | null {
 
 /** Adds a seed's places to the trip as ideas (the rest of a long list waits in the inbox). */
 export const addSeedIdeas = (tripId: string, ideas: PendingIdeas) =>
-  api<SeedIdeasResult>(`/trips/${tripId}/seed`, { method: "POST", body: { places: ideas.places, more: ideas.more, ...(ideas.url ? { url: ideas.url } : {}) } });
+  call(endpoints.seed.ideas, { params: { id: tripId }, body: { places: ideas.places, more: ideas.more, ...(ideas.url ? { url: ideas.url } : {}) } });
 
 /** "10 places will become ideas on the trip, and 5 more will wait in the inbox." */
 export function seedPlacesLine(ideas: Pick<PendingIdeas, "places" | "more">): string {
@@ -125,26 +125,25 @@ export function seedIdeasLine(result: SeedIdeasResult): string {
   return `${added}${waiting}`;
 }
 
-// --- filling in the wizard ----------------------------------------------------------------------------------
+/** How many nights the trip a seed suggests is ("5 days" is 4 nights), or null when it doesn't say. */
+export const seedNights = (seed: SeedResult | null | undefined): number | null => (seed?.suggestedDays ? Math.max(1, seed.suggestedDays - 1) : null);
+
+// --- filling in the questions --------------------------------------------------------------------------------
 
 export interface SeedPrefill {
-  name: string;
+  /** The post's own title, or "" without one: the trip is then named after the places picked. */
+  title: string;
   cities: City[];
   notes: string;
-  /** Places as must-do rows: a city and a title. Without a date they become ideas instead. */
-  mustDos: { city: City | null; title: string }[];
 }
 
-/** The wizard's answers a seed fills in. Must-dos are the places whose city is one of the trip's. */
+/** What a seed says about the trip: its title, cities and notes. */
 export function seedPrefill(seed: SeedResult): SeedPrefill {
-  const byCode = new Map(seed.cities.map((c) => [c.code, c]));
-  const name = seed.title ?? (seed.cities.length ? `${seed.cities.map((c) => c.name).slice(0, 2).join(" and ")} trip` : seed.country ? `${seed.country.name} trip` : "");
   const days = seed.suggestedDays ? `About ${seed.suggestedDays} day${seed.suggestedDays === 1 ? "" : "s"}.` : "";
   const notes = [seed.notes, days].filter(Boolean).join(" ").slice(0, 500);
   return {
-    name: name.slice(0, 80),
+    title: (seed.title ?? "").trim().slice(0, 80),
     cities: seed.cities.slice(0, 12),
     notes,
-    mustDos: seed.places.filter((p) => p.cityCode && byCode.has(p.cityCode)).map((p) => ({ city: byCode.get(p.cityCode!) ?? null, title: p.name })),
   };
 }

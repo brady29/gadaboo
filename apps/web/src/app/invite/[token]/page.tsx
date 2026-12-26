@@ -1,6 +1,6 @@
 "use client";
 
-import { hasRole, type InviteIdea, type InvitePreview, type Role } from "@gadaboo/contracts";
+import { endpoints, hasRole, type InvitePreview, type Role } from "@gadaboo/contracts";
 import { shortDate } from "@gadaboo/rules";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -9,7 +9,8 @@ import { useEffect, useState } from "react";
 import { Photo } from "@/components/photo";
 import { BoardHeader, RequireAuth } from "@/components/shell";
 import { Button, ButtonLink, ErrorNote, Spinner } from "@/components/ui";
-import { ApiError, api } from "@/lib/api";
+import { ApiError } from "@/lib/api";
+import { call } from "@/lib/call";
 import { keys, useTrips } from "@/lib/queries";
 import { refreshAfter } from "@/lib/query-keys";
 
@@ -43,7 +44,7 @@ function forgetVotes(token: string) {
 
 /** A few of the trip's ideas to say yes or no to before making an account. They count once the person joins. */
 function TryVoting({ token }: { token: string }) {
-  const ideas = useQuery({ queryKey: keys.inviteIdeas(token), queryFn: () => api<InviteIdea[]>(`/invites/${token}/ideas`), retry: false });
+  const ideas = useQuery({ queryKey: keys.inviteIdeas(token), queryFn: () => call(endpoints.trips.inviteIdeas, { params: { token } }), retry: false });
   const [votes, setVotes] = useState<InviteVotes>({});
   // A few at first, so joining is still in reach below them on a phone.
   const [all, setAll] = useState(false);
@@ -108,8 +109,8 @@ function Accept({ token, preview }: { token: string; preview: InvitePreview }) {
   const accept = useMutation({
     // With any votes made on this page before signing in.
     mutationFn: () =>
-      api<{ tripId: string }>(`/invites/${token}/accept`, {
-        method: "POST",
+      call(endpoints.trips.acceptInvite, {
+        params: { token },
         body: { votes: Object.entries(readVotes(token)).map(([activityId, value]) => ({ activityId, value })) },
       }),
     // Someone new gets a welcome on the trip's home page; someone who was on it already just goes there.
@@ -143,9 +144,19 @@ function Accept({ token, preview }: { token: string; preview: InvitePreview }) {
   );
 }
 
+/** A token that won't decode is kept as it came, so the API answers that the link doesn't work. */
+function decoded(raw: string) {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
 export default function InvitePage() {
-  const { token } = useParams<{ token: string }>();
-  const preview = useQuery({ queryKey: keys.invite(token), queryFn: () => api<InvitePreview>(`/invites/${token}`) });
+  // Next hands it over encoded, and call() encodes it again. A fixed token (SEED_OWNER_INVITE) can hold any character.
+  const token = decoded(useParams<{ token: string }>().token);
+  const preview = useQuery({ queryKey: keys.invite(token), queryFn: () => call(endpoints.trips.invitePreview, { params: { token } }) });
   return (
     <>
       <BoardHeader title={preview.data?.trip.name ?? "Invite"} doc={["Invite", preview.data?.trip.name]} width="max-w-xl" />

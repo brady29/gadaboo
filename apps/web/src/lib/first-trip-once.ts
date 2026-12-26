@@ -4,7 +4,7 @@ import { clearDraft, loadDraft, parseDraft, saveDraft, type SignupDraft } from "
 
 /*
  * The welcome page's answers (lib/signup-draft) become one trip, whichever way it is made (straight after sign-up, or
- * from the new-trip form) and however many tabs hold them. Whoever makes the trip takes the answers first: they leave
+ * from the questions at /new) and however many tabs hold them. Whoever makes the trip takes the answers first: they leave
  * the draft, and a note under KEY says who has them. If the trip isn't made they go back; once it is, the note says
  * which trip it was, so another tab still holding them can point there instead of making a second one.
  *
@@ -59,7 +59,7 @@ export function waitingAnswers(): SignupDraft | null {
   return note?.draft && !note.tripId && !held(note) ? parseDraft(JSON.stringify(note.draft)) : null;
 }
 
-/** "Start empty": the answers aren't wanted any more. */
+/** The answers aren't wanted any more: the trip that was started early from them has been opened. */
 export function dropAnswers() {
   clearDraft();
   const note = readNote();
@@ -69,7 +69,7 @@ export function dropAnswers() {
 /** Names the making of the first trip from these answers, the same in every tab (createTripBody's `requestId`). */
 export const answersRequestId = (answers: SignupDraft) => `answers-${answers.savedAt}`;
 
-/** Names one press of Create on an ordinary form. */
+/** Names the making of one trip from questions answered afresh. */
 export const newRequestId = () => `form-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
 type Take = "mine" | "busy" | "gone" | { tripId: string };

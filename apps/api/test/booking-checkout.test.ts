@@ -2,7 +2,7 @@ import type { BookingOffersResult, CheckoutResult, RouteView, TripBookingRecords
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DEMO_SIGNATURE_HEADER, demoWebhookBody, signDemoWebhook } from "../src/services/booking/demo";
 import type { Mailer } from "../src/services/reminders/mailer";
-import { client, signIn, startHarness, type Harness } from "./harness";
+import { client, signIn, startHarness, startInstance, type Harness } from "./harness";
 
 const TRIP = "asia-2027";
 const MAIN = "route-main";
@@ -216,5 +216,52 @@ describe("stay offers and checkout", () => {
     expect(record?.status).toBe("cancelled");
     const stop = (await owner.api.get<RouteView>(`/routes/${MAIN}`)).body.stops.find((s) => s.id === bjsStopId)!;
     expect(stop.stays.find((s) => s.hotel.id === hotel.body.id)).toBeUndefined();
+  });
+});
+
+describe("who may book", () => {
+  let hotelId: string;
+  let stranger: Awaited<ReturnType<typeof signIn>>;
+  /** Someone's answer: the status and, when it is a refusal, what it says. */
+  const answer = (res: { status: number; body: { error?: { message: string } } }) => [res.status, res.body.error?.message];
+
+  beforeAll(async () => {
+    const area = await owner.api.post<{ id: string }>("/areas", { tripId: TRIP, cityCode: "BJS", name: "Refusal area" });
+    hotelId = (await owner.api.post<{ id: string }>("/hotels", { tripId: TRIP, areaId: area.body.id, name: "Refusal Hotel", sleeps: 2 })).body.id;
+    stranger = await signIn(h.app, "Checkout Stranger");
+  });
+
+  it("refuses a checkout from a stranger and from a viewer, for an Idea and for a Stay", async () => {
+    for (const [body, hidden] of [
+      [{ kind: "activity", activityId, offerId: "x", people: 1 }, "Activity not found"],
+      [{ kind: "stay", stopId: bjsStopId, hotelId, offerId: "x", people: 1 }, "Stop not found"],
+    ] as const) {
+      expect(answer(await stranger.api.post("/bookings/checkout", body))).toEqual([404, hidden]);
+      expect(answer(await viewer.api.post("/bookings/checkout", body))).toEqual([403, "This needs the editor role on the trip"]);
+    }
+  });
+
+  it("refuses offers for a hotel on a Trip the caller isn't on", async () => {
+    const trip = (await stranger.api.post<{ routeId: string }>("/trips", { name: "Offers elsewhere", startDate: "2027-09-01" })).body;
+    const { version } = (await stranger.api.get<RouteView>(`/routes/${trip.routeId}`)).body.route;
+    const stop = (await stranger.api.post<RouteView>(`/routes/${trip.routeId}/stops`, { cityCode: "BJS", nights: 2, version })).body.stops[0]!;
+    expect(answer(await stranger.api.get(`/stops/${stop.id}/stays/${hotelId}/offers`))).toEqual([404, "Hotel not found"]);
+  });
+
+  it("checks who is asking before it says booking is off", async () => {
+    const off = await startInstance(h, { config: { BOOKING_PROVIDER: "none" } });
+    try {
+      const bookingOff = [404, "Booking inside Gadaboo is off here. Use the booking links instead."];
+      for (const [path, hidden] of [
+        [`/activities/${activityId}/offers`, "Activity not found"],
+        [`/stops/${bjsStopId}/stays/${hotelId}/offers`, "Stop not found"],
+      ] as const) {
+        expect((await client(off.app).get(path)).status).toBe(401);
+        expect(answer(await client(off.app, stranger.token).get(path))).toEqual([404, hidden]);
+        expect(answer(await client(off.app, viewer.token).get(path))).toEqual(bookingOff);
+      }
+    } finally {
+      await off.close();
+    }
   });
 });

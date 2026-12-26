@@ -29,7 +29,7 @@ export function cameraRoutes(app: FastifyInstance, ctx: AppContext, options: { m
   multipartScope(app, (scope) => {
     scope.post(
       "/camera",
-      { bodyLimit: uploadBodyLimit(UPLOAD_RULES.camera), config: { demoMessage: "The demo account can't use the camera. Sign in to try it." } },
+      { bodyLimit: uploadBodyLimit(UPLOAD_RULES.camera), config: { demoMessage: "The demo account can't use the camera. Sign in to try it.", access: "user" } },
       async (req): Promise<CameraResult> => {
         const user = ctx.user(req);
         if (!model) throw new AppError(503, "unavailable", "The camera needs Gemini, which isn't set up here.");

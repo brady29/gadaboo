@@ -39,6 +39,9 @@ A **Route** as a Member sees it, with dates, **Checks**, **Budget** and **Estima
 **Route edit**:
 One change to a **Route**'s structure (Stops, nights, Legs, Stays, plans) that can be shown as a **Preview** and is sent with the Route's version.
 
+**Route write**:
+A **Route edit** as the server takes it: what to change and where, by id, without what a **Preview** needs to draw it.
+
 **Preview**:
 The **Route view** after a **Route edit** and before the server confirms it.
 
@@ -191,10 +194,10 @@ Writing a planned list of **Stops**, with their **Must-dos** planned on the righ
 ## Trip setup
 
 **Trip setup**:
-Turning the group's quiz answers into a first **Route**, plus **Areas** and **Ideas**.
+Turning the **Setup answers** into a first **Route**, plus **Areas** and **Ideas**.
 
 **Setup answers**:
-The five-step quiz plus the **Must-dos**, saved on the Trip.
+What the new trip's questions were answered with, the interests and pace from the maker's taste quiz, and any **Must-dos**, saved on the Trip.
 
 **Setup run**:
 One attempt at **Trip setup**, with one deadline. At most one runs per Trip.

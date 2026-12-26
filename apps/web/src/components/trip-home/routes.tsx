@@ -1,7 +1,6 @@
 "use client";
 
-import type { RouteSummary, RouteView, TripDetail } from "@gadaboo/contracts";
-import { hasRole } from "@gadaboo/contracts";
+import { endpoints, hasRole, type RouteSummary, type TripDetail } from "@gadaboo/contracts";
 import { shortDate } from "@gadaboo/rules";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -11,9 +10,10 @@ import { useConfirm } from "@/components/confirm";
 import { DownIcon } from "@/components/icons";
 import { useToast } from "@/components/toast";
 import { ActionMenu, Button, ChecksBadge, Input, Tag, type MenuAction } from "@/components/ui";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import { keys, useCreateRoute } from "@/lib/queries";
 import { refreshAfter } from "@/lib/query-keys";
+import { sendRouteWrite } from "@/lib/route-save";
 import { routeHref } from "@/lib/routes";
 import { useMoney } from "@/lib/money";
 
@@ -71,7 +71,7 @@ function RouteRow({
 
   const patch = useMutation({
     mutationFn: (body: { name?: string; tags?: string[]; isCurrent?: true }) =>
-      api<RouteView>(`/routes/${route.id}`, { method: "PATCH", body: { ...body, version: route.version } }),
+      sendRouteWrite(route.version, { kind: "patchRoute", routeId: route.id, body }),
     onSuccess: (view) => {
       qc.setQueryData(keys.route(route.id), view);
       setEditing(false);
@@ -84,7 +84,7 @@ function RouteRow({
   });
   const duplicate = useCreateRoute(tripId);
   const remove = useMutation({
-    mutationFn: () => api(`/routes/${route.id}`, { method: "DELETE" }),
+    mutationFn: () => call(endpoints.routes.remove, { params: { id: route.id } }),
     onSuccess: () => void refresh(),
     onError,
   });

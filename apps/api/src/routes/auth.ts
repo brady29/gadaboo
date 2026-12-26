@@ -41,7 +41,7 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext, options: { tur
   const withAddress = (me: Me): Me => ({ ...me, inboxAddress: me.guest ? null : inboxAddressOf(me.username, config.INBOX_USER_DOMAIN) });
 
   /** Tells the web app which sign-in options this deployment offers. */
-  app.get("/auth/config", async () => ({
+  app.get("/auth/config", { config: { access: "public" } }, async () => ({
     devLogin: config.AUTH_DEV_LOGIN,
     demo: Boolean(config.DEMO_TRIP_ID),
     external: auth.externalEnabled,
@@ -60,7 +60,7 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext, options: { tur
   }));
 
   /** Local development and CI only: sign in with just a name. */
-  app.post("/auth/dev-login", async (req): Promise<AuthToken> => {
+  app.post("/auth/dev-login", { config: { access: "public" } }, async (req): Promise<AuthToken> => {
     if (!config.AUTH_DEV_LOGIN) throw notFound("Dev sign-in");
     const body = ctx.parse(devLoginBody, req.body);
     const id = `dev_${slug(body.email ?? body.name)}`;
@@ -75,7 +75,7 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext, options: { tur
    * so it refuses any trip that isn't the seeded sample (a real group's trip never is) and keeps the account off
    * every other trip.
    */
-  app.post("/auth/demo", async (): Promise<AuthToken> => {
+  app.post("/auth/demo", { config: { access: "public" } }, async (): Promise<AuthToken> => {
     const tripId = config.DEMO_TRIP_ID;
     await repos.trips.scopeDemoAccount(tripId ?? "");
     if (!tripId || !(await repos.trips.isSample(tripId))) throw notFound("Demo");
@@ -91,7 +91,7 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext, options: { tur
    * Start without signing in (spec feature 2): a guest account for this device, with an API-signed token that has the
    * `guest` claim and lasts 30 days. Checked with Cloudflare Turnstile when it's set up, and limited per address.
    */
-  app.post("/auth/guest", async (req): Promise<AuthToken> => {
+  app.post("/auth/guest", { config: { access: "public" } }, async (req): Promise<AuthToken> => {
     if (!guestsOpen(config)) throw notFound("Guest sign-in");
     const body = ctx.parse(guestSignInBody, req.body);
     const check = await verifyTurnstile(config, body.turnstileToken, req.ip, options.turnstileFetch);
@@ -112,7 +112,7 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext, options: { tur
    * guest's trips, votes, comments, agent threads, change sets, taste quiz and expenses move to the account, and the
    * guest is deleted.
    */
-  app.post("/auth/claim", { config: { needsAccount: true } }, async (req): Promise<ClaimResult> => {
+  app.post("/auth/claim", { config: { needsAccount: true, access: "user" } }, async (req): Promise<ClaimResult> => {
     const user = ctx.user(req);
     if (user.isDemo) throw forbidden("The demo account can't keep a guest's trips");
     const { guestToken } = ctx.parse(claimBody, req.body);
@@ -136,14 +136,14 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext, options: { tur
     return { ...me, passports, displayCurrency };
   }
 
-  app.get("/me", async (req) => {
+  app.get("/me", { config: { access: "user" } }, async (req) => {
     const user = ctx.user(req);
     const me = await repos.users.upsert({ id: user.id, guest: user.guest });
     return withProfile({ ...withAddress(me), isDemo: user.isDemo }, user);
   });
 
   /** They are old enough and agree to the terms: asked once in the app, and again when TERMS_VERSION moves on. */
-  app.post("/me/agreement", { config: { demoMessage: "The demo account has nothing to agree to" } }, async (req): Promise<Me> => {
+  app.post("/me/agreement", { config: { access: "user", demoMessage: "The demo account has nothing to agree to" } }, async (req): Promise<Me> => {
     const user = ctx.user(req);
     const { version } = ctx.parse(agreementBody, req.body);
     const me = await repos.users.agree(user.id, version);
@@ -155,7 +155,7 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext, options: { tur
    * Lets an external sign-in (whose token may carry no name) set a display name, and anyone choose their username.
    * A username someone else has is a 409. A username is an email address too, which takes an account.
    */
-  app.patch("/me", { config: { demoMessage: "The demo account can't change its profile" } }, async (req) => {
+  app.patch("/me", { config: { demoMessage: "The demo account can't change its profile", access: "user" } }, async (req) => {
     const user = ctx.user(req);
     const { username, passports, displayCurrency, ...rest } = ctx.parse(updateMeBody, req.body);
     if (username !== undefined) requireAccount(user, "Sign up to choose a username. It gives you an email address for your bookings.");
@@ -169,7 +169,7 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext, options: { tur
   });
 
   /** Whether a username can be had, for the form to say so as it is typed. */
-  app.get("/usernames/:name", async (req): Promise<UsernameCheck> => {
+  app.get("/usernames/:name", { config: { access: "user" } }, async (req): Promise<UsernameCheck> => {
     const user = ctx.user(req);
     const username = normalUsername(String((req.params as { name?: unknown }).name ?? ""));
     const problem = usernameProblem(username);

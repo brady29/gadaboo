@@ -18,6 +18,7 @@ export const packingItemPatch = packingItemBody.omit({ list: true }).partial();
 export type PackingItemPatch = z.input<typeof packingItemPatch>;
 
 export const packingCheckBody = z.object({ packed: z.boolean() });
+export type PackingCheckBody = z.input<typeof packingCheckBody>;
 
 export interface PackingItemView {
   id: string;

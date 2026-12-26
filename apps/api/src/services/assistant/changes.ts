@@ -81,7 +81,7 @@ const enc = encodeURIComponent;
 /** Station kinds that suit each travel mode, best first. */
 const STATION_KIND: Record<string, string[]> = { hsr: ["hsr", "rail"], train: ["rail", "hsr"], maglev: ["maglev"], boat: ["ferry"], road: [] };
 
-/** What proposals use of the app: change sets write as the member through its own routes. */
+/** What proposals use of the app: change sets write through Member actions. */
 export type ProposalsContext = Pick<AppContext, "repos" | "log" | "lookupModel" | "places" | "members" | "live" | "notify" | "guards">;
 
 /** What the tool says when the route moved on while the agent was working out the change. */
@@ -95,7 +95,7 @@ const NEEDS_LIBRARY = new Set<AssistantChange["kind"]>(["add_activity", "plan_ac
  * the editor sees the trip (and finding the place behind new ideas), making
  * them straight away through change sets (change_plan), and suggestions with
  * Apply and Dismiss (propose_changes, and change_plan when it must ask
- * first). Every write is the normal API request, made in-process as the
+ * first). Every write is a Member action, made as the
  * editor, so role checks, validation, version locking and live updates
  * behave exactly as if they had made the change by hand.
  */
@@ -211,7 +211,7 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
     const fits = found.cards;
     const dropped = [...unread, ...found.dropped].sort((a, b) => a.n - b.n);
     const places = await lookUp(fits, facts.view, pc.question);
-    const made = fits.map(({ checked, needs, facts: from }): AssistantProposal => {
+    const made = fits.map(({ checked, needs, waits, facts: from }): AssistantProposal => {
       const place = places.get(checked);
       const change = checked.change.kind === "add_activity" && place ? { ...checked.change, place } : checked.change;
       return {
@@ -224,6 +224,7 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
         diff: diffFor(change, from),
         status: "open",
         note: null,
+        ...(waits ? { waits } : {}),
         change,
         ...(ask ? { ask } : {}),
       };
@@ -433,7 +434,8 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
 
   /**
    * Makes one open suggestion's change as `user`, recorded as a change set. A version conflict (the route changed
-   * since) gives it back stale; any other refusal gives it back failed with the API's message.
+   * since) gives it back stale; any other refusal gives it back failed with the API's message, or still open with it
+   * when the suggestion waits for another one: it works once that is applied.
    */
   async function applyOne(user: AuthUser, tripId: string, proposal: AssistantProposal, via: ChangeSetVia): Promise<{ result: AssistantProposal; outcome: Outcome | null }> {
     let result: AssistantProposal;
@@ -455,7 +457,7 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
       result =
         e.status === 409
           ? { ...proposal, status: "stale", note: e.message === "That route was deleted." ? e.message : PROPOSAL_STALE_MESSAGE }
-          : { ...proposal, status: "failed", note: e.message };
+          : { ...proposal, status: proposal.waits ? "open" : "failed", note: e.message };
     }
     return { result, outcome };
   }
@@ -472,7 +474,7 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
     /**
      * Applies one of the member's open suggestions as them. A version conflict
      * (the route changed since) marks it stale; any other refusal marks it
-     * failed with the API's message.
+     * failed with the API's message (or leaves it open with that, see applyOne).
      */
     async apply(user: AuthUser, tripId: string, proposalId: string): Promise<AssistantProposal> {
       const proposal = findProposal(await repo.turns(user.id, tripId), proposalId);

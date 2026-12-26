@@ -502,13 +502,55 @@ function heldModel() {
   };
 }
 
+describe("trip setup for a guest who signs up while it runs", () => {
+  let h: Harness;
+  const held = heldModel();
+
+  beforeAll(async () => {
+    h = await startHarness({ modelAdapter: held.model });
+  });
+  afterAll(async () => {
+    held.release();
+    await h?.close();
+  });
+
+  it("finishes the plan on the account's trip", async () => {
+    const started = await h.app.inject({ method: "POST", url: "/auth/guest", payload: {} });
+    const guest = started.json() as { token: string; user: { id: string } };
+    const asGuest = client(h.app, guest.token);
+    const tripId = (await asGuest.post<{ id: string }>("/trips", quiz)).body.id;
+    held.hold();
+    const run = asGuest.post<TripSetupResult>(`/trips/${tripId}/setup`);
+    await held.inside;
+
+    const ana = await signIn(h.app, "Signs up early");
+    expect((await ana.api.post("/auth/claim", { guestToken: guest.token })).status).toBe(200);
+    // The account sees the plan it signed up for still in progress.
+    expect((await ana.api.get<TripSetupStatus>(`/trips/${tripId}/setup`)).body.state).toBe("running");
+
+    held.release();
+    expect((await run).status).toBe(200);
+    const done = (await ana.api.get<TripSetupStatus>(`/trips/${tripId}/setup`)).body;
+    expect(done.state).toBe("done");
+    expect(done.result?.stays.map((s) => s.name)).toEqual(["Asakusa"]);
+    const route = (await ana.api.get<RouteView>(`/routes/${done.result!.routeId}`)).body;
+    expect(route.stops.map((x) => x.city.code)).toEqual(["TYO", "UKY", "OSA"]);
+    const ideas = (await ana.api.get<{ title: string }[]>(`/trips/${tripId}/activities`)).body;
+    expect(ideas.some((i) => i.title.startsWith("Ramen crawl"))).toBe(true);
+    // One owner, and nothing left in the guest's name.
+    expect((await ana.api.get<TripDetail>(`/trips/${tripId}`)).body.members).toEqual([expect.objectContaining({ id: ana.id, role: "owner" })]);
+    const [left] = await h.db.query<{ n: number }>("MATCH (n) WHERE n.id = $id OR n.createdBy = $id OR n.claimedFrom = $id RETURN count(n) AS n", { id: guest.user.id });
+    expect(Number(left!.n)).toBe(0);
+  });
+});
+
 describe("trip setup once the AI allowance is used", () => {
   let h: Harness;
   let owner: Awaited<ReturnType<typeof signIn>>;
   const fake = createScriptedAdapter();
 
   beforeAll(async () => {
-    h = await startHarness({ modelAdapter: fake, env: { PLANNER_MODEL: "gemini-test", AI_MEMBER_SETUPS: "1" } });
+    h = await startHarness({ modelAdapter: fake, env: { PLANNER_MODEL: "gemini-test", AI_MEMBER_SETUPS: "1", AI_GUEST_SETUPS: "0" } });
     owner = await signIn(h.app, "Allowance Owner");
   });
   afterAll(async () => {
@@ -543,6 +585,44 @@ describe("trip setup once the AI allowance is used", () => {
     // No draft either: the rules' plan is the plan.
     const [row] = await h.db.query<{ draft: string | null }>("MATCH (t:Trip {id: $tripId}) RETURN t.setupDraft AS draft", { tripId });
     expect(row!.draft ?? null).toBeNull();
+  });
+
+  it("takes nothing from the allowance for a plan turned away because one is running", async () => {
+    const ben = await signIn(h.app, "Asks while it runs");
+    const tripId = (await ben.api.post<{ id: string }>("/trips", quiz)).body.id;
+    const mark = (state: string) => h.db.query("MATCH (t:Trip {id: $tripId}) SET t.setupState = $state, t.setupDeadline = '2999-01-01T00:00:00.000Z' RETURN t.id AS id", { tripId, state });
+    await mark("running");
+    expect((await ben.api.post(`/trips/${tripId}/setup`)).status).toBe(409);
+    await mark("ready");
+    // Their one AI setup of the day is still there.
+    fake.script("planner", [{ answer: { summary: "Tokyo.", cities: [{ cityCode: "TYO", nights: 14, why: "The big city." }], stays: [], ideas: [], tips: [] } }]);
+    expect((await ben.api.post<TripSetupResult>(`/trips/${tripId}/setup`)).body.planner).toBe("gemini");
+  });
+
+  it("refuses a trip started before sign-up, so the new account gets the AI plan its guest couldn't", async () => {
+    const started = (await h.app.inject({ method: "POST", url: "/auth/guest", payload: {} })).json() as { token: string };
+    const asGuest = client(h.app, started.token);
+    const tripId = (await asGuest.post<{ id: string }>("/trips", quiz)).body.id;
+    const asked = fake.requests("planner").length;
+    // Guests get none today (AI_GUEST_SETUPS). Asked for the model only, it refuses and leaves the trip as it was.
+    const early = await asGuest.post<{ error: { code: string } }>(`/trips/${tripId}/setup`, { modelOnly: true });
+    expect(early.status).toBe(429);
+    expect(early.body.error.code).toBe("ai_limit");
+    expect((await asGuest.get<TripSetupStatus>(`/trips/${tripId}/setup`)).body.state).toBe("ready");
+    expect(fake.requests("planner")).toHaveLength(asked);
+
+    const ana = await signIn(h.app, "Signs up over the guest limit");
+    expect((await ana.api.post("/auth/claim", { guestToken: started.token })).status).toBe(200);
+    fake.script("planner", [{ answer: { summary: "Tokyo.", cities: [{ cityCode: "TYO", nights: 14, why: "The big city." }], stays: [], ideas: [], tips: [] } }]);
+    const planned = await ana.api.post<TripSetupResult>(`/trips/${tripId}/setup`);
+    expect(planned.status).toBe(200);
+    expect(planned.body.planner).toBe("gemini");
+
+    // Without the flag (a guest who goes on without an account), the rules still plan it.
+    const other = (await h.app.inject({ method: "POST", url: "/auth/guest", payload: {} })).json() as { token: string };
+    const stays = client(h.app, other.token);
+    const second = (await stays.post<{ id: string }>("/trips", quiz)).body.id;
+    expect((await stays.post<TripSetupResult>(`/trips/${second}/setup`)).body.planner).toBe("rules");
   });
 });
 

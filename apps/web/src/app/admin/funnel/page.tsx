@@ -1,19 +1,20 @@
 "use client";
 
-import { FUNNEL_LABEL, FUNNEL_STEPS, type FunnelView } from "@gadaboo/contracts";
+import { endpoints, FUNNEL_LABEL, FUNNEL_STEPS } from "@gadaboo/contracts";
 import { shortDate } from "@gadaboo/rules";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { BoardHeader, RequireAuth } from "@/components/shell";
 import { ErrorNote, Label, Select, Spinner } from "@/components/ui";
-import { api, ApiError } from "@/lib/api";
+import { ApiError } from "@/lib/api";
+import { call } from "@/lib/call";
 import { keys } from "@/lib/query-keys";
 
 const RANGES = [7, 30, 90];
 
 function Funnel() {
   const [days, setDays] = useState(30);
-  const q = useQuery({ queryKey: keys.funnel(days), queryFn: () => api<FunnelView>(`/admin/funnel?days=${days}`), retry: false });
+  const q = useQuery({ queryKey: keys.funnel(days), queryFn: () => call(endpoints.funnel.view, { query: { days } }), retry: false });
   const forbidden = q.error instanceof ApiError && q.error.status === 403;
   const most = q.data ? Math.max(1, ...FUNNEL_STEPS.map((s) => q.data.totals[s])) : 1;
   return (

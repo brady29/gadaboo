@@ -21,16 +21,20 @@ import { z } from "zod";
 import type { AppContext } from "../app";
 import type { AuthUser } from "../auth";
 import { namesFor } from "../demo";
-import { badRequest, inviteExpired, notFound, tripChanged } from "../errors";
+import { AppError, badRequest, inviteExpired, notFound, tripChanged } from "../errors";
 import { budgetPerPerson, draftRoute, tripShape } from "@gadaboo/rules";
 import { arriveModes } from "../services/leg-evidence";
 import { AiLimitError } from "../services/ai-budget";
-import { idFrom, newToken } from "../ids";
+import { idFrom, newToken, nowIso } from "../ids";
 import { deleteTrip, leaveTrip } from "../services/account";
 import { buildRouteView, summarize } from "../services/route-view";
 import { checkGuestTripLimit } from "../services/guests/access";
 
 const idParams = z.object({ id: z.string().min(1) });
+
+/** A first route still being laid out after this long was left behind: the API instance doing it went away. */
+const DRAFTING_MS = 60_000;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
   const { repos, guards, config } = ctx;
@@ -41,7 +45,7 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
     return buildRouteView(await ctx.countries.forViewer(stored, viewer), role);
   }
 
-  app.get("/trips", async (req) => {
+  app.get("/trips", { config: { access: "user" } }, async (req) => {
     const trips = await repos.trips.listForUser(ctx.user(req).id);
     return trips.map((t) => (config.DEMO_TRIP_ID && t.id === config.DEMO_TRIP_ID ? { ...t, demo: true } : t));
   });
@@ -54,10 +58,10 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
    * included.
    *
    * With a `requestId` it can be sent again without making a second trip: the trip's id is worked out from who asks,
-   * the request id and the trip asked for, so the same request finds the trip it made. One still being made here is
-   * waited for, so both hear the same answer.
+   * the request id and the trip asked for, so the same request finds the trip it made. One still being made, here or
+   * by another instance of the API, is waited for; one whose first route was left half laid out is finished.
    */
-  app.post("/trips", async (req, reply) => {
+  app.post("/trips", { config: { access: "user" } }, async (req, reply) => {
     const user = ctx.user(req);
     const { requestId, ...body } = ctx.parse(createTripBody, req.body);
     reply.status(201);
@@ -79,20 +83,74 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
 
   async function makeTripOnce(user: AuthUser, body: NewTrip, ids: { id: string; routeId: string }): Promise<MadeTrip> {
     const before = async (): Promise<MadeTrip | null> => {
-      if (!(await repos.trips.get(ids.id))) return null;
-      if (body.setup?.plan) return { ...ids, missed: [], setup: "ready" };
-      return { ...ids, missed: firstDraft(body).missed };
+      for (;;) {
+        if (!(await repos.trips.get(ids.id))) return null;
+        if (body.setup?.plan) return { ...ids, missed: [], setup: "ready" };
+        const since = await repos.trips.drafting(ids.id);
+        if (!since) return { ...ids, missed: firstDraft(body).missed };
+        if (Date.now() - Date.parse(since) < DRAFTING_MS) {
+          // Another instance is laying it out. If that fails, the trip goes and this request makes it.
+          await sleep(300);
+          continue;
+        }
+        const now = nowIso();
+        if (await repos.trips.moveDrafting(ids.id, since, now)) return finishTrip(user, body, ids, now);
+      }
     };
-    const made = await before();
-    if (made) return made;
-    try {
-      return await makeTrip(user, body, ids);
-    } catch (error) {
-      // Another instance of the API made it in between: the unique constraint stopped this one.
-      const other = error instanceof Error && /unique|constraint|already exists/i.test(error.message) ? await before() : null;
-      if (other) return other;
-      throw error;
+    for (let attempt = 0; ; attempt++) {
+      const made = await before();
+      if (made) return made;
+      try {
+        return await makeTrip(user, body, ids);
+      } catch (error) {
+        // Another instance of the API made it in between: the unique constraint stopped this one, so look again.
+        if (attempt === 0 && error instanceof Error && /unique|constraint|already exists/i.test(error.message)) continue;
+        throw error;
+      }
     }
+  }
+
+  /** Lays a new trip's first route out, as the owner through the app's own routes. */
+  async function layFirstRoute(user: AuthUser, body: NewTrip, routeId: string) {
+    const draft = firstDraft(body);
+    const modes = await arriveModes(
+      repos.travel,
+      draft.stops.map((s) => s.cityCode),
+      { date: body.startDate, travellers: body.travellers ?? 1, cabin: body.styleFlight ?? 1 },
+    );
+    const owner = await ctx.members.as({ id: user.id, name: user.name ?? null, isDemo: user.isDemo });
+    // A conflict is an error, not a half-drafted route.
+    const laid = await owner.layOut(
+      routeId,
+      { startDate: body.startDate, stops: draft.stops.map((s, i) => ({ cityCode: s.cityCode, nights: s.nights, arriveMode: modes[i], mustDos: s.mustDos })) },
+      "latest",
+    );
+    const failed = laid.mustDos.failed[0];
+    if (failed) throw failed.error;
+  }
+
+  /**
+   * Finishes a trip whose first route was left behind part way (the mark at `since` is ours now). The stops already in
+   * go back out first, so every stop and must-do is laid out from the start; ideas already added are found again. A
+   * route that is anything more than a beginning of that draft is one its owner has changed since: it stays as it is.
+   */
+  async function finishTrip(user: AuthUser, body: NewTrip, ids: { id: string; routeId: string }, since: string): Promise<MadeTrip> {
+    const draft = firstDraft(body);
+    const owner = await ctx.members.as({ id: user.id, name: user.name ?? null, isDemo: user.isDemo });
+    const { trip, stops } = await owner.route(ids.routeId);
+    const ours =
+      trip.startDate === body.startDate &&
+      stops.every((s, i) => {
+        const was = draft.stops[i];
+        if (s.city.code !== was?.cityCode || s.nights !== was.nights || s.legs.length || s.stays.length || s.notes) return false;
+        return s.planned.every((p) => was.mustDos.some((m) => m.title === p.title));
+      });
+    if (ours) {
+      for (const stop of [...stops].reverse()) await owner.removeStop(stop.id, "latest");
+      await layFirstRoute(user, body, ids.routeId);
+    }
+    await repos.trips.moveDrafting(ids.id, since, null);
+    return { ...ids, missed: draft.missed };
   }
 
   // A day trip is home the same day unless the group said otherwise.
@@ -108,6 +166,9 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
     if (body.homeCityCode && !homeCity) throw badRequest(`Unknown city ${body.homeCityCode}`);
     const setup = body.setup ?? null;
     const travellers = body.travellers ?? 1;
+    const draft = setup?.plan ? null : firstDraft(body);
+    // Only a request that can be sent again has anyone to read the mark.
+    const draftingAt = ids && draft?.stops.length ? nowIso() : null;
     const { id, routeId } = await repos.trips.create(user.id, {
       ...body,
       latestReturn: latestReturnOf(body),
@@ -116,26 +177,16 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
       budgetPerPerson: setup ? budgetPerPerson(setup.budget, travellers) : null,
       budgetMode: setup ? setup.budget.mode : null,
       setupAnswers: setup ? JSON.stringify({ ...setup, mustDos }) : null,
+      draftingAt,
     }, ids);
-    if (setup?.plan) return { id, routeId, missed: [], setup: "ready" };
-    const draft = firstDraft(body);
+    if (!draft) return { id, routeId, missed: [], setup: "ready" };
     if (draft.stops.length) {
       try {
-        const modes = await arriveModes(
-          repos.travel,
-          draft.stops.map((s) => s.cityCode),
-          { date: body.startDate, travellers, cabin: body.styleFlight ?? 1 },
-        );
-        // Laid out as the owner through the app's own routes; a conflict is an error, not a half-drafted route.
-        const owner = await ctx.members.as({ id: user.id, name: user.name ?? null, isDemo: user.isDemo });
-        const laid = await owner.layOut(
-          routeId,
-          { startDate: body.startDate, stops: draft.stops.map((s, i) => ({ cityCode: s.cityCode, nights: s.nights, arriveMode: modes[i], mustDos: s.mustDos })) },
-          "latest",
-        );
-        const failed = laid.mustDos.failed[0];
-        if (failed) throw failed.error;
+        await layFirstRoute(user, body, routeId);
+        if (draftingAt) await repos.trips.moveDrafting(id, draftingAt, null);
       } catch (error) {
+        // Another instance took it over, thinking this one gone: the trip is theirs to finish.
+        if (draftingAt && !(await repos.trips.moveDrafting(id, draftingAt, draftingAt).catch(() => true))) throw error;
         // The caller never hears of a trip whose first route failed, so nothing of it is kept.
         await repos.trips.remove(id).catch((err: unknown) => ctx.log.warn({ err, tripId: id }, "couldn't remove a new trip whose route failed"));
         throw error;
@@ -145,23 +196,24 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
   }
 
   /** Trip setup's answers, progress and last result. Poll it while POST /trips/:id/setup runs. */
-  app.get("/trips/:id/setup", async (req) => {
-    const user = ctx.user(req);
+  app.get("/trips/:id/setup", { config: { access: { trip: "viewer" } } }, async (req) => {
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "viewer");
     return ctx.setup.status(id);
   });
 
   /**
    * Plans the trip from its quiz: a route with nights, neighbourhoods to stay in, ideas to swipe on, flight
    * estimates and a budget check. The owner can send new answers to plan again (a second plan goes on a new route).
-   * 409 while another run is going.
+   * 409 while another run is going. `modelOnly` refuses (429) where it would fall back to the rules because the
+   * allowance is used: the web starts a trip that way before its maker has an account, whose own allowance is larger.
    */
-  app.post("/trips/:id/setup", async (req) => {
+  app.post("/trips/:id/setup", { config: { access: { trip: "owner" } } }, async (req) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "owner");
-    const body = ctx.parse(z.object({ answers: tripSetupBody.optional() }), req.body);
+    const body = ctx.parse(z.object({ answers: tripSetupBody.optional(), modelOnly: z.boolean().optional() }), req.body);
+    // Turned away before anything is taken from the allowance: the setup page asks too when a plan started before
+    // sign-up is only just under way.
+    if ((await ctx.setup.status(id)).state === "running") throw new AppError(409, "conflict", "Trip setup is already running");
     // A plan by the Model is one setup from today's allowance (taken before the claim); the rules planner is free, so
     // once the allowance is used (or guests are paused) the trip is planned by the rules rather than not at all.
     let rulesBecause: string | null = null;
@@ -169,7 +221,7 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
       try {
         await ctx.ai.charge(user, "setup");
       } catch (error) {
-        if (!(error instanceof AiLimitError)) throw error;
+        if (!(error instanceof AiLimitError) || body.modelOnly) throw error;
         rulesBecause = error.message;
       }
     }
@@ -179,17 +231,16 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Countries by name, for the trip setup "where" box. */
-  app.get("/countries", async (req) => {
-    ctx.user(req);
+  app.get("/countries", { config: { access: "user" } }, async (req) => {
     const { q } = ctx.parse(z.object({ q: z.string().max(60).default("") }), req.query);
     return repos.setup.countries(q);
   });
 
   /** Trip, members and routes with summary stats (and a checks level for the badge). */
-  app.get("/trips/:id", async (req): Promise<TripDetail> => {
+  app.get("/trips/:id", { config: { access: { trip: "viewer" } } }, async (req): Promise<TripDetail> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.trip(user, id, "viewer");
+    const { role } = ctx.granted(req);
     const [trip, members, routeIds] = await Promise.all([
       repos.trips.get(id),
       repos.trips.members(id),
@@ -201,10 +252,9 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
     return { trip, role, members: namesFor(user, members), routes };
   });
 
-  app.patch("/trips/:id", async (req) => {
+  app.patch("/trips/:id", { config: { access: { trip: "owner" } } }, async (req) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "owner");
     const { homeCityCode, ...patch } = ctx.parse(patchTripBody, req.body);
     let home: { code: string; lat: number; lon: number } | null | undefined = undefined;
     if (homeCityCode === null) home = null;
@@ -243,10 +293,9 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
    * An owner deletes the trip for everyone, with everything in it. It can't be undone (archiving is the gentle
    * way to put a trip away). The demo's trip can't be deleted: the demo sign-in opens it.
    */
-  app.delete("/trips/:id", async (req, reply) => {
+  app.delete("/trips/:id", { config: { access: { trip: "owner" } } }, async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "owner");
     if (config.DEMO_TRIP_ID && id === config.DEMO_TRIP_ID) throw badRequest("This is the demo's trip, so it can't be deleted. Archive it instead.");
     await deleteTrip({ repos, files: ctx.files }, id, req.log);
     // Anyone with it open is sent back to their trips.
@@ -255,10 +304,9 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Owner changes a member's role. */
-  app.put("/trips/:id/members/:userId", { config: { needsAccount: true } }, async (req) => {
+  app.put("/trips/:id/members/:userId", { config: { needsAccount: true, access: { trip: "owner" } } }, async (req) => {
     const user = ctx.user(req);
     const { id, userId } = ctx.parse(idParams.extend({ userId: z.string().min(1) }), req.params);
-    await guards.trip(user, id, "owner");
     const { role } = ctx.parse(z.object({ role: roleSchema }), req.body);
     if (userId === user.id && role !== "owner") throw badRequest("Owners cannot demote themselves");
     const member = await repos.access.tripRole(id, userId);
@@ -272,11 +320,12 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
    * The owner removes a member, or any member leaves (their own id).
    * A trip always keeps at least one owner.
    */
-  app.delete("/trips/:id/members/:userId", async (req) => {
+  app.delete("/trips/:id/members/:userId", { config: { access: { trip: "viewer" } } }, async (req) => {
     const user = ctx.user(req);
     const { id, userId } = ctx.parse(idParams.extend({ userId: z.string().min(1) }), req.params);
     const leaving = userId === user.id;
-    await guards.trip(user, id, leaving ? "viewer" : "owner");
+    // Any Member may leave. Only an owner removes someone else.
+    if (!leaving) await guards.trip(user, id, "owner");
     const members = await repos.trips.members(id);
     const target = members.find((m) => m.id === userId);
     if (!target) throw notFound("Member");
@@ -290,10 +339,9 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
 
   // --- invites ---------------------------------------------------------------
 
-  app.post("/trips/:id/invites", { config: { needsAccount: true } }, async (req, reply): Promise<Invite> => {
+  app.post("/trips/:id/invites", { config: { needsAccount: true, access: { trip: "owner" } } }, async (req, reply): Promise<Invite> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "owner");
     const body = ctx.parse(createInviteBody, req.body);
     const token = newToken();
     const expiresAt = new Date(Date.now() + body.expiresInDays * 86_400_000).toISOString();
@@ -303,7 +351,7 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Public preview so the invite page can show the trip name before sign-in. */
-  app.get("/invites/:token", async (req): Promise<InvitePreview> => {
+  app.get("/invites/:token", { config: { access: "public" } }, async (req): Promise<InvitePreview> => {
     const { token } = ctx.parse(z.object({ token: z.string().min(8) }), req.params);
     const invite = await repos.trips.getInvite(token);
     if (!invite) throw notFound("Invite");
@@ -311,7 +359,7 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** A few ideas to vote on before signing up. The votes stay in the browser until the invite is accepted. */
-  app.get("/invites/:token/ideas", async (req): Promise<InviteIdea[]> => {
+  app.get("/invites/:token/ideas", { config: { access: "public" } }, async (req): Promise<InviteIdea[]> => {
     const { token } = ctx.parse(z.object({ token: z.string().min(8) }), req.params);
     const invite = await repos.trips.getInvite(token);
     if (!invite) throw notFound("Invite");
@@ -319,7 +367,7 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
     return repos.votes.inviteIdeas(token);
   });
 
-  app.post("/invites/:token/accept", { config: { needsAccount: true } }, async (req) => {
+  app.post("/invites/:token/accept", { config: { needsAccount: true, access: { own: "the invite token" } } }, async (req) => {
     const user = ctx.user(req);
     const { token } = ctx.parse(z.object({ token: z.string().min(8) }), req.params);
     const { votes } = ctx.parse(acceptInviteBody, req.body);
@@ -345,10 +393,10 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
   // --- routes in a trip --------------------------------------------------------
 
   /** New empty route, or a duplicate of { fromRouteId }. */
-  app.post("/trips/:id/routes", async (req, reply): Promise<RouteView> => {
+  app.post("/trips/:id/routes", { config: { access: { trip: "editor" } } }, async (req, reply): Promise<RouteView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.trip(user, id, "editor");
+    const { role } = ctx.granted(req);
     const body = ctx.parse(createRouteBody, req.body);
     let routeId: string;
     if (body.fromRouteId) {
@@ -365,10 +413,11 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Two routes side by side: shared and unique cities, nights per country, activities gained or lost. */
-  app.get("/compare", async (req): Promise<CompareResult> => {
+  app.get("/compare", { config: { access: { route: "viewer", from: "query.a" } } }, async (req): Promise<CompareResult> => {
     const user = ctx.user(req);
     const { a, b } = ctx.parse(compareQuery, req.query);
-    const [ga, gb] = await Promise.all([guards.route(user, a, "viewer"), guards.route(user, b, "viewer")]);
+    const ga = ctx.granted(req);
+    const gb = await guards.route(user, b, "viewer");
     const [viewA, viewB, cities, nightsA, nightsB] = await Promise.all([
       routeView(a, ga.role, user),
       routeView(b, gb.role, user),

@@ -1,36 +1,21 @@
 import { expect, test } from "@playwright/test";
+import { answerQuestions } from "./plan";
 
 /**
- * Guests (spec feature 2): "Plan a trip" with no account, set the trip up, then sign up (local sign-in here) and
- * keep it. The taste quiz (feature 6) is offered before setup; "Not now" skips it.
+ * Guests (spec feature 2): answer the questions on the welcome page, go on without an account to the trip that is
+ * already being planned, then sign up (local sign-in here) and keep it.
  */
 test.describe.configure({ mode: "serial" });
 
 test("a guest plans a trip, gets a draft, and keeps it by signing up", async ({ page }) => {
   await page.goto("/");
-  // Planning without an account is offered under the first question.
   await page.getByTestId("welcome-start").click();
+  await answerQuestions(page, { places: ["Tokyo"], start: "2027-04-01", homeBy: "2027-04-05" });
+  await page.getByRole("button", { name: "Last: your trip" }).click();
   await page.getByTestId("plan-a-trip").click();
+
+  await expect(page).toHaveURL(/\/setup$/, { timeout: 20_000 });
   await expect(page.getByTestId("guest-banner")).toContainText("planning as a guest");
-
-  // A guest starts with no trips, so the wizard is open.
-  await page.getByLabel("Trip name").fill("Guest weekend");
-  await page.getByLabel("Starts").fill("2027-04-01");
-  await page.getByLabel("Home by (optional)").fill("2027-04-05");
-  await page.getByRole("button", { name: "Next: Where" }).click();
-  const where = page.getByRole("combobox", { name: "Places you want to go" });
-  await where.fill("Tokyo");
-  await expect(page.getByRole("option", { name: /Tokyo/ }).first()).toBeVisible();
-  await where.press("Enter");
-  await page.getByRole("button", { name: "Skip to review" }).click();
-  await page.getByRole("button", { name: "Create trip and set it up" }).click();
-
-  // The taste quiz comes first for a guest; it can wait.
-  const quiz = page.getByTestId("taste-quiz");
-  await expect(quiz).toBeVisible();
-  await quiz.getByTestId("taste-not-now").click();
-
-  await expect(page).toHaveURL(/\/setup$/);
   await expect(page.getByTestId("setup-result")).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("setup-stops")).toContainText("Tokyo");
 
@@ -43,22 +28,26 @@ test("a guest plans a trip, gets a draft, and keeps it by signing up", async ({ 
   await expect(page.getByTestId("guest-banner")).toHaveCount(0);
 
   await page.goto("/");
-  await expect(page.getByTestId("next-departure").filter({ hasText: "Guest weekend" })).toBeVisible();
-  await expect(page.getByTestId("next-departure").filter({ hasText: "Guest weekend" })).toContainText("owner");
+  await expect(page.getByTestId("next-departure").filter({ hasText: "Tokyo trip" })).toBeVisible();
+  await expect(page.getByTestId("next-departure").filter({ hasText: "Tokyo trip" })).toContainText("owner");
+
+  // It opens with the mouse resting on the card's bottom edge, which lifts away from the pointer.
+  const card = page.getByTestId("next-departure").filter({ hasText: "Tokyo trip" });
+  await card.scrollIntoViewIfNeeded();
+  const box = (await card.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height - 1);
+  await card.getByTestId("open-trip").click();
+  await expect(page).toHaveURL(/\/trips\/[^/]+$/);
 });
 
 test("a guest is asked to sign up before inviting anyone", async ({ page }) => {
   await page.goto("/");
-  // Planning without an account is offered under the first question.
   await page.getByTestId("welcome-start").click();
+  await answerQuestions(page, { places: ["Osaka"], start: "2027-05-01" });
+  await page.getByRole("button", { name: "Last: your trip" }).click();
   await page.getByTestId("plan-a-trip").click();
-  await page.getByLabel("Trip name").fill("Solo guest trip");
-  await page.getByLabel("Starts").fill("2027-05-01");
-  await page.getByRole("button", { name: "Next: Where" }).click();
-  await page.getByRole("button", { name: "Skip to review" }).click();
-  await page.getByRole("checkbox", { name: /Let Gadaboo set it up/ }).uncheck();
-  await page.getByRole("button", { name: "Create trip", exact: true }).click();
-  await page.waitForURL(/\/trips\/[^/]+$/);
+  await expect(page.getByTestId("setup-result")).toBeVisible({ timeout: 60_000 });
+  await page.goto(page.url().replace(/\/setup$/, ""));
 
   await page.getByRole("button", { name: "Create link" }).click();
   const sheet = page.getByTestId("sign-up-sheet");

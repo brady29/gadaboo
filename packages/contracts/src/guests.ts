@@ -11,11 +11,13 @@ export const guestSignInBody = z.object({
   /** The version of the terms named beside the button they pressed to start; without it they are asked once inside. */
   agreed: termsVersion.optional(),
 });
+export type GuestSignInBody = z.input<typeof guestSignInBody>;
 
 /** POST /auth/claim, sent with the new account's token: the guest token whose trips move to it. */
 export const claimBody = z.object({
   guestToken: z.string().min(20).max(4096),
 });
+export type ClaimBody = z.input<typeof claimBody>;
 
 /** What POST /auth/claim moved to the account. */
 export interface ClaimResult {

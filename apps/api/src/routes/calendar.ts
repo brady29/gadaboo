@@ -23,7 +23,7 @@ export const hashFeedToken = (token: string) => createHash("sha256").update(toke
  * itself, so membership and role are checked again on every fetch.
  */
 export function calendarRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { repos, guards, config } = ctx;
+  const { repos, config } = ctx;
 
   /** The API's public address: PUBLIC_API_URL, or the address this request came in on (behind a proxy, trustProxy is on). */
   const publicBase = (req: FastifyRequest) => (config.PUBLIC_API_URL ?? `${req.protocol}://${req.host}`).replace(/\/+$/, "");
@@ -40,10 +40,10 @@ export function calendarRoutes(app: FastifyInstance, ctx: AppContext) {
   };
 
   /** Whether I have a feed for this trip and what it includes. Never the token. */
-  app.get("/trips/:id/calendar", { config: { needsAccount: true } }, async (req): Promise<CalendarFeedStatus> => {
+  app.get("/trips/:id/calendar", { config: { needsAccount: true, access: { trip: "viewer" } } }, async (req): Promise<CalendarFeedStatus> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.trip(user, id, "viewer");
+    const { role } = ctx.granted(req);
     const feed = await repos.calendar.get(user.id, id);
     return {
       enabled: feed !== null,
@@ -54,10 +54,10 @@ export function calendarRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Create my feed, or make a new link (the old one stops working). */
-  app.post("/trips/:id/calendar", { config: { needsAccount: true } }, async (req, reply): Promise<CalendarFeedLink> => {
+  app.post("/trips/:id/calendar", { config: { needsAccount: true, access: { trip: "viewer" } } }, async (req, reply): Promise<CalendarFeedLink> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.trip(user, id, "viewer");
+    const { role } = ctx.granted(req);
     const body = ctx.parse(calendarFeedBody, req.body);
     const includePrivate = body.includePrivate === true;
     if (includePrivate && !hasRole(role, "editor")) throw forbidden("Only editors can include booking references");
@@ -68,10 +68,9 @@ export function calendarRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Turn my feed off. */
-  app.delete("/trips/:id/calendar", { config: { needsAccount: true } }, async (req, reply) => {
+  app.delete("/trips/:id/calendar", { config: { needsAccount: true, access: { trip: "viewer" } } }, async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "viewer");
     await repos.calendar.remove(user.id, id);
     reply.status(204);
   });
@@ -80,7 +79,7 @@ export function calendarRoutes(app: FastifyInstance, ctx: AppContext) {
    * The feed. No sign-in: the token in the path is the credential. Unknown,
    * rotated and revoked tokens all get the same bare 404.
    */
-  app.get("/cal/:file", async (req, reply) => {
+  app.get("/cal/:file", { config: { access: "public" } }, async (req, reply) => {
     const { file } = ctx.parse(fileParams, req.params);
     const match = FEED_FILE.exec(file);
     if (!match) throw notFound("Calendar");

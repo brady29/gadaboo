@@ -89,13 +89,16 @@ export class User {
     const started = Date.now();
     let ok = true;
     let error: string | undefined;
+    /** Playwright's whole message: what it waited for and what was in the way. */
+    let detail = "";
     await base.step(title, async () => {
       try {
         await action?.();
         await this.settle();
       } catch (e) {
         ok = false;
-        error = firstLine(e instanceof Error ? e.message : String(e));
+        detail = (e instanceof Error ? e.message : String(e)).replace(ANSI, "");
+        error = firstLine(detail);
       }
     });
     const ms = Date.now() - started;
@@ -112,7 +115,7 @@ export class User {
     if (!ok && opts.required) {
       this.stopped = true;
       // The rest of the journey depends on this step, so the journey stops here (and counts as failed).
-      throw new Error(`"${title}" couldn't be done, so the journey stopped: ${error}`);
+      throw new Error(`"${title}" couldn't be done, so the journey stopped: ${detail}`);
     }
     return ok;
   }
@@ -186,9 +189,9 @@ export class User {
     await page.waitForTimeout(500);
   }
 
-  /** Sign in as the read-only demo visitor, from the welcome page, as a person would. */
+  /** Sign in as the read-only demo visitor, from the account card, where the welcome page offers it. */
   async signInDemo() {
-    await this.page.goto("/");
+    await this.page.goto("/#sign-in");
     await this.page.getByRole("button", { name: WAY_IN.demo }).filter({ visible: true }).first().click();
     // Signed in once the app has stored its token; some screens keep a demo button around afterwards.
     await expect
@@ -200,7 +203,7 @@ export class User {
   /** Local runs only: sign in with a name through the local sign-in form. */
   async signInLocal(name: string) {
     if (!target.canWrite) throw new Error("Local sign-in only exists on a local run");
-    await this.page.goto("/");
+    await this.page.goto("/#sign-in");
     await this.page.getByLabel(WAY_IN.name).fill(name);
     await this.page.getByRole("button", { name: WAY_IN.signIn }).last().click();
     await expect(this.page.getByLabel(WAY_IN.name)).toHaveCount(0, { timeout: 20_000 });

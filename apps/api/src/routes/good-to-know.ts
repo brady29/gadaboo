@@ -10,12 +10,11 @@ const idParams = z.object({ id: z.string().min(1) });
 
 /** Facts about where the route goes (seed/country-facts.json), and Google's rating of a place when it is set up. */
 export function goodToKnowRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { repos, guards } = ctx;
+  const { repos } = ctx;
 
-  app.get("/routes/:id/good-to-know", async (req): Promise<GoodToKnowView> => {
-    const user = ctx.user(req);
+  app.get("/routes/:id/good-to-know", { config: { access: { route: "viewer" } } }, async (req): Promise<GoodToKnowView> => {
     const { id } = ctx.parse(idParams, req.params);
-    const { role, tripId } = await guards.route(user, id, "viewer");
+    const { role, tripId } = ctx.granted(req);
     const [stored, home] = await Promise.all([repos.routes.load(id), repos.trips.home(tripId)]);
     if (!stored) throw notFound("Route");
     const homePlugs = home?.iso ? ctx.countries.facts(home.iso).plugs : [];
@@ -45,10 +44,10 @@ export function goodToKnowRoutes(app: FastifyInstance, ctx: AppContext) {
     return n <= (user.guest ? 5 : 30);
   }
 
-  app.get("/activities/:id/rating", async (req, reply): Promise<PlaceRatingView> => {
+  app.get("/activities/:id/rating", { config: { access: { activity: "viewer" } } }, async (req, reply): Promise<PlaceRatingView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { tripId } = await guards.activity(user, id, "viewer");
+    const { tripId } = ctx.granted(req);
     // Never kept: not here, not by the browser.
     reply.header("cache-control", "no-store");
     // Anyone on the internet can be the demo, and each lookup costs money.

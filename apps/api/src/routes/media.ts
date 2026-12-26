@@ -10,10 +10,8 @@ const idParams = z.object({ id: z.string().min(1) });
  * asks for the cards it is about to show). Any member, the demo account too.
  */
 export function mediaRoutes(app: FastifyInstance, ctx: AppContext) {
-  app.get("/trips/:id/media", async (req, reply): Promise<MediaResponse> => {
-    const user = ctx.user(req);
+  app.get("/trips/:id/media", { config: { access: { trip: "viewer" } } }, async (req, reply): Promise<MediaResponse> => {
     const { id } = ctx.parse(idParams, req.params);
-    await ctx.guards.trip(user, id, "viewer");
     const { ids } = ctx.parse(mediaQuery, req.query);
     // Cached on the device for an hour: the same cards come round again as people swipe back and forth.
     reply.header("cache-control", "private, max-age=3600");

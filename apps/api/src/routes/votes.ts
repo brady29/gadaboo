@@ -26,7 +26,6 @@ import type { AuthUser } from "../auth";
 import { namesFor } from "../demo";
 import { badRequest, forbidden, notFound, versionConflict } from "../errors";
 import { createDayDrafts } from "../services/day-draft";
-import { buildRouteView } from "../services/route-view";
 import { MemberActionError } from "../services/members";
 import { createVoteRounds } from "../services/vote-rounds";
 
@@ -34,7 +33,7 @@ const idParams = z.object({ id: z.string().min(1) });
 
 /** Deciding as a group: finishing a vote, deadlines and nudges, the day draft, polls, and private budget limits. */
 export function voteRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { repos, guards } = ctx;
+  const { repos } = ctx;
   const drafts = createDayDrafts(repos);
   const rounds = createVoteRounds({
     repos,
@@ -65,19 +64,19 @@ export function voteRoutes(app: FastifyInstance, ctx: AppContext) {
     };
   }
 
-  app.get("/trips/:id/votes", async (req): Promise<VotesView> => {
+  app.get("/trips/:id/votes", { config: { access: { trip: "viewer" } } }, async (req): Promise<VotesView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.trip(user, id, "viewer");
+    const { role } = ctx.granted(req);
     // Whoever opens the trip after a deadline ends it. The demo account changes nothing, not even this.
     if (!user.isDemo) await rounds.settle(id);
     return votesView(id, user, role);
   });
 
-  app.put("/trips/:id/votes/done", async (req): Promise<VotesView> => {
+  app.put("/trips/:id/votes/done", { config: { access: { trip: "viewer" } } }, async (req): Promise<VotesView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.trip(user, id, "viewer");
+    const { role } = ctx.granted(req);
     const { done } = ctx.parse(voteDoneBody, req.body);
     await repos.votes.setDone(id, user.id, done);
     ctx.notify(id, { kind: "votes" }, user.id);
@@ -85,10 +84,10 @@ export function voteRoutes(app: FastifyInstance, ctx: AppContext) {
     return votesView(id, user, role);
   });
 
-  app.post("/trips/:id/votes/round", async (req): Promise<VotesView> => {
+  app.post("/trips/:id/votes/round", { config: { access: { trip: "editor" } } }, async (req): Promise<VotesView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.trip(user, id, "editor");
+    const { role } = ctx.granted(req);
     const { hours } = ctx.parse(voteRoundBody, req.body);
     const endsAt = new Date(Date.now() + hours * 3_600_000).toISOString();
     await repos.votes.startRound(id, user.id, endsAt);
@@ -102,10 +101,10 @@ export function voteRoutes(app: FastifyInstance, ctx: AppContext) {
     return votesView(id, user, role);
   });
 
-  app.delete("/trips/:id/votes/round", async (req): Promise<VotesView> => {
+  app.delete("/trips/:id/votes/round", { config: { access: { trip: "editor" } } }, async (req): Promise<VotesView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.trip(user, id, "editor");
+    const { role } = ctx.granted(req);
     await repos.votes.stopRound(id);
     ctx.notify(id, { kind: "votes" }, user.id);
     return votesView(id, user, role);
@@ -124,10 +123,9 @@ export function voteRoutes(app: FastifyInstance, ctx: AppContext) {
   }
 
   /** Nudges members who haven't finished voting, at most once a day each. */
-  app.post("/trips/:id/votes/remind", { config: { needsAccount: true } }, async (req): Promise<{ sent: number; already: number; unreachable: number }> => {
+  app.post("/trips/:id/votes/remind", { config: { access: { trip: "editor" }, needsAccount: true } }, async (req): Promise<{ sent: number; already: number; unreachable: number }> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "editor");
     const { memberId } = ctx.parse(voteRemindBody, req.body);
     const [progress, trip] = await Promise.all([repos.votes.progress(id), repos.trips.get(id)]);
     const waiting = progress.filter((m) => !m.done && m.id !== user.id && (!memberId || m.id === memberId));
@@ -144,47 +142,38 @@ export function voteRoutes(app: FastifyInstance, ctx: AppContext) {
 
   const optionsOf = (o: { pace?: DayDraftView["pace"]; fill?: boolean; yes: string[]; no: string[] }) => ({ ...(o.pace ? { pace: o.pace } : {}), fill: o.fill ?? true, dayTrips: o.yes, noDayTrips: o.no });
 
-  async function routeView(routeId: string, role: Role): Promise<RouteView> {
-    const stored = await repos.routes.load(routeId);
-    if (!stored) throw notFound("Route");
-    return buildRouteView(stored, role);
-  }
-
   /** What the votes would make of the route's days. Nothing is written. */
-  app.get("/routes/:id/day-draft", async (req): Promise<DayDraftView> => {
+  app.get("/routes/:id/day-draft", { config: { access: { route: "viewer" } } }, async (req): Promise<DayDraftView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.route(user, id, "viewer");
     const found = await drafts.preview(id, optionsOf(ctx.parse(dayDraftQuery, req.query)), user.id);
     if (!found) throw notFound("Route");
     return found.draft;
   });
 
-  app.put("/routes/:id/day-draft", async (req): Promise<DayDraftResult> => {
+  app.put("/routes/:id/day-draft", { config: { access: { route: "editor" } } }, async (req): Promise<DayDraftResult> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role, tripId } = await guards.route(user, id, "editor");
+    const { tripId } = ctx.granted(req);
     const body = ctx.parse(dayDraftBody, req.body);
     const draft = await drafts.apply(id, body.version, optionsOf(body), user.id);
     if (!draft) throw notFound("Route");
     ctx.notify(tripId, { kind: "route", routeId: id }, user.id);
-    return { draft, view: await routeView(id, role) };
+    return { draft, view: await ctx.routeEdits.view(user, id) };
   });
 
   /** Takes back what the draft did, except what someone has changed since. */
-  app.delete("/routes/:id/day-draft", async (req): Promise<RouteView> => {
+  app.delete("/routes/:id/day-draft", { config: { access: { route: "editor" } } }, async (req): Promise<RouteView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role, tripId } = await guards.route(user, id, "editor");
+    const { tripId } = ctx.granted(req);
     if ((await repos.routes.clearDraft(id)) == null) throw versionConflict();
     ctx.notify(tripId, { kind: "route", routeId: id }, user.id);
-    return routeView(id, role);
+    return ctx.routeEdits.view(user, id);
   });
 
-  app.get("/routes/:id/rain-swaps", async (req): Promise<RainSwapView[]> => {
-    const user = ctx.user(req);
+  app.get("/routes/:id/rain-swaps", { config: { access: { route: "viewer" } } }, async (req): Promise<RainSwapView[]> => {
     const { id } = ctx.parse(idParams, req.params);
-    await guards.route(user, id, "viewer");
     const swaps = await drafts.rainSwaps(id);
     if (!swaps) throw notFound("Route");
     return swaps;
@@ -223,17 +212,17 @@ export function voteRoutes(app: FastifyInstance, ctx: AppContext) {
     return { tripId, people: people.length, options, canEdit: hasRole(role, "editor"), isOwner: role === "owner" };
   }
 
-  app.get("/trips/:id/polls", async (req): Promise<PollsView> => {
+  app.get("/trips/:id/polls", { config: { access: { trip: "viewer" } } }, async (req): Promise<PollsView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.trip(user, id, "viewer");
+    const { role } = ctx.granted(req);
     return pollsView(id, user, role);
   });
 
-  app.post("/trips/:id/polls", async (req, reply): Promise<PollsView> => {
+  app.post("/trips/:id/polls", { config: { access: { trip: "editor" } } }, async (req, reply): Promise<PollsView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.trip(user, id, "editor");
+    const { role } = ctx.granted(req);
     const body = ctx.parse(pollOptionBody, req.body);
     if (body.poll === "dates") {
       if (body.to < body.from) throw badRequest("The last day can't be before the first.");
@@ -255,7 +244,7 @@ export function voteRoutes(app: FastifyInstance, ctx: AppContext) {
     return found as typeof found & { role: Role };
   }
 
-  app.put("/poll-options/:id/answer", async (req): Promise<PollsView> => {
+  app.put("/poll-options/:id/answer", { config: { access: { own: "role on the option's trip" } } }, async (req): Promise<PollsView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const option = await guardOption(user, id, "viewer");
@@ -265,7 +254,7 @@ export function voteRoutes(app: FastifyInstance, ctx: AppContext) {
     return pollsView(option.tripId, user, option.role);
   });
 
-  app.delete("/poll-options/:id", async (req): Promise<PollsView> => {
+  app.delete("/poll-options/:id", { config: { access: { own: "role on the option's trip" } } }, async (req): Promise<PollsView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const option = await guardOption(user, id, "editor");
@@ -275,7 +264,7 @@ export function voteRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Settles on an option: the trip takes the dates (the owner's call), or the place joins the current route. */
-  app.post("/poll-options/:id/choose", async (req): Promise<{ tripId: string; routeId: string | null }> => {
+  app.post("/poll-options/:id/choose", { config: { access: { own: "role on the option's trip" } } }, async (req): Promise<{ tripId: string; routeId: string | null }> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const option = await guardOption(user, id, "editor");
@@ -322,17 +311,15 @@ export function voteRoutes(app: FastifyInstance, ctx: AppContext) {
     };
   }
 
-  app.get("/trips/:id/budget-limit", async (req): Promise<BudgetLimitView> => {
+  app.get("/trips/:id/budget-limit", { config: { access: { trip: "viewer" } } }, async (req): Promise<BudgetLimitView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "viewer");
     return budgetView(id, user);
   });
 
-  app.put("/trips/:id/budget-limit", async (req): Promise<BudgetLimitView> => {
+  app.put("/trips/:id/budget-limit", { config: { access: { trip: "viewer" } } }, async (req): Promise<BudgetLimitView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "viewer");
     const { amountCad } = ctx.parse(budgetLimitBody, req.body);
     await repos.votes.setBudget(id, user.id, amountCad);
     // No name on it: only that the number of answers changed.

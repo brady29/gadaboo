@@ -1,8 +1,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { passportTable, ruleForPassports, type CountryFacts, type CountryFactsFile, type PassportFile, type PassportTable, type VisaRule } from "@gadaboo/rules";
-import type { AuthUser } from "../auth";
 import type { Repositories, StoredRoute } from "../repositories";
+
+/** Whose passports to use. An `AuthUser` fits. */
+export interface Viewer {
+  id: string;
+  isDemo?: boolean;
+  inProcess?: boolean;
+}
 
 /**
  * Entry rules for the person looking (seed/passports.json for passports other than the hand-checked Canadian ones) and
@@ -14,8 +20,8 @@ import type { Repositories, StoredRoute } from "../repositories";
  */
 export interface CountryData {
   /** The stored route with each country's entry rule swapped for the viewer's own passports. */
-  forViewer(stored: StoredRoute, viewer: AuthUser): Promise<StoredRoute>;
-  passports(viewer: AuthUser): Promise<string[]>;
+  forViewer(stored: StoredRoute, viewer: Viewer): Promise<StoredRoute>;
+  passports(viewer: Viewer): Promise<string[]>;
   facts(iso: string): CountryFacts;
   source: Pick<CountryFactsFile, "checkedOn" | "sources">;
   /** Passport countries the rules know. */
@@ -30,7 +36,7 @@ export function createCountryData(repos: Pick<Repositories, "profiles">, seedDir
   const table: PassportTable = passportTable(read<PassportFile>("passports.json", { name: "", licence: "", url: "", updatedOn: "", destinations: "", passports: {} }));
   const file = read<CountryFactsFile>("country-facts.json", { checkedOn: "", sources: [], countries: {} });
 
-  const passports = async (viewer: AuthUser) => (viewer.isDemo || viewer.inProcess ? [] : (await repos.profiles.get(viewer.id)).passports);
+  const passports = async (viewer: Viewer) => (viewer.isDemo || viewer.inProcess ? [] : (await repos.profiles.get(viewer.id)).passports);
 
   return {
     passports,

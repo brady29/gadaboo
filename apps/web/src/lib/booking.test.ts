@@ -1,6 +1,6 @@
 import type { BookingRecord } from "@gadaboo/contracts";
 import { describe, expect, it } from "vitest";
-import { bookedLabel, bookedRecord, checkoutRequest, offerPrice, offersPath, readCheckoutMessage, type BookTarget } from "./booking";
+import { bookedLabel, bookedRecord, checkoutRequest, offerPrice, readCheckoutMessage, type BookTarget } from "./booking";
 
 const activity: BookTarget = { kind: "activity", tripId: "t1", activityId: "a 1", stopId: "s1", title: "Fort", date: "2027-04-11" };
 const stay: BookTarget = { kind: "stay", tripId: "t1", stopId: "s1", hotelId: "h1", title: "Hotel" };
@@ -30,12 +30,6 @@ const record = (over: Partial<BookingRecord>): BookingRecord => ({
 });
 
 describe("booking requests", () => {
-  it("asks for an activity's offers for the day and group, and a stay's for the group", () => {
-    expect(offersPath(activity, 2)).toBe("/activities/a%201/offers?people=2&date=2027-04-11");
-    expect(offersPath({ ...activity, date: null }, 3)).toBe("/activities/a%201/offers?people=3");
-    expect(offersPath(stay, 4)).toBe("/stops/s1/stays/h1/offers?people=4");
-  });
-
   it("builds the checkout request the API expects", () => {
     expect(checkoutRequest(activity, "o1", 2)).toEqual({ kind: "activity", activityId: "a 1", stopId: "s1", offerId: "o1", people: 2, date: "2027-04-11" });
     expect(checkoutRequest({ ...activity, date: null }, "o1", 2)).not.toHaveProperty("date");

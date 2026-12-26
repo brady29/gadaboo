@@ -1,6 +1,6 @@
 "use client";
 
-import type { BudgetLimitView, City, PollAnswer, PollOptionView, PollsView, TripDetail, VotesView } from "@gadaboo/contracts";
+import { endpoints, type BudgetLimitView, type City, type PollAnswer, type PollOptionView, type PollsView, type TripDetail, type VotesView } from "@gadaboo/contracts";
 import { addDays, shortDate } from "@gadaboo/rules";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
@@ -9,7 +9,7 @@ import { useConfirm } from "@/components/confirm";
 import { CheckIcon } from "@/components/icons";
 import { useToast } from "@/components/toast";
 import { Button, ButtonLink, Input, Label } from "@/components/ui";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import { useAuth } from "@/lib/auth";
 import { useAddOption, useAnswerOption, useBudgetLimit, useChooseOption, usePolls, useRemoveOption, useSetBudgetLimit, useVoteDone, useVoteRemind, useVoteRound, useVotes } from "@/lib/group";
 import { refreshAfter } from "@/lib/query-keys";
@@ -271,7 +271,7 @@ function Limit({ tripId, trip, view, isOwner, readOnly }: { tripId: string; trip
   const toast = useToast();
   const [amount, setAmount] = useState(view.mine == null ? "" : String(view.mine));
   const use = useMutation({
-    mutationFn: (budgetPerPerson: number) => api(`/trips/${tripId}`, { method: "PATCH", body: { budgetPerPerson } }),
+    mutationFn: (budgetPerPerson: number) => call(endpoints.trips.update, { params: { id: tripId }, body: { budgetPerPerson } }),
     onSuccess: () => {
       refreshAfter(qc, { kind: "trip", tripId });
       toast("That's the trip's budget now. The Budget page measures the plan against it.", "ok");

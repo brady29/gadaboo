@@ -19,12 +19,11 @@ const idParams = z.object({ id: z.string().min(1) });
  * Also how to pay back the people you owe.
  */
 export function expenseReadingRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { repos, guards } = ctx;
+  const { repos } = ctx;
 
   async function read<T>(req: FastifyRequest, work: (image: ExpenseImage, at: { tripId: string; currency: string; user: AuthUser }) => Promise<T>): Promise<T> {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "editor");
     if (!ctx.expenseReader) throw new AppError(503, "unavailable", "Reading pictures needs the AI, which isn't set up here. You can still type it in.");
     const { files } = await readUploads(req, UPLOAD_RULES.expenseImage);
     const image = files[0];
@@ -38,7 +37,7 @@ export function expenseReadingRoutes(app: FastifyInstance, ctx: AppContext) {
       throw error;
     }
   }
-  const options = { bodyLimit: uploadBodyLimit(UPLOAD_RULES.expenseImage), config: { demoMessage: "The demo can't read pictures" } };
+  const options = { bodyLimit: uploadBodyLimit(UPLOAD_RULES.expenseImage), config: { access: { trip: "editor" }, demoMessage: "The demo can't read pictures" } } as const;
 
   multipartScope(app, (scope) => {
     scope.post("/trips/:id/expenses/read-statement", options, (req): Promise<StatementReading> =>
@@ -55,10 +54,9 @@ export function expenseReadingRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** How to pay the people this member owes when the group settles up now. Nobody else's details, not even that they exist. */
-  app.get("/trips/:id/pay-details", async (req, reply): Promise<PayDetailsView> => {
+  app.get("/trips/:id/pay-details", { config: { access: { trip: "viewer" } } }, async (req, reply): Promise<PayDetailsView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "viewer");
     reply.header("cache-control", "private, no-store");
     if (user.isDemo || user.inProcess) return { people: [] };
     const [members, settings, expenses] = await Promise.all([repos.trips.members(id), repos.expenses.settings(id), repos.expenses.list(id)]);

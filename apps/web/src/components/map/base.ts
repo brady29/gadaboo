@@ -54,10 +54,21 @@ export const MAP_FONT = ["Noto Sans Regular"];
 
 export const reducedMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
+/** True once this page has had a WebGL context: every map asks, and one yes is enough. */
+let webglWorks = false;
+
+/**
+ * Whether the browser can draw a map. The context it tries is given up again: a browser keeps only so many, and takes
+ * the oldest away (from a map on screen) to make room for another.
+ */
 export function webglAvailable(): boolean {
+  if (webglWorks) return true;
   try {
     const c = document.createElement("canvas");
-    return Boolean(c.getContext("webgl2") ?? c.getContext("webgl"));
+    const gl = (c.getContext("webgl2") ?? c.getContext("webgl")) as WebGLRenderingContext | null;
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    webglWorks = Boolean(gl);
+    return webglWorks;
   } catch {
     return false;
   }

@@ -1,7 +1,7 @@
 "use client";
 
 import { DietFlags } from "@/components/taste-quiz";
-import { hasRole, MUST_DOS_PER_CITY, type ActivityPage, type LibraryActivity, type MediaItem, type RouteView } from "@gadaboo/contracts";
+import { endpoints, hasRole, MUST_DOS_PER_CITY, type ActivityPage, type LibraryActivity, type MediaItem, type RouteView } from "@gadaboo/contracts";
 import { isFixedDate, shortDate, whenLabel } from "@gadaboo/rules";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -13,7 +13,7 @@ import { StarIcon, VetoIcon, XIcon } from "@/components/icons";
 import { Flaps, RequireAuth } from "@/components/shell";
 import { hasSound, MediaCredit, MediaProgress, SoundButton, SwipeMedia, TapWindow, type ClipSound } from "@/components/swipe-media";
 import { Button, ErrorNote, Spinner } from "@/components/ui";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import { useAuth } from "@/lib/auth";
 import { useDialogFocus } from "@/lib/focus";
 import { dragMedia, swipeMedia, useMedia } from "@/lib/media";
@@ -43,9 +43,7 @@ const BEST: Record<string, string> = { morning: "Best in the morning", afternoon
 
 /** Ideas this member hasn't voted on yet, across the whole trip or in one city. */
 function fetchPage(tripId: string, city: string | null, offset: number): Promise<ActivityPage> {
-  const qs = new URLSearchParams({ unvoted: "true", limit: String(PAGE), offset: String(offset), sort: "relevance" });
-  if (city) qs.set("city", city);
-  return api<ActivityPage>(`/trips/${tripId}/activities/page?${qs}`);
+  return call(endpoints.activities.page, { params: { id: tripId }, query: { unvoted: true, limit: PAGE, offset, sort: "relevance", city: city || undefined } });
 }
 
 function Chip({ children }: { children: React.ReactNode }) {

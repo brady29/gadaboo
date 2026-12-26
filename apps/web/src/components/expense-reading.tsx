@@ -1,10 +1,10 @@
 "use client";
 
-import { acceptAttribute, EXPENSE_IMAGE, type LedgerView, type ReceiptReading, type StatementReading } from "@gadaboo/contracts";
+import { acceptAttribute, endpoints, EXPENSE_IMAGE, type AnswerOf, type LedgerView } from "@gadaboo/contracts";
 import { CURRENCIES, EXPENSE_CATEGORIES, EXPENSE_CATEGORY_LABEL, formatMoney, type ExpenseCategory } from "@gadaboo/rules";
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState, type ReactNode } from "react";
-import { upload } from "@/lib/api";
+import { callUpload } from "@/lib/call";
 import { startingRate, useFxRates, type useLedgerWrite } from "@/lib/expenses";
 import { useDialogFocus } from "@/lib/focus";
 import { resizeImage } from "@/lib/image-resize";
@@ -18,12 +18,12 @@ import { Button, ErrorNote, Input, Label, Select, Spinner } from "./ui";
 type Write = ReturnType<typeof useLedgerWrite>;
 
 /** Sends one picture to be read. Nothing is saved, and the picture isn't kept. */
-function useReading<T>(tripId: string, what: "read-statement" | "read-receipt") {
+function useReading<E extends typeof endpoints.expenses.readStatement | typeof endpoints.expenses.readReceipt>(tripId: string, endpoint: E) {
   return useMutation({
-    mutationFn: async (file: File) => {
+    mutationFn: async (file: File): Promise<AnswerOf<E>> => {
       const form = new FormData();
       form.set("file", await resizeImage(file));
-      return upload<T>(`/trips/${tripId}/expenses/${what}`, form);
+      return callUpload<typeof endpoints.expenses.readStatement | typeof endpoints.expenses.readReceipt>(endpoint, { params: { id: tripId }, body: form });
     },
   });
 }
@@ -116,7 +116,7 @@ function PeoplePicks({ legend, people, value, onChange }: { legend: string; peop
 export function StatementImport({ tripId, view, me, write, onClose }: { tripId: string; view: LedgerView; me: string | undefined; write: Write; onClose: () => void }) {
   const toast = useToast();
   const fx = useFxRates().data;
-  const read = useReading<StatementReading>(tripId, "read-statement");
+  const read = useReading(tripId, endpoints.expenses.readStatement);
   const everyone = view.people.map((p) => p.id);
   const [rows, setRows] = useState<RowDraft[] | null>(null);
   const [skipped, setSkipped] = useState(0);
@@ -244,7 +244,7 @@ export function StatementImport({ tripId, view, me, write, onClose }: { tripId: 
 export function ReceiptSplit({ tripId, view, me, write, onClose }: { tripId: string; view: LedgerView; me: string | undefined; write: Write; onClose: () => void }) {
   const toast = useToast();
   const fx = useFxRates().data;
-  const read = useReading<ReceiptReading>(tripId, "read-receipt");
+  const read = useReading(tripId, endpoints.expenses.readReceipt);
   const everyone = view.people.map((p) => p.id);
   const nextId = useRef(100);
   const [ref] = useState(newRef);

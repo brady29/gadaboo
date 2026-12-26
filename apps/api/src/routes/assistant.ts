@@ -27,30 +27,29 @@ const DEMO_PROPOSAL_MESSAGE = "The demo account is read-only, so it can't apply 
 const JSON_LIMIT = 64 * 1024;
 
 export function assistantRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { config, guards, assistant } = ctx;
+  const { config, assistant } = ctx;
   const chatOn = config.CHAT === "on";
   const allowed = parseWebOrigins(config.WEB_ORIGIN);
 
   /** My thread on this trip, and whether I can ask. */
-  app.get("/trips/:id/assistant", async (req): Promise<AssistantThread> => {
+  app.get("/trips/:id/assistant", { config: { access: { trip: "viewer" } } }, async (req): Promise<AssistantThread> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.trip(user, id, "viewer");
+    const { role } = ctx.granted(req);
     return assistant.thread(user, id, role);
   });
 
   /**
-   * Apply one of my suggested changes: the normal API request(s), made as me.
+   * Apply one of my suggested changes: its Member actions, made as me.
    * If the route changed since it was suggested, it becomes stale and this
    * answers 409 with "The plan changed; ask again."
    */
   app.post(
     "/trips/:id/assistant/proposals/:proposalId/apply",
-    { config: { demoMessage: DEMO_PROPOSAL_MESSAGE } },
+    { config: { demoMessage: DEMO_PROPOSAL_MESSAGE, access: { trip: "editor" } } },
     async (req): Promise<AssistantProposalResult> => {
       const user = ctx.user(req);
       const { id, proposalId } = ctx.parse(proposalParams, req.params);
-      await guards.trip(user, id, "editor");
       const proposal = await assistant.applyProposal(user, id, proposalId);
       if (proposal.status === "stale") throw new AppError(409, "version_conflict", proposal.note ?? PROPOSAL_STALE_MESSAGE, { proposal });
       return { proposal };
@@ -60,29 +59,26 @@ export function assistantRoutes(app: FastifyInstance, ctx: AppContext) {
   /** Dismiss one of my suggested changes. */
   app.post(
     "/trips/:id/assistant/proposals/:proposalId/dismiss",
-    { config: { demoMessage: DEMO_PROPOSAL_MESSAGE } },
+    { config: { demoMessage: DEMO_PROPOSAL_MESSAGE, access: { trip: "editor" } } },
     async (req): Promise<AssistantProposalResult> => {
       const user = ctx.user(req);
       const { id, proposalId } = ctx.parse(proposalParams, req.params);
-      await guards.trip(user, id, "editor");
       return { proposal: await assistant.dismissProposal(user, id, proposalId) };
     },
   );
 
   /** My own agent settings: "Ask me first" turns every change into a card to approve. */
-  app.put("/trips/:id/assistant/settings", { config: { demoMessage: DEMO_PROPOSAL_MESSAGE } }, async (req): Promise<AssistantSettings> => {
+  app.put("/trips/:id/assistant/settings", { config: { demoMessage: DEMO_PROPOSAL_MESSAGE, access: { trip: "viewer" } } }, async (req): Promise<AssistantSettings> => {
     const user = ctx.user(req);
-    const { id } = ctx.parse(idParams, req.params);
     const { askFirst } = ctx.parse(assistantSettingsBody, req.body);
-    const { role } = await guards.trip(user, id, "viewer");
+    const { role } = ctx.granted(req);
     return assistant.settings(user, role, askFirst);
   });
 
   /** Clears my thread (today's question count stays). */
-  app.delete("/trips/:id/assistant", { config: { demoMessage: DEMO_MESSAGE } }, async (req, reply) => {
+  app.delete("/trips/:id/assistant", { config: { demoMessage: DEMO_MESSAGE, access: { trip: "viewer" } } }, async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "viewer");
     await assistant.clear(user, id);
     reply.status(204);
   });
@@ -101,7 +97,7 @@ export function assistantRoutes(app: FastifyInstance, ctx: AppContext) {
     scope.post(
       "/trips/:id/assistant",
       {
-        config: { demoMessage: DEMO_MESSAGE },
+        config: { demoMessage: DEMO_MESSAGE, access: { trip: "viewer" } },
         bodyLimit: uploadBodyLimit(UPLOAD_RULES.assistant),
         onRequest: async (req) => {
           const multipart = String(req.headers["content-type"] ?? "").toLowerCase().startsWith("multipart/");
@@ -112,7 +108,7 @@ export function assistantRoutes(app: FastifyInstance, ctx: AppContext) {
         const user = ctx.user(req);
         const { id } = ctx.parse(idParams, req.params);
         if (!assistant.enabled) throw new AppError(503, "unavailable", "The trip assistant is turned off here.");
-        const { role } = await guards.trip(user, id, "viewer");
+        const { role } = ctx.granted(req);
 
         let message = "";
         let clip: InlineMedia | null = null;

@@ -1,5 +1,6 @@
 import type { ArriveMode, Budget, DraftMark, TripShape, TripEstimate, Check, CheckLevel, EventCheck, PlaceStatus, VisaRule, VisaSummary, When } from "@gadaboo/rules";
 import type { BestTime, GoodFor, PriceLevel } from "./catalogue";
+import type { BookingProviderInfo } from "./checkout";
 import type { Leg, StopStay } from "./explorer";
 import type { Cover } from "./media";
 import type { Role } from "./schemas";
@@ -58,6 +59,27 @@ export interface Me {
   passports?: string[];
   /** The currency they want estimates shown in; null follows the browser's language. */
   displayCurrency?: string | null;
+}
+
+/** GET /auth/config: the ways to sign in here, and which optional parts are on. */
+export interface AuthConfig {
+  devLogin: boolean;
+  demo: boolean;
+  external: boolean;
+  /** Booking links go through the API's /go/ redirect, which adds affiliate parameters (AFFILIATES_JSON). */
+  affiliates?: boolean;
+  /** "Plan a trip" without an account (spec feature 2). */
+  guests?: boolean;
+  /** Cloudflare Turnstile's site key, when the API checks guests with it. */
+  turnstileSiteKey?: string | null;
+  /** "Start from a link or a screenshot" (spec feature 5). */
+  seed?: boolean;
+  /** Google's rating can be looked up when a place is opened (GOOGLE_PLACES_API_KEY). */
+  ratings?: boolean;
+  /** The booking provider (feature 3, step 2): Book buttons show only when there is one. */
+  booking?: BookingProviderInfo | null;
+  /** Where people's own email addresses live (username@this); null or missing when this deployment gives none. */
+  inboxDomain?: string | null;
 }
 
 export interface AuthToken {

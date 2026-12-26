@@ -1,20 +1,11 @@
 "use client";
 
-import type {
-  AdminGuidesView,
-  GuideBody,
-  GuidePatchBody,
-  GuideReviewBody,
-  GuideSummary,
-  GuideView,
-  TripGuidesView,
-  WikivoyageCity,
-  WriteUpResult,
-} from "@gadaboo/contracts";
+import { endpoints, type GuideBody, type GuidePatchBody, type GuideReviewBody, type GuideSummary } from "@gadaboo/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/components/toast";
-import { api, ApiError } from "./api";
+import { ApiError } from "./api";
 import { useAuth } from "./auth";
+import { call } from "./call";
 import { useRoute, useTrip } from "./queries";
 import { keys } from "./query-keys";
 
@@ -27,7 +18,7 @@ export function useTripGuides(tripId: string, city?: string) {
   const ready = useAuth().status === "signedIn";
   return useQuery({
     queryKey: keys.guides.trip(tripId, city),
-    queryFn: () => api<TripGuidesView>(`/trips/${tripId}/guides${city ? `?city=${encodeURIComponent(city)}` : ""}`),
+    queryFn: () => call(endpoints.guides.forTrip, { params: { id: tripId }, query: { city: city || undefined } }),
     enabled: ready && Boolean(tripId),
     staleTime: 60_000,
   });
@@ -36,7 +27,7 @@ export function useTripGuides(tripId: string, city?: string) {
 /** One guide. Works signed out too, for public guides. */
 export function useGuide(id: string) {
   const { status } = useAuth();
-  return useQuery({ queryKey: keys.guides.one(id), queryFn: () => api<GuideView>(`/guides/${id}`), enabled: Boolean(id) && status !== "loading" });
+  return useQuery({ queryKey: keys.guides.one(id), queryFn: () => call(endpoints.guides.get, { params: { id } }), enabled: Boolean(id) && status !== "loading" });
 }
 
 /** A city's See, Eat and Get around from Wikivoyage; null when Gadaboo has none for it. */
@@ -46,7 +37,7 @@ export function useWikivoyage(cityCode: string) {
     queryKey: keys.guides.wikivoyage(cityCode),
     queryFn: async () => {
       try {
-        return await api<WikivoyageCity>(`/cities/${encodeURIComponent(cityCode)}/wikivoyage`);
+        return await call(endpoints.guides.wikivoyage, { params: { code: cityCode } });
       } catch (e) {
         if (e instanceof ApiError && e.status === 404) return null;
         throw e;
@@ -60,7 +51,7 @@ export function useWikivoyage(cityCode: string) {
 
 export function useAdminGuides() {
   const ready = useAuth().status === "signedIn";
-  return useQuery({ queryKey: keys.guides.admin, queryFn: () => api<AdminGuidesView>("/admin/guides"), enabled: ready, retry: false });
+  return useQuery({ queryKey: keys.guides.admin, queryFn: () => call(endpoints.guides.admin), enabled: ready, retry: false });
 }
 
 export function useGuideActions() {
@@ -70,30 +61,30 @@ export function useGuideActions() {
   const refresh = () => qc.invalidateQueries({ queryKey: keys.all.guides });
   return {
     create: useMutation({
-      mutationFn: ({ tripId, body }: { tripId: string; body: GuideBody }) => api<GuideView>(`/trips/${tripId}/guides`, { method: "POST", body }),
+      mutationFn: ({ tripId, body }: { tripId: string; body: GuideBody }) => call(endpoints.guides.create, { params: { id: tripId }, body }),
       onSuccess: (g) => qc.setQueryData(keys.guides.one(g.id), g),
       onSettled: refresh,
       onError,
     }),
     patch: useMutation({
-      mutationFn: ({ id, body }: { id: string; body: GuidePatchBody }) => api<GuideView>(`/guides/${id}`, { method: "PATCH", body }),
+      mutationFn: ({ id, body }: { id: string; body: GuidePatchBody }) => call(endpoints.guides.update, { params: { id }, body }),
       onSuccess: (g) => qc.setQueryData(keys.guides.one(g.id), g),
       onSettled: refresh,
       onError,
     }),
-    remove: useMutation({ mutationFn: (id: string) => api<void>(`/guides/${id}`, { method: "DELETE" }), onSettled: refresh, onError }),
+    remove: useMutation({ mutationFn: (id: string) => call(endpoints.guides.remove, { params: { id } }), onSettled: refresh, onError }),
     report: useMutation({
-      mutationFn: ({ id, reason }: { id: string; reason: string }) => api<{ reported: boolean }>(`/guides/${id}/report`, { method: "POST", body: { reason } }),
+      mutationFn: ({ id, reason }: { id: string; reason: string }) => call(endpoints.guides.report, { params: { id }, body: { reason } }),
       onSuccess: () => toast("Thanks. Gadaboo will take a look."),
       onError,
     }),
     review: useMutation({
-      mutationFn: ({ id, body }: { id: string; body: GuideReviewBody }) => api<GuideView>(`/admin/guides/${id}/review`, { method: "POST", body }),
+      mutationFn: ({ id, body }: { id: string; body: GuideReviewBody }) => call(endpoints.guides.review, { params: { id }, body }),
       onSettled: refresh,
       onError,
     }),
     writeUp: useMutation({
-      mutationFn: (tripId: string) => api<WriteUpResult>(`/trips/${tripId}/guides/write-up`, { method: "POST" }),
+      mutationFn: (tripId: string) => call(endpoints.guides.writeUp, { params: { id: tripId } }),
       onSettled: refresh,
       onError,
     }),

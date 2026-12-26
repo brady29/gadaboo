@@ -166,6 +166,7 @@ describe("shared expenses", () => {
     const stranger = await signIn(h.app, "Stranger");
     expect((await stranger.api.get(`/trips/${TRIP}/expenses`)).status).toBe(404);
     expect((await stranger.api.patch(`/expenses/${someone.id}`, { title: "x", version: 0 })).status).toBe(404);
+    expect((await stranger.api.del(`/expenses/${someone.id}`)).body.error.message).toBe("Expense not found");
     expect((await client(h.app).get(`/trips/${TRIP}/expenses`)).status).toBe(401);
   });
 

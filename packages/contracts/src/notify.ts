@@ -127,12 +127,14 @@ export type NativePushBody = z.infer<typeof nativePushBody>;
 
 /** POST /me/push-subscriptions: a browser's subscription, or the native app's device token. */
 export const pushRegisterBody = z.union([nativePushBody, pushSubscriptionBody]);
+export type PushRegisterBody = z.input<typeof pushRegisterBody>;
 
 /** How a native device token is stored, in the place a browser's endpoint goes ("fcm:<token>"). */
 export const nativeEndpoint = (kind: NativePushKind, token: string) => `${kind}:${token}`;
 
 /** DELETE /me/push-subscriptions: forget this device (a browser by its endpoint, the native app by its token). */
 export const pushUnsubscribeBody = z.union([nativePushBody, z.object({ endpoint: z.string().url().max(1000) })]);
+export type PushUnsubscribeBody = z.input<typeof pushUnsubscribeBody>;
 
 export interface PushPublicKey {
   /** The server's VAPID public key, or null when web push isn't set up here. */

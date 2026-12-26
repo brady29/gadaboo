@@ -108,9 +108,13 @@ backup into live data. To bring production back from a backup:
 
    It applies the schema, rebuilds every node and relationship and checks the
    counts against the file.
-3. Point the API at it: set `FALKORDB_GRAPH=gadaboo_restored` on the
-   `trippr-api` service (and the jobs) and deploy. The old graph stays as it was
-   until you delete it with `GRAPH.DELETE gadaboo`.
+3. Point the API at it: set the repository variable
+   `FALKORDB_GRAPH=gadaboo_restored` and deploy. The jobs keep their own
+   settings, so set it on each one too:
+   `gcloud run jobs update JOB --region us-central1 --update-env-vars FALKORDB_GRAPH=gadaboo_restored`.
+   Running `scripts/setup-ops-jobs.sh` again clears it from its jobs. The old
+   graph stays as it was until you delete it with `GRAPH.DELETE` and its name
+   (`trippr` unless `FALKORDB_GRAPH` was set).
 4. Run the load job for place vectors.
 
 To restore a disk snapshot instead (the VM itself is gone), create a disk from
@@ -179,6 +183,10 @@ and by email to members who switch it on there, through Postmark when
 `POSTMARK_SERVER_TOKEN` (a secret) and `REMINDERS_FROM_EMAIL` (a sender
 signature in Postmark) are set.
 
+The API needs both as well, to offer the email switch and to email other
+notices. Set the repository variables `POSTMARK_SECRET` (the secret's name) and
+`REMINDERS_FROM_EMAIL`, then deploy.
+
 The job also ends voting deadlines that have passed on trips nobody has opened
 since, and drafts their days from the votes. Opening the trip does the same
 straight away, so a deadline is at most a day late.
@@ -246,8 +254,8 @@ card crops the photo. No key is needed: anonymous use allows 100 searches a minu
 read from its response headers on 2026-12-05). Cloud Run shares its outgoing addresses with other projects, so that
 allowance can run out; when Openverse says to slow down the API stops asking for the time it names, and the cards
 it missed are tried again the next day. `OPENVERSE=off` turns it off. To give the app its own allowance, register an
-application with Openverse and set `OPENVERSE_CLIENT_ID` and `OPENVERSE_CLIENT_SECRET` (the secret is a secret; the
-deploy does not map these yet). Cards looked up before this source existed are topped up with one Openverse search
+application with Openverse, put its secret in Secret Manager, and set the repository variables `OPENVERSE_CLIENT_ID`
+and `OPENVERSE_CLIENT_SECRET_NAME` (the secret's name). The deploy passes both or neither. Cards looked up before this source existed are topped up with one Openverse search
 each, the next time somebody sees them; nothing else about them is looked up again.
 
 **How many cards have photos.** The Data page (`/data`) shows, of the ideas looked up so far, how many have a photo or
@@ -360,7 +368,7 @@ the reminders job after a week).
 4. Add the same two secrets to the reminders job (section 5) so the digest can
    go by push.
 
-`VAPID_SUBJECT` (an `https:` address or `mailto:`) tells push services who
+`VAPID_SUBJECT` (a repository variable, an `https:` address or `mailto:`) tells push services who
 runs the server; it defaults to `PUBLIC_WEB_URL` when that is https. Locally,
 put the two keys in `.env`; push works on `http://localhost`, but not on other
 plain http addresses.
@@ -440,7 +448,9 @@ model request is counted for spend.
 
 Every feature asks one Model (`src/ai`): the feature says what it wants, and an adapter talks to one provider.
 `AI_PROVIDER=gemini` (Vertex AI or `GEMINI_API_KEY`) or `AI_PROVIDER=anthropic` (`ANTHROPIC_API_KEY`, model
-`CLAUDE_MODEL`, default `claude-opus-5-5`). Unset, it is Gemini when set up, otherwise Claude with a key. Both
+`CLAUDE_MODEL`, default `claude-opus-5-5`). Unset, it is Gemini when set up, otherwise Claude with a key. In
+production, set the repository variables `AI_PROVIDER`, `CLAUDE_MODEL` and `ANTHROPIC_API_KEY_SECRET_NAME` (the name of
+the Secret Manager secret holding the key). Both
 adapters pass the same contract test (`test/ai-adapter-contract.test.ts`). On Claude, web grounding is the web
 search tool, reading pages is web fetch, and map grounding and voice clips aren't available (each is reported once
 and left out). To compare the providers on the agent eval, run `pnpm eval:agent` once with each setting.
@@ -468,7 +478,9 @@ plan by itself. A suggestion counts as one agent turn in the AI budget.
 Set `OTEL_EXPORTER_OTLP_ENDPOINT` (OTLP over HTTP) to turn on tracing; put a backend's key in
 `OTEL_EXPORTER_OTLP_HEADERS` (for example `Authorization=Basic ...` for Grafana Cloud, `x-honeycomb-team=...` for
 Honeycomb, or Langfuse's OTLP endpoint with its keys). `OTEL_TRACES_SAMPLER_ARG` keeps a share of traces (default
-all). Unset, the SDK is never loaded.
+all). Unset, the SDK is never loaded. In production, set the repository variables `OTEL_EXPORTER_OTLP_ENDPOINT` and
+`OTEL_TRACES_SAMPLER_ARG`, and put the headers in a Secret Manager secret named by
+`OTEL_EXPORTER_OTLP_HEADERS_SECRET_NAME`.
 
 One trace per request: the request's span (named by its route pattern, with `x-trace-id` on the response), each
 Cypher query under it, and for AI an `invoke_agent <feature>` span with a `chat <model>` span per round (provider,
@@ -646,13 +658,21 @@ other local tokens.
   expenses (as the ledger merge does), taste quiz, saved places, price watches, chat position, bookings, calendar
   links and settings move to the account, and the guest is deleted. `apps/api/src/repositories/ownership.ts` lists
   what belongs to a person and to a trip. Sending it again is harmless.
+- **Trips started before sign-up.** Answering the last question on the welcome page makes a guest account, the trip
+  and its plan in the background, and the new account claims them (`apps/web/src/lib/early-trip.ts`). So everyone who
+  gets that far counts as a guest: against `AI_GUESTS_PER_IP`, the guests' share of the AI budget, and the cleanup
+  below if they never sign up. With guests off, or over `AI_GUESTS_PER_IP`, nothing is started early and the trip is made
+  after sign-up. Over the guests' AI limits the trip is made but not planned (the page sends `modelOnly`, so the API
+  refuses instead of using the rules), and the setup page plans it on the new account's own allowance.
+  A plan still running when its guest is claimed carries on as the new account (`Trip.claimedFrom` and
+  `Trip.claimedBy`, kept only until that plan ends, or until the next one starts if it was cut off).
 - **Cleanup.** The daily reminders job (section 5) deletes guests not seen for 30 days, with the trips only they
   are on; the run's summary counts them as `guestsDeleted`. The web's banner warns from day 20. A dry run
   (`--dry-run`) only logs them.
 
 ## 14. The taste quiz
 
-A one-minute quiz after sign-up, after accepting an invite and for guests before trip setup (spec feature 6),
+A one-minute quiz offered after sign-up and after accepting an invite (spec feature 6),
 editable under "Your taste" on `/me`. Stored as `User.tasteJson` (`GET` and `PUT /me/taste`).
 
 - **Persona line.** Written by Gemini (`TASTE_MODEL`, one short call, at most 3 a minute per person, skipped when
@@ -728,7 +748,8 @@ HTTP v1 call, so wiring it means getting an OAuth token for the service account 
 `https://www.googleapis.com/auth/firebase.messaging`) and sending that request.
 
 - `FCM_SERVICE_ACCOUNT` (a secret): the Firebase service account's JSON key, with the Firebase Cloud Messaging API
-  Admin role. Keep it in Secret Manager as `trippr-fcm-service-account` and map it in the deploy like the VAPID keys.
+  Admin role. Keep it in Secret Manager as `trippr-fcm-service-account` and set the repository variable
+  `FCM_SERVICE_ACCOUNT_SECRET_NAME=trippr-fcm-service-account`.
   The API checks it has `project_id`, `client_email` and `private_key` at start and refuses to start otherwise.
 
 ### Reaching Gadaboo from China
@@ -747,7 +768,7 @@ the `gadaboo.ca` domain as `api.gadaboo.ca`, so there's one domain to worry abou
    Application Load Balancer with a serverless NEG, which also works in regions without domain mappings). Google
    gives the DNS records to add.
 2. Add those records at the `gadaboo.ca` DNS host. Nothing in this repo changes DNS; that is a manual step.
-3. Set `PUBLIC_API_URL=https://api.gadaboo.ca` on the API (calendar feed links), and the web app's
+3. Set the repository variable `PUBLIC_API_URL=https://api.gadaboo.ca` (calendar feed links) and deploy the API. Set
    `NEXT_PUBLIC_API_URL=https://api.gadaboo.ca` in Vercel, then redeploy the web app.
 4. Add `https://gadaboo.ca` to the API's `WEB_ORIGIN` if it isn't there, and test again from the checker.
 
@@ -758,8 +779,8 @@ non-Google host, which is out of scope here.
 ## 17. Starting a trip from a link or a screenshot
 
 "Start from a link or a screenshot" on the landing page (and `/start`) reads a TikTok, an Instagram post, a YouTube
-link, a pasted list, a screenshot or a PDF itinerary, then opens the new-trip wizard with the cities, a name, notes
-and the places filled in (spec feature 5). Someone signed out starts as a guest first.
+link, a pasted list, a screenshot or a PDF itinerary, then opens the new trip's questions (`/new?seed=1`) with
+the cities filled in; the name and notes go on the trip, and the places become ideas once it is planned (spec feature 5). Someone signed out starts as a guest first.
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -1024,3 +1045,50 @@ Overture's public release list (a few hundred bytes, no key) at most once a day 
 - **"Newer release out".** Run the data pipeline and load the new bundle. The page doesn't do that itself.
 - **Turning it off.** `DATA_RELEASES=off` (the default when `NODE_ENV=test`); the page then says newer releases aren't
   being checked for.
+
+## 26. Changing a setting in production
+
+Set a repository variable (GitHub → Settings → Secrets and variables → Actions → Variables) and deploy. A setting set
+by hand on Cloud Run is wiped by the next deploy, because `deploy.yml` replaces the whole list. An unset variable leaves
+the setting on its default.
+
+The variable has the setting's own name unless the setting is a secret. For a secret, put the value in Secret Manager,
+give the API's service account `roles/secretmanager.secretAccessor` on it, and set the variable to the secret's name.
+The deploy fails if that secret doesn't exist.
+
+These are the settings with no setup steps of their own, or with steps in the section named. The top of `deploy.yml`
+lists every variable.
+
+| Setting | Repository variable | What it does |
+|---|---|---|
+| `AI_PROVIDER` | `AI_PROVIDER` | `gemini` or `anthropic` (section 9) |
+| `ANTHROPIC_API_KEY` (a secret) | `ANTHROPIC_API_KEY_SECRET_NAME` | The key for Claude (section 9) |
+| `CLAUDE_MODEL` | `CLAUDE_MODEL` | The Claude model (section 9) |
+| `AI_DAILY_BUDGET_USD` | `AI_DAILY_BUDGET_USD` | US dollars a day, 15 by default. Guests are paused past 80%, and members are never stopped by it (section 9) |
+| `AGENT_DIRECT_CHANGES` | `AGENT_DIRECT_CHANGES` | `off` makes every change by the agent a card to apply |
+| `SEED` | `SEED` | `off` stops starting a trip from a link or a screenshot (section 17) |
+| `INBOX_LOOKUP` | `INBOX_LOOKUP` | `off` stops looking up the place behind each inbox link |
+| `INBOX_LINK_PREVIEWS` | `INBOX_LINK_PREVIEWS` | `false` stops looking up the titles of TikTok and YouTube links |
+| `PICKS` | `PICKS` | `off` stops adding picks to a trip's ideas ([picks.md](picks.md)) |
+| `IDEAS` | `IDEAS` | `off` stops looking up ideas for cities outside the catalogue ([world-data.md](world-data.md)) |
+| `MEDIA` | `MEDIA` | `off` stops photo and clip lookups (section 6) |
+| `OPENVERSE` | `OPENVERSE` | `off` stops photo searches on Openverse (section 6) |
+| `OPENVERSE_CLIENT_ID` | `OPENVERSE_CLIENT_ID` | The Openverse app's id, passed only with its secret (section 6) |
+| `OPENVERSE_CLIENT_SECRET` (a secret) | `OPENVERSE_CLIENT_SECRET_NAME` | The Openverse app's secret, passed only with its id (section 6) |
+| `CLIMATE` | `CLIMATE` | `off` stops looking up a stop's usual weather (section 6) |
+| `NEARBY_WEATHER` | `NEARBY_WEATHER` | `off` ranks "Near you now" without the forecast (section 6) |
+| `FX_RATES` | `FX_RATES` | `off` uses the built-in exchange rates in place of the Bank of Canada's |
+| `DATA_RELEASES` | `DATA_RELEASES` | `off` stops checking for a newer Overture release (section 20) |
+| `VAPID_SUBJECT` | `VAPID_SUBJECT` | Who push services can contact (section 7) |
+| `REMINDERS_FROM_EMAIL` | `REMINDERS_FROM_EMAIL` | Who notices by email come from. Needs `POSTMARK_SECRET` too (section 5) |
+| `FCM_SERVICE_ACCOUNT` (a secret) | `FCM_SERVICE_ACCOUNT_SECRET_NAME` | The key for push to the native app (section 16) |
+| `TRAVELPAYOUTS_TOKEN` (a secret) | `TRAVELPAYOUTS_TOKEN_SECRET_NAME` | With `FLIGHT_PRICES_ENABLED=true`, the API shows flight prices. The flight snapshot job needs the token too, from `scripts/setup-ops-jobs.sh` |
+| `PUBLIC_API_URL` | `PUBLIC_API_URL` | The API's address when it has its own domain (section 16) |
+| `FALKORDB_GRAPH` | `FALKORDB_GRAPH` | The graph the API reads, `trippr` by default (section 3) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `OTEL_EXPORTER_OTLP_ENDPOINT` | Where traces go (section 9) |
+| `OTEL_TRACES_SAMPLER_ARG` | `OTEL_TRACES_SAMPLER_ARG` | The share of requests traced (section 9) |
+| `OTEL_EXPORTER_OTLP_HEADERS` (a secret) | `OTEL_EXPORTER_OTLP_HEADERS_SECRET_NAME` | The tracing backend's key (section 9) |
+
+The rest stay on their defaults in production. `apps/api/test/settings-unit.test.ts` gives the reason for each, and it
+fails when a new setting is neither passed nor given a reason. The Cloud Run jobs have settings of their own, set by
+`scripts/setup-ops-jobs.sh`, and a deploy changes only their image.

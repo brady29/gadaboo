@@ -17,7 +17,7 @@ export function funnelRoutes(app: FastifyInstance, ctx: AppContext) {
   const { repos } = ctx;
   const admins = new Set(ctx.config.ADMIN_USER_IDS);
 
-  app.post("/funnel", async (req, reply) => {
+  app.post("/funnel", { config: { access: "public" } }, async (req, reply) => {
     const { step } = ctx.parse(funnelBody, req.body);
     await countStep(repos, req, step);
     reply.status(204);
@@ -41,7 +41,7 @@ export function funnelRoutes(app: FastifyInstance, ctx: AppContext) {
     } else if (route === "PUT /activities/:id/vote" && (req.body as { value?: number } | null)?.value) await friendVoted(req, user.id, (req.params as { id: string }).id);
   });
 
-  app.get("/admin/funnel", async (req): Promise<FunnelView> => {
+  app.get("/admin/funnel", { config: { access: { own: "Gadaboo's admins" } } }, async (req): Promise<FunnelView> => {
     const user = ctx.user(req);
     if (user.isDemo || !admins.has(user.id)) throw forbidden("Only Gadaboo's admins can see this");
     const { days } = ctx.parse(query, req.query);

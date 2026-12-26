@@ -28,11 +28,11 @@ describe("liked ideas on their way to the trip", () => {
 
   it("vote for what is there and add what isn't", async () => {
     api.mockImplementation(async (path: string, options?: { method?: string }) => {
-      if (!options?.method) return [{ id: "a", title: "Belém Tower", cityCode: "LIS" }];
+      if ((options?.method ?? "GET") === "GET") return [{ id: "a", title: "Belém Tower", cityCode: "LIS" }];
       return { id: "new" };
     });
     await voteForLiked("t1", [tower, fado], [0]);
-    const writes = api.mock.calls.filter(([, o]) => o?.method).map(([path]) => path as string);
+    const writes = api.mock.calls.filter(([, o]) => (o?.method ?? "GET") !== "GET").map(([path]) => path as string);
     expect(writes.some((p) => p.includes("/a/vote"))).toBe(true);
     expect(writes.some((p) => p.includes("/new/vote"))).toBe(true);
   });

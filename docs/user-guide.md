@@ -4,7 +4,7 @@ Gadaboo is a shared planner for group trips. You answer a few questions, Gadaboo
 
 ## 1. Get in
 
-- **New here**: on the welcome page, press **Draft our route**. It asks four quick things, starting with the airport you're based out of, and ends at **Create a free account**. Your first trip opens with those answers filled in. Been here before? **Sign in** is in the menu at the top.
+- **New here**: on the welcome page, press **Draft our route**. It asks five quick things, starting with the airport you're based out of, and Gadaboo starts on the route as soon as you answer the last. Then go on as a guest where that's offered, or press **Create a free account** to keep the trip. Been here before? **Sign in** is in the menu at the top.
 - **Just looking**: **Sample trip**, in the same menu, opens a made-up trip, read-only, with no account. When you're ready, press **Make my own account** on **My trips**.
 - **Joining a friend's trip**: open the invite link they sent you, make an account or sign in on the same page, then press **Join as…**. You land on their trip. A link to one of the trip's pages isn't enough on its own: ask for the invite link.
 
@@ -12,15 +12,15 @@ Every trip you're on, yours or a friend's, is then on **My trips**.
 
 ## 2. Start a trip
 
-On **My trips**, press **Plan a new trip**. A five-step quiz asks:
+On **My trips**, press **Plan a new trip**. It asks five things, over a globe that flies your route as you pick it:
 
-1. **The trip**: a name, the start date, the latest you can be home, and where you fly from (for flight estimates).
-2. **Where**: cities you have in mind, or just a country and let Gadaboo choose. Add what you're into, the pace, and any must-dos on fixed dates (a festival, a match, a wedding).
-3. **Group and budget**: slide to the group size; give a budget per person or for the group, or say it's flexible or you're not sure yet.
-4. **Comfort**: flight cabin, where you sleep, what you eat and what you do. The box underneath shows what a day costs at those levels.
-5. **Review**: check it, then **Create trip and set it up**.
+1. **Based out of**: the airport you fly from, for flight estimates.
+2. **Where to**: one stop or several. Cities you have in mind, or just a country and let Gadaboo choose.
+3. **When**: the day you leave and the latest you can be home. Leave either empty and Gadaboo pencils it in.
+4. **Who's coming**: how many of you there are.
+5. **Comfort**: flight cabin, where you sleep, what you eat and what you do, with what a day costs at those levels.
 
-Only the first step is required: press **Skip to review** whenever you've said enough.
+Only the place is required. Press **Draft our route** and Gadaboo starts planning. What you're into and your pace come from the taste quiz on your own page, and a budget goes on the route's cost panel.
 
 ## 3. Let Gadaboo set it up
 

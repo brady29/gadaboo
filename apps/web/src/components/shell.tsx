@@ -7,7 +7,8 @@ import { useAuth } from "@/lib/auth";
 import { saveDescription } from "@/lib/describe-trip";
 import { alignBoard, flapSequence } from "@/lib/flaps";
 import { usePageTitle } from "@/lib/title";
-import { GuestFinish, PlanATripButton } from "./guest";
+import { GuestAgreement } from "./agreement";
+import { GuestFinish, useEarlyStart } from "./guest";
 import { JoinCard } from "./join";
 import { Spinner } from "./ui";
 
@@ -192,6 +193,7 @@ export function BoardStat({
  */
 export function RequireAuth({ children, compact = false, lead }: { children: ReactNode; compact?: boolean; lead?: ReactNode }) {
   const { status, config } = useAuth();
+  const startEarly = useEarlyStart();
   const path = usePathname();
   const router = useRouter();
   const readTrip = (text: string) => {
@@ -213,9 +215,10 @@ export function RequireAuth({ children, compact = false, lead }: { children: Rea
         )}
         <div className={checking ? "auth-guess" : undefined}>
           <Welcome
-            guest={<PlanATripButton variant="secondary" />}
             guests={config ? Boolean(config.guests) : undefined}
             finish={<GuestFinish />}
+            agreement={<GuestAgreement className="text-xs leading-relaxed text-[#d4d4d4]" />}
+            onAnswered={startEarly}
             onRead={config?.guests && config.seed !== false ? readTrip : undefined}
           >
             {/* Where guests are welcome they start above the card, so it is only the account. */}

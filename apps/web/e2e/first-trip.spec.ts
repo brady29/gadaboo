@@ -1,13 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 import { E2E_API_URL } from "../playwright.config";
+import { answerQuestions } from "./plan";
 
 const japan = { kind: "country", country: { iso: "JP", name: "Japan", cities: 20 } };
 
 /*
- * Straight after sign-up: the welcome page's answers wait on the device (lib/signup-draft). With somewhere to go and
- * a start date ahead (or none, which is pencilled in), My trips makes the first trip from them and opens its setup
- * page, where the planner starts on its own; with too little, the new-trip form opens with them filled in. Guests who
- * answered and pressed "Plan a trip" get the same.
+ * The first trip is started by the last answer on the welcome page, before there is an account (lib/early-trip), and
+ * claimed after sign-up. When that couldn't happen, the answers wait on the device (lib/signup-draft): with somewhere
+ * to go and a start date ahead (or none, which is pencilled in), My trips makes the trip from them then.
  */
 
 const DRAFT_KEY = "trippr.signup-draft";
@@ -37,6 +37,32 @@ async function newAccount(page: Page, name: string, draft: Record<string, unknow
     [token, DRAFT_KEY, JSON.stringify({ ...draft, savedAt: Date.now() })] as const,
   );
 }
+
+test("the trip is being planned before the account exists, and opens once it does", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("welcome-start").click();
+  await answerQuestions(page, { places: ["Tokyo", "Osaka"], start: isoInDays(120), homeBy: isoInDays(134), people: 3, comfort: { Flights: "2" } });
+  const setup = page.waitForRequest((r) => r.method() === "POST" && /\/trips\/[^/]+\/setup$/.test(r.url()));
+  await page.getByRole("button", { name: "Last: your trip" }).click();
+  // Still signed out, on the account step.
+  const early = /\/trips\/([^/]+)\/setup$/.exec((await setup).url())![1]!;
+  await expect(page.getByText("Gadaboo is drafting your route now.")).toBeVisible();
+  expect(await page.evaluate(() => window.localStorage.getItem("trippr.token"))).toBeNull();
+
+  const card = page.getByTestId("welcome-sign-in");
+  await card.getByLabel("What should your group call you?").fill(`Early Trip ${Date.now()}`);
+  await card.getByRole("button", { name: "Get started" }).click();
+  await expect(page).toHaveURL(new RegExp(`/trips/${early}/setup$`), { timeout: 20_000 });
+  await expect(page.getByTestId("setup-result")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("guest-banner")).toHaveCount(0);
+  // One trip, theirs, with the comfort they picked, and nothing left on the device to make another from.
+  const token = await page.evaluate(() => window.localStorage.getItem("trippr.token"));
+  const headers = { authorization: `Bearer ${token}` };
+  expect((await (await page.request.get(`${E2E_API_URL}/trips`, { headers })).json()) as unknown[]).toHaveLength(1);
+  const trip = (await (await page.request.get(`${E2E_API_URL}/trips/${early}`, { headers })).json()) as { role: string; trip: { styleFlight: number; travellers: number } };
+  expect(trip).toMatchObject({ role: "owner", trip: { styleFlight: 2, travellers: 3 } });
+  expect(await page.evaluate((key) => [window.localStorage.getItem(key), window.localStorage.getItem("gadaboo.early-trip")], DRAFT_KEY)).toEqual([null, null]);
+});
 
 test("a new account with enough answers goes straight to Gadaboo planning its first trip", async ({ page }) => {
   await newAccount(page, `First Trip ${Date.now()}`, {
@@ -78,9 +104,8 @@ test("a guest who answered the welcome page gets the first trip planned too, and
     },
     [DRAFT_KEY, JSON.stringify({ home: null, places: [japan], startDate: isoInDays(90), latestReturn: "", travellers: 2, savedAt: Date.now() })] as const,
   );
-  await page.goto("/");
-  // Planning without an account is offered under the first question.
-  await page.getByTestId("welcome-start").click();
+  // Planning without an account is offered on the account step, which a sign-in link opens straight away.
+  await page.goto("/#sign-in");
   await page.getByTestId("plan-a-trip").click();
   await expect(page).toHaveURL(/\/trips\/[^/]+\/setup$/, { timeout: 20_000 });
   await expect(page.getByTestId("setup-result")).toBeVisible({ timeout: 30_000 });
@@ -88,12 +113,18 @@ test("a guest who answered the welcome page gets the first trip planned too, and
   expect(await page.evaluate((key) => window.localStorage.getItem(key), DRAFT_KEY)).toBeNull();
 });
 
-test("a new account without somewhere to go gets the trip form with its answers filled in", async ({ page }) => {
+test("a new account without somewhere to go is offered the questions, with its answers filled in", async ({ page }) => {
   await newAccount(page, `Form First ${Date.now()}`, { home: null, places: [], startDate: isoInDays(120), latestReturn: "", travellers: 2 });
   await page.goto("/");
-  await expect(page.getByTestId("draft-banner")).toBeVisible();
-  await expect(page.getByTestId("first-trip-autoplan")).toHaveCount(0);
-  await expect(page).toHaveURL(/\/$/);
+  await page.getByTestId("first-trip-welcome").getByRole("link", { name: "Plan a trip" }).click();
+  await expect(page).toHaveURL(/\/new$/);
+  await answerQuestions(page, { places: ["Tokyo"] });
+  await page.getByRole("button", { name: "Draft our route" }).click();
+  await expect(page).toHaveURL(/\/trips\/[^/]+\/setup$/, { timeout: 20_000 });
+  const id = /\/trips\/([^/]+)\/setup$/.exec(page.url())![1];
+  const token = await page.evaluate(() => window.localStorage.getItem("trippr.token"));
+  const trip = await page.request.get(`${E2E_API_URL}/trips/${id}`, { headers: { authorization: `Bearer ${token}` } });
+  expect(((await trip.json()) as { trip: { startDate: string } }).trip.startDate).toBe(isoInDays(120));
 });
 
 test("two tabs open on My trips after sign-up make one first trip between them", async ({ browser }) => {
@@ -124,4 +155,20 @@ test("two tabs open on My trips after sign-up make one first trip between them",
   const trips = await first.request.get(`${E2E_API_URL}/trips`, { headers: { authorization: `Bearer ${token}` } });
   expect((await trips.json()) as unknown[]).toHaveLength(1);
   await context.close();
+});
+
+test("a pasted list opens the questions with its cities picked, and makes the trip from them", async ({ page }) => {
+  await page.goto("/start");
+  await page.getByTestId("seed-text").fill("Five days of food in Tokyo and Osaka");
+  await page.getByTestId("seed-text").press("Tab");
+  await page.getByRole("form", { name: "Start from a link or a screenshot" }).locator('button[type="submit"]').click();
+  await expect(page).toHaveURL(/\/new\?seed=1$/, { timeout: 20_000 });
+  await expect(page.getByTestId("seed-banner")).toBeVisible();
+  await page.getByRole("button", { name: "Next: where to" }).click();
+  const picked = page.getByRole("list", { name: "Places picked" });
+  await expect(picked).toContainText("Tokyo");
+  await expect(picked).toContainText("Osaka");
+  for (const next of ["Next: dates", "Next: who's coming", "Next: comfort", "Draft our route"]) await page.getByRole("button", { name: next }).click();
+  await expect(page).toHaveURL(/\/trips\/[^/]+\/setup$/, { timeout: 20_000 });
+  await expect(page.getByTestId("setup-stops")).toContainText("Osaka", { timeout: 60_000 });
 });

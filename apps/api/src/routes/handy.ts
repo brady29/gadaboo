@@ -15,7 +15,7 @@ const MOST = 50;
  * itself (the agent's tools go through those) are refused here too.
  */
 export function handyRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { repos, guards } = ctx;
+  const { repos } = ctx;
 
   async function list(tripId: string, canEdit: boolean): Promise<HandyView> {
     return { items: await repos.handy.list(tripId), canEdit };
@@ -34,19 +34,18 @@ export function handyRoutes(app: FastifyInstance, ctx: AppContext) {
     return { kind: body.kind, label: body.label || null, value: body.value, secret: body.kind === "wifi" ? body.secret || null : null, stopId: body.stopId ?? null };
   }
 
-  app.get("/trips/:id/handy", async (req, reply): Promise<HandyView> => {
+  app.get("/trips/:id/handy", { config: { access: { trip: "viewer" } } }, async (req, reply): Promise<HandyView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.trip(user, id, "viewer");
+    const { role } = ctx.granted(req);
     reply.header("cache-control", "private, no-store");
     if (user.isDemo || user.inProcess) return { items: [], canEdit: false };
     return list(id, hasRole(role, "editor"));
   });
 
-  app.post<{ Body: HandyBody }>("/trips/:id/handy", async (req, reply): Promise<HandyView> => {
+  app.post<{ Body: HandyBody }>("/trips/:id/handy", { config: { access: { trip: "editor" } } }, async (req, reply): Promise<HandyView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "editor");
     const props = await fields(user, id, ctx.parse(handyBody, req.body));
     if ((await repos.handy.list(id)).length >= MOST) throw badRequest(`You can keep up to ${MOST} of these`);
     if (!(await repos.handy.create(id, { id: newId("hn"), ...props, createdBy: user.id, createdAt: nowIso() }))) throw notFound("Trip");
@@ -55,7 +54,7 @@ export function handyRoutes(app: FastifyInstance, ctx: AppContext) {
     return list(id, true);
   });
 
-  app.put<{ Body: HandyBody }>("/handy/:id", async (req): Promise<HandyView> => {
+  app.put<{ Body: HandyBody }>("/handy/:id", { config: { access: { own: "role on the note's trip" } } }, async (req): Promise<HandyView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const tripId = await guardItem(user, id);
@@ -64,7 +63,7 @@ export function handyRoutes(app: FastifyInstance, ctx: AppContext) {
     return list(tripId, true);
   });
 
-  app.delete("/handy/:id", async (req, reply) => {
+  app.delete("/handy/:id", { config: { access: { own: "role on the note's trip" } } }, async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const tripId = await guardItem(user, id);

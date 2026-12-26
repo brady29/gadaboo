@@ -1,4 +1,4 @@
-# 0006. Never cap the group; if we charge, charge the organiser for extras
+# 0007. Never cap the group; if we charge, charge the organiser for extras
 
 **Status:** accepted, 2026-12-25
 

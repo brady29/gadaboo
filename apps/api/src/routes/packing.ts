@@ -57,10 +57,10 @@ export function packingRoutes(app: FastifyInstance, ctx: AppContext) {
     }).filter((s) => !taken.has(s.label.toLowerCase()));
   }
 
-  app.get("/trips/:id/packing", async (req): Promise<PackingView> => {
+  app.get("/trips/:id/packing", { config: { access: { trip: "viewer" } } }, async (req): Promise<PackingView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.trip(user, id, "viewer");
+    const { role } = ctx.granted(req);
     const [items, members] = await Promise.all([repos.packing.list(id, user.id), repos.trips.members(id)]);
     const canEdit = hasRole(role, "editor") && !user.isDemo;
     const suggestions = user.isDemo ? [] : await suggestionsFor(id, items);
@@ -75,7 +75,7 @@ export function packingRoutes(app: FastifyInstance, ctx: AppContext) {
     };
   });
 
-  app.post("/trips/:id/packing", { config: { demoMessage: "The demo can't change packing lists" } }, async (req, reply): Promise<PackingItemView> => {
+  app.post("/trips/:id/packing", { config: { access: { own: "the item's list" }, demoMessage: "The demo can't change packing lists" } }, async (req, reply): Promise<PackingItemView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const body = ctx.parse(packingItemBody, req.body);
@@ -100,7 +100,7 @@ export function packingRoutes(app: FastifyInstance, ctx: AppContext) {
     return created;
   });
 
-  app.patch("/packing/:id", async (req): Promise<PackingItemView> => {
+  app.patch("/packing/:id", { config: { access: { own: "the item's list" } } }, async (req): Promise<PackingItemView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const { item, tripId, role } = await guardItem(user, id);
@@ -118,7 +118,7 @@ export function packingRoutes(app: FastifyInstance, ctx: AppContext) {
     return updated;
   });
 
-  app.post("/packing/:id/check", async (req): Promise<PackingItemView> => {
+  app.post("/packing/:id/check", { config: { access: { own: "the item's list and bringer" } } }, async (req): Promise<PackingItemView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const { item, tripId, role } = await guardItem(user, id);
@@ -130,7 +130,7 @@ export function packingRoutes(app: FastifyInstance, ctx: AppContext) {
     return updated;
   });
 
-  app.delete("/packing/:id", async (req, reply) => {
+  app.delete("/packing/:id", { config: { access: { own: "the item's list" } } }, async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const { item, tripId, role } = await guardItem(user, id);

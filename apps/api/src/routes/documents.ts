@@ -18,7 +18,7 @@ const OFF = "Keeping documents needs file storage, which isn't set up on this se
  * answer 404). The file itself is an Upload in private storage, opened through GET /files/:id, which checks the same.
  */
 export function documentRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { repos, guards } = ctx;
+  const { repos } = ctx;
 
   const toView = (d: StoredDocument, user: AuthUser, role: Role): DocumentView => {
     const mine = d.createdBy === user.id;
@@ -51,10 +51,10 @@ export function documentRoutes(app: FastifyInstance, ctx: AppContext) {
     if (visibility === "everyone") ctx.notify(tripId, { kind: "documents" }, "");
   };
 
-  app.get("/trips/:id/documents", async (req): Promise<DocumentsView> => {
+  app.get("/trips/:id/documents", { config: { access: { trip: "viewer" } } }, async (req): Promise<DocumentsView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.trip(user, id, "viewer");
+    const { role } = ctx.granted(req);
     if (user.isDemo) return { tripId: id, members: [], documents: [], off: "The demo doesn't keep documents." };
     const [members, documents] = await Promise.all([repos.trips.members(id), repos.documents.list(id, user.id)]);
     return {
@@ -68,11 +68,11 @@ export function documentRoutes(app: FastifyInstance, ctx: AppContext) {
   multipartScope(app, (scope) => {
     scope.post(
       "/trips/:id/documents",
-      { bodyLimit: uploadBodyLimit(UPLOAD_RULES.documents), config: { demoMessage: "The demo doesn't keep documents" } },
+      { bodyLimit: uploadBodyLimit(UPLOAD_RULES.documents), config: { access: { trip: "viewer" }, demoMessage: "The demo doesn't keep documents" } },
       async (req, reply): Promise<DocumentView> => {
         const user = ctx.user(req);
         const { id } = ctx.parse(idParams, req.params);
-        const { role } = await guards.trip(user, id, "viewer");
+        const { role } = ctx.granted(req);
         if (!ctx.files) throw new AppError(503, "unavailable", OFF);
         const { files, fields } = await readUploads(req, UPLOAD_RULES.documents);
         const file = files[0];
@@ -116,7 +116,7 @@ export function documentRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Rename it, or change who sees it: only the person who added it. */
-  app.patch("/documents/:id", async (req): Promise<DocumentView> => {
+  app.patch("/documents/:id", { config: { access: { own: "who may see the document" } } }, async (req): Promise<DocumentView> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const { document, tripId, role } = await guardDocument(user, id);
@@ -132,7 +132,7 @@ export function documentRoutes(app: FastifyInstance, ctx: AppContext) {
     return toView(after, user, role);
   });
 
-  app.delete("/documents/:id", async (req, reply) => {
+  app.delete("/documents/:id", { config: { access: { own: "who may see the document" } } }, async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const { document, tripId, role } = await guardDocument(user, id);

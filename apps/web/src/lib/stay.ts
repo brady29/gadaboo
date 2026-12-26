@@ -1,10 +1,10 @@
 "use client";
 
-import type { AreaStay, HotelSuggestionsResponse, StayCellsResponse } from "@gadaboo/contracts";
+import { endpoints } from "@gadaboo/contracts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { api } from "./api";
 import { useAuth } from "./auth";
 import { bboxParam, type Bbox } from "./bbox";
+import { call } from "./call";
 import { keys } from "./query-keys";
 
 const useReady = () => useAuth().status === "signedIn";
@@ -14,7 +14,7 @@ export function useAreaStay(areaId: string, enabled = true) {
   const ready = useReady();
   return useQuery({
     queryKey: keys.stay.area(areaId),
-    queryFn: () => api<AreaStay>(`/areas/${areaId}/stay`),
+    queryFn: () => call(endpoints.stay.area, { params: { id: areaId } }),
     enabled: ready && enabled,
     staleTime: 5 * 60_000,
   });
@@ -25,7 +25,7 @@ export function useHotelSuggestions(areaId: string, enabled: boolean) {
   const ready = useReady();
   return useQuery({
     queryKey: keys.stay.suggestions(areaId),
-    queryFn: () => api<HotelSuggestionsResponse>(`/areas/${areaId}/hotel-suggestions?limit=30`),
+    queryFn: () => call(endpoints.stay.hotelSuggestions, { params: { id: areaId }, query: { limit: 30 } }),
     enabled: ready && enabled,
     staleTime: 5 * 60_000,
   });
@@ -37,7 +37,7 @@ export function useStayCells(tripId: string, bbox: Bbox | null, enabled: boolean
   const param = bbox ? bboxParam(bbox) : "";
   return useQuery({
     queryKey: keys.stay.cells(tripId, param),
-    queryFn: () => api<StayCellsResponse>(`/trips/${tripId}/stay/cells?bbox=${param}&limit=1500`),
+    queryFn: () => call(endpoints.stay.cells, { params: { id: tripId }, query: { bbox: param, limit: 1500 } }),
     enabled: ready && enabled && Boolean(bbox),
     staleTime: 10 * 60_000,
     placeholderData: keepPreviousData,

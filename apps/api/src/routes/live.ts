@@ -9,7 +9,7 @@ const HEARTBEAT_MS = 25_000;
 const MAX_STREAM_MS = 10 * 60_000;
 
 export function liveRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { guards, repos, live, config } = ctx;
+  const { repos, live, config } = ctx;
   const allowed = parseWebOrigins(config.WEB_ORIGIN);
 
   /**
@@ -17,10 +17,9 @@ export function liveRoutes(app: FastifyInstance, ctx: AppContext) {
    * (what someone else just saved). Authenticated with the normal bearer
    * header; the browser reads it with fetch(), so no token goes in the URL.
    */
-  app.get("/trips/:id/live", async (req, reply) => {
+  app.get("/trips/:id/live", { config: { access: { trip: "viewer" } } }, async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(z.object({ id: z.string().min(1) }), req.params);
-    await guards.trip(user, id, "viewer");
     const members = await repos.trips.members(id);
     const name = members.find((m) => m.id === user.id)?.name ?? user.name ?? PLACEHOLDER_NAME;
 

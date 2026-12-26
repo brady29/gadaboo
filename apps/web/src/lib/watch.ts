@@ -1,9 +1,9 @@
 "use client";
 
-import type { WatchBody, WatchState } from "@gadaboo/contracts";
+import { endpoints, type WatchBody } from "@gadaboo/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "./api";
 import { useAuth } from "./auth";
+import { call } from "./call";
 import { keys } from "./query-keys";
 
 /** What a watch is on: a flight leg, or an area's typical stay price. */
@@ -13,7 +13,7 @@ export function useWatch(kind: WatchKind, id: string, enabled = true) {
   const ready = useAuth().status === "signedIn";
   return useQuery({
     queryKey: keys.watch(kind, id),
-    queryFn: () => api<WatchState>(`/${kind}/${id}/watch`),
+    queryFn: () => (kind === "legs" ? call(endpoints.watches.leg, { params: { id } }) : call(endpoints.watches.area, { params: { id } })),
     enabled: ready && enabled,
     staleTime: 60_000,
   });
@@ -23,8 +23,10 @@ export function useWatch(kind: WatchKind, id: string, enabled = true) {
 export function useChangeWatch(kind: WatchKind, id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (change: { on: true; body: WatchBody } | { on: false }) =>
-      api<WatchState>(`/${kind}/${id}/watch`, change.on ? { method: "PUT", body: change.body } : { method: "DELETE" }),
+    mutationFn: (change: { on: true; body: WatchBody } | { on: false }) => {
+      if (kind === "legs") return change.on ? call(endpoints.watches.setLeg, { params: { id }, body: change.body }) : call(endpoints.watches.removeLeg, { params: { id } });
+      return change.on ? call(endpoints.watches.setArea, { params: { id }, body: change.body }) : call(endpoints.watches.removeArea, { params: { id } });
+    },
     onSuccess: (data) => {
       qc.setQueryData(keys.watch(kind, id), data);
       if (kind === "legs") void qc.invalidateQueries({ queryKey: keys.flightPrices.trips });

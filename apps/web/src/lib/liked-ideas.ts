@@ -1,5 +1,5 @@
-import type { LibraryActivity } from "@gadaboo/contracts";
-import { api } from "./api";
+import { endpoints, type LibraryActivity } from "@gadaboo/contracts";
+import { call, ideaOrGone } from "./call";
 import { fold } from "./home-airports";
 import { isIdea, type DraftIdea } from "./signup-draft";
 
@@ -60,7 +60,7 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
  * looks a few times before adding what is still missing.
  */
 export async function voteForLiked(tripId: string, ideas: readonly DraftIdea[], pauses: readonly number[] = [1500, 3000]): Promise<number> {
-  const read = async () => matchIdeas(ideas, await api<LibraryActivity[]>(`/trips/${tripId}/activities`));
+  const read = async () => matchIdeas(ideas, await call(endpoints.activities.list, { params: { id: tripId } }));
   let match = await read();
   for (const ms of pauses) {
     if (!match.missing.length) break;
@@ -69,8 +69,8 @@ export async function voteForLiked(tripId: string, ideas: readonly DraftIdea[], 
   }
   const ids = match.found.map((f) => f.id);
   for (const { cityCode, title } of match.missing) {
-    ids.push((await api<LibraryActivity>("/activities", { method: "POST", body: { tripId, cityCode, title } })).id);
+    ids.push(ideaOrGone(await call(endpoints.activities.create, { body: { tripId, cityCode, title } })).id);
   }
-  for (const id of ids) await api(`/activities/${id}/vote`, { method: "PUT", body: { value: 1 } });
+  for (const id of ids) await call(endpoints.activities.vote, { params: { id }, body: { value: 1 } });
   return ids.length;
 }

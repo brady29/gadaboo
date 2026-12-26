@@ -15,7 +15,7 @@ export function fileRoutes(app: FastifyInstance, ctx: AppContext) {
   const { config, guards } = ctx;
   const publicBase = (req: FastifyRequest) => (config.PUBLIC_API_URL ?? `${req.protocol}://${req.host}`).replace(/\/+$/, "");
 
-  app.get("/files/:id", async (req, reply): Promise<FileUrl> => {
+  app.get("/files/:id", { config: { access: { own: "the Trip of the file" } } }, async (req, reply): Promise<FileUrl> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     if (!ctx.files) throw new AppError(503, "unavailable", "Keeping files is turned off on this server.");
@@ -32,7 +32,7 @@ export function fileRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** The bytes behind a local signed URL. The signature is the credential, so this needs no sign-in. */
-  app.get("/files/:id/raw", async (req, reply) => {
+  app.get("/files/:id/raw", { config: { access: "public" } }, async (req, reply) => {
     const { id } = ctx.parse(idParams, req.params);
     const { exp, sig } = ctx.parse(signedQuery, req.query);
     const found = ctx.files ? await ctx.files.readSigned(id, exp, sig) : null;

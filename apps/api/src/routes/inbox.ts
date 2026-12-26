@@ -91,10 +91,10 @@ export function inboxRoutes(app: FastifyInstance, ctx: AppContext) {
    * The trip's inbox: the messages sent to it, what was read from each and what happened to it. Everyone on the trip
    * can read it and send to it; adding, discarding and undoing are for editors.
    */
-  app.get("/trips/:id/inbox", async (req): Promise<InboxResult> => {
+  app.get("/trips/:id/inbox", { config: { access: { trip: "viewer" } } }, async (req): Promise<InboxResult> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.trip(user, id, "viewer");
+    const { role } = ctx.granted(req);
     // Booking references and seats as Bookings shows them: to editors, never to the demo.
     const canSeePrivate = hasRole(role, "editor") && !user.isDemo;
     const [items, messages] = await Promise.all([repos.inbox.list(id), repos.inbox.messages(id)]);
@@ -113,10 +113,9 @@ export function inboxRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** One message sent to the trip, with its text, for anyone on the trip to read. */
-  app.get("/trips/:id/inbox/messages/:messageId", async (req): Promise<InboxMessage> => {
+  app.get("/trips/:id/inbox/messages/:messageId", { config: { access: { trip: "viewer" } } }, async (req): Promise<InboxMessage> => {
     const user = ctx.user(req);
     const { id, messageId } = ctx.parse(messageParams, req.params);
-    await guards.trip(user, id, "viewer");
     // Emails carry booking references and names; the demo shows what was read from them, not the emails.
     if (user.isDemo) throw forbidden("The demo doesn't show the emails themselves");
     const message = await repos.inbox.message(id, messageId);
@@ -128,10 +127,10 @@ export function inboxRoutes(app: FastifyInstance, ctx: AppContext) {
    * Paste a confirmation, a link or a note instead of emailing it. Anyone on the trip can; what a viewer sends waits
    * for an editor.
    */
-  app.post("/trips/:id/inbox", { bodyLimit: 256 * 1024 }, async (req, reply): Promise<InboxItem[]> => {
+  app.post("/trips/:id/inbox", { bodyLimit: 256 * 1024, config: { access: { trip: "viewer" } } }, async (req, reply): Promise<InboxItem[]> => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const { role } = await guards.trip(user, id, "viewer");
+    const { role } = ctx.granted(req);
     const body = ctx.parse(pasteBody, req.body);
     const items = await ctx.inbox.receive({
       tripId: id,
@@ -152,10 +151,10 @@ export function inboxRoutes(app: FastifyInstance, ctx: AppContext) {
    * files of 10 MB, read the same way as an emailed message's attachments. An optional `text` field goes with them.
    */
   multipartScope(app, (scope) => {
-    scope.post("/trips/:id/inbox/upload", { bodyLimit: uploadBodyLimit(UPLOAD_RULES.inbox) }, async (req, reply): Promise<InboxItem[]> => {
+    scope.post("/trips/:id/inbox/upload", { bodyLimit: uploadBodyLimit(UPLOAD_RULES.inbox), config: { access: { trip: "viewer" } } }, async (req, reply): Promise<InboxItem[]> => {
       const user = ctx.user(req);
       const { id } = ctx.parse(idParams, req.params);
-      const { role } = await guards.trip(user, id, "viewer");
+      const { role } = ctx.granted(req);
       if (ctx.inboxReader.name !== "gemini") throw new AppError(503, "unavailable", "Reading files needs Gemini, which isn't set up here. Paste the text instead.");
       const { files, fields } = await readUploads(req, UPLOAD_RULES.inbox);
       if (!files.length) throw new AppError(400, "file_rejected", "Choose a photo or a PDF to upload.");
@@ -179,10 +178,8 @@ export function inboxRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** A new address for the trip; the old one (and the older +token one) stops working. Owner only. */
-  app.post("/trips/:id/inbox/address", { config: { needsAccount: true } }, async (req): Promise<{ address: string | null }> => {
-    const user = ctx.user(req);
+  app.post("/trips/:id/inbox/address", { config: { needsAccount: true, access: { trip: "owner" } } }, async (req): Promise<{ address: string | null }> => {
     const { id } = ctx.parse(idParams, req.params);
-    await guards.trip(user, id, "owner");
     // The new handle first: if it can't be made, nothing has changed yet.
     const handle = config.INBOX_USER_DOMAIN ? await handleFor(id, true) : null;
     const token = await repos.inbox.setToken(id, newToken());
@@ -198,19 +195,19 @@ export function inboxRoutes(app: FastifyInstance, ctx: AppContext) {
     return { user, item };
   }
 
-  app.post("/inbox/:id/accept", async (req): Promise<InboxItem> => {
+  app.post("/inbox/:id/accept", { config: { access: { own: "the Trip of the Inbox item" } } }, async (req): Promise<InboxItem> => {
     const { user, item } = await itemFor(req);
     const body = ctx.parse(acceptBody, req.body);
     return ctx.inbox.apply(item.id, { id: user.id, name: user.name ?? null }, body);
   });
 
-  app.post("/inbox/:id/dismiss", async (req): Promise<InboxItem> => {
+  app.post("/inbox/:id/dismiss", { config: { access: { own: "the Trip of the Inbox item" } } }, async (req): Promise<InboxItem> => {
     const { user, item } = await itemFor(req);
     return ctx.inbox.dismiss(item.id, user.id);
   });
 
   /** Look for the place behind an idea or hotel again, e.g. after "Couldn't find the place". */
-  app.post("/inbox/:id/lookup", async (req): Promise<InboxItem> => {
+  app.post("/inbox/:id/lookup", { config: { access: { own: "the Trip of the Inbox item" } } }, async (req): Promise<InboxItem> => {
     const { user, item } = await itemFor(req);
     // Another Gemini call, so another read from today's allowance.
     const again = () => ctx.inbox.lookupAgain(item.id, { id: user.id, name: user.name ?? null });
@@ -219,7 +216,7 @@ export function inboxRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Takes an item the inbox added off the trip again. Editors only. */
-  app.post("/inbox/:id/undo", async (req): Promise<InboxItem> => {
+  app.post("/inbox/:id/undo", { config: { access: { own: "the Trip of the Inbox item" } } }, async (req): Promise<InboxItem> => {
     const { user, item } = await itemFor(req);
     return redact(await ctx.inbox.undo(item.id, { id: user.id, name: user.name ?? null }), !user.isDemo);
   });
@@ -232,19 +229,18 @@ export function inboxRoutes(app: FastifyInstance, ctx: AppContext) {
   }
 
   /** Mail sent to your own address that is waiting for you to pick its trip. */
-  app.get("/me/inbox", async (req): Promise<UserInboxResult> => ctx.personalInbox.list(await me(req)));
+  app.get("/me/inbox", { config: { access: "user" } }, async (req): Promise<UserInboxResult> => ctx.personalInbox.list(await me(req)));
 
-  app.post("/me/inbox/:id/assign", async (req, reply): Promise<InboxItem[]> => {
+  app.post("/me/inbox/:id/assign", { config: { access: { trip: "editor", from: "body.tripId" } } }, async (req, reply): Promise<InboxItem[]> => {
     const user = await me(req);
     const { id } = ctx.parse(idParams, req.params);
     const { tripId } = ctx.parse(assignHeldBody, req.body);
-    await guards.trip(ctx.user(req), tripId, "editor");
     const items = await ctx.personalInbox.assign(user, id, tripId);
     reply.status(201);
     return items;
   });
 
-  app.post("/me/inbox/:id/dismiss", async (req, reply) => {
+  app.post("/me/inbox/:id/dismiss", { config: { access: { own: "whose mail it is" } } }, async (req, reply) => {
     const { id } = ctx.parse(idParams, req.params);
     await ctx.personalInbox.dismiss(await me(req), id);
     reply.status(204);
@@ -255,7 +251,7 @@ export function inboxRoutes(app: FastifyInstance, ctx: AppContext) {
    * the person whose username it is). Otherwise the trip is found from the secret after the "+" in the older trip
    * address it was sent to. Anything else is accepted and dropped so addresses can't be probed.
    */
-  app.post("/inbound/postmark", { bodyLimit: 25 * 1024 * 1024 }, async (req, reply) => {
+  app.post("/inbound/postmark", { bodyLimit: 25 * 1024 * 1024, config: { access: "public" } }, async (req, reply) => {
     const secret = config.INBOX_WEBHOOK_SECRET;
     if (!secret) throw notFound("Inbound email");
     if (!secretMatches(req, secret)) throw forbidden("Bad webhook secret");

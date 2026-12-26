@@ -64,8 +64,11 @@ export const settlementBody = z.object({
 export type SettlementBody = z.infer<typeof settlementBody>;
 
 export const ledgerSettingsBody = z.object({ currency: currencyCode });
+export type LedgerSettingsBody = z.input<typeof ledgerSettingsBody>;
 export const guestBody = z.object({ name: z.string().trim().min(1).max(60) });
+export type GuestBody = z.input<typeof guestBody>;
 export const mergeGuestBody = z.object({ guestId: personId, userId: personId });
+export type MergeGuestBody = z.input<typeof mergeGuestBody>;
 
 export interface LedgerPerson {
   id: string;

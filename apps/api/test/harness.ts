@@ -30,6 +30,8 @@ export interface Harness {
   app: FastifyInstance;
   /** Member actions, called directly (as the inbox and the assistant do). */
   members: AppContext["members"];
+  /** The module that makes Route writes, called directly. */
+  routeEdits: AppContext["routeEdits"];
   /** The live hub, to listen for the changes a write publishes. */
   live: AppContext["live"];
   db: AdminGraphClient;
@@ -93,6 +95,8 @@ export async function startHarness(
     seedReader?: SeedReader;
     /** A fake mailer for the inbox's replies to personal-address emails; without one none are sent. */
     inboxMailer?: Mailer;
+    /** Hears unexpected errors, as Sentry does in production; without one nothing does. */
+    onError?: (error: unknown, context: { method: string; route: string }) => void;
   } = {},
 ): Promise<Harness> {
   const graph = `gadaboo_test_${randomBytes(4).toString("hex")}`;
@@ -149,10 +153,12 @@ export async function startHarness(
     ...(options.fetches ? { fetches: options.fetches } : {}),
     inboxMailer: options.inboxMailer ?? null,
     modelAdapter: options.modelAdapter ?? null,
+    ...(options.onError ? { onError: options.onError } : {}),
   });
   return {
     app,
     members: ctx!.members,
+    routeEdits: ctx!.routeEdits,
     live: ctx!.live,
     db,
     config,
@@ -175,11 +181,20 @@ export async function startHarness(
  */
 export async function startInstance(
   h: Harness,
-  options: { modelAdapter?: ModelAdapter; config?: Partial<Config> } = {},
+  options: { modelAdapter?: ModelAdapter; config?: Partial<Config>; extraRoutes?: (app: FastifyInstance) => void } = {},
 ): Promise<{ app: FastifyInstance; close(): Promise<void> }> {
   const config = { ...h.config, ...options.config };
   const db = await createGraphClient(config);
-  const app = await buildApp({ config, db, logger: false, modelAdapter: options.modelAdapter ?? null });
+  const app = await buildApp({
+    config,
+    db,
+    logger: false,
+    modelAdapter: options.modelAdapter ?? null,
+    ...(options.extraRoutes ? { extraRoutes: options.extraRoutes } : {}),
+  }).catch(async (error: unknown) => {
+    await db.close();
+    throw error;
+  });
   return {
     app,
     async close() {

@@ -84,6 +84,8 @@ describe("trip to-dos", () => {
     const stranger = await signIn(h.app, "Todo Stranger");
     expect((await stranger.api.get(`/trips/${TRIP}/todos`)).status).toBe(404);
     expect((await stranger.api.post(`/todos/${pass.id}/check`, { done: true })).status).toBe(404);
+    expect((await stranger.api.patch(`/todos/${pass.id}`, { title: "x" })).body.error.message).toBe("To-do not found");
+    expect((await stranger.api.del(`/todos/${pass.id}`)).body.error.message).toBe("To-do not found");
     expect((await client(h.app).get(`/trips/${TRIP}/todos`)).status).toBe(401);
     expect((await owner.api.del(`/todos/${pass.id}`)).status).toBe(204);
   });

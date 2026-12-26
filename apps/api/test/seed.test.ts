@@ -2,7 +2,7 @@ import type { AuthToken, InboxResult, LibraryActivity, SeedIdeasResult, SeedResu
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createFakeSeedReader } from "../src/services/seed/fake";
 import { INSTAGRAM_MESSAGE } from "../src/services/seed/service";
-import { client, signIn, startHarness, type Harness } from "./harness";
+import { client, signIn, startHarness, startInstance, type Harness } from "./harness";
 import { form, gif, jpeg, pdf } from "./upload-kit";
 
 /** Start a trip from a link or a screenshot (spec feature 5): POST /seed, and its places becoming ideas on the trip. */
@@ -200,5 +200,35 @@ describe("POST /trips/:id/seed", () => {
     expect((await outsider.api.post(`/trips/${trip.id}/seed`, { places: [place(1)] })).status).toBe(404);
     expect((await owner.api.post(`/trips/${trip.id}/seed`, { places: Array.from({ length: 11 }, (_, i) => place(i)) })).status).toBe(400);
     expect((await owner.api.post<SeedIdeasResult>(`/trips/${trip.id}/seed`, { places: [] })).body).toEqual({ added: 0, waiting: 0 });
+  });
+});
+
+describe("with SEED off", () => {
+  it("checks who is asking before it says the feature is off", async () => {
+    const owner = await signIn(h.app, "Seedless Owner");
+    const viewer = await signIn(h.app, "Seedless Viewer");
+    const stranger = await signIn(h.app, "Seedless Stranger");
+    const trip = (await owner.api.post<{ id: string }>("/trips", { name: "Seedless", startDate: "2027-10-01" })).body;
+    const invite = await owner.api.post(`/trips/${trip.id}/invites`, { role: "viewer" });
+    await viewer.api.post(`/invites/${invite.body.token}/accept`);
+
+    const off = await startInstance(h, { config: { SEED: "off" } });
+    try {
+      const post = async (path: string, token?: string) => {
+        const res = await client(off.app, token).post(path, { text: "Chengdu" });
+        return [res.status, res.body.error.message];
+      };
+      const featureOff = [404, "Starting from a link not found"];
+      expect((await post("/seed"))[0]).toBe(401);
+      expect(await post("/seed", owner.token)).toEqual(featureOff);
+
+      const path = `/trips/${trip.id}/seed`;
+      expect((await post(path))[0]).toBe(401);
+      expect(await post(path, viewer.token)).toEqual([403, "This needs the editor role on the trip"]);
+      expect(await post(path, stranger.token)).toEqual([404, "Trip not found"]);
+      expect(await post(path, owner.token)).toEqual(featureOff);
+    } finally {
+      await off.close();
+    }
   });
 });

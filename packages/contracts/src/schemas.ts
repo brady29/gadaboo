@@ -71,6 +71,7 @@ export const updateMeBody = z.object({
 
 /** DELETE /me: the word typed to confirm. */
 export const deleteMeBody = z.object({ confirm: z.literal("delete my account") });
+export type DeleteMeBody = z.input<typeof deleteMeBody>;
 
 // --- trips and invites ------------------------------------------------------
 
@@ -327,7 +328,11 @@ export const pathQuery = z.object({
     .transform((v) => v === "true" || v === "1"),
 });
 
+export type DevLoginBody = z.input<typeof devLoginBody>;
+export type UpdateMeBody = z.input<typeof updateMeBody>;
 export type CreateTripBody = z.infer<typeof createTripBody>;
+/** What a client sends to make a trip: a part of the quiz left out gets its default. */
+export type CreateTripInput = z.input<typeof createTripBody>;
 export type PatchTripBody = z.infer<typeof patchTripBody>;
 export type CreateInviteBody = z.input<typeof createInviteBody>;
 export type CreateRouteBody = z.infer<typeof createRouteBody>;
@@ -342,4 +347,5 @@ export type PlaceBody = z.infer<typeof placeBody>;
 export type PlanBody = z.input<typeof planBody>;
 export type VoteBody = z.infer<typeof voteBody>;
 export type CommentBody = z.infer<typeof commentBody>;
+export type CreateTownBody = z.input<typeof createTownBody>;
 export type PathQuery = z.input<typeof pathQuery>;

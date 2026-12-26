@@ -1,11 +1,12 @@
-import type { NearbyPlace, PlanBody } from "@gadaboo/contracts";
+import { endpoints, type NearbyPlace, type NearbyResponse, type PlanBody } from "@gadaboo/contracts";
 import { distanceLabel } from "@gadaboo/rules";
+import { call } from "./call";
 import type { TodayPlan } from "./today";
 
 /**
- * "Near you now" on the Today page (docs/mindtrip-features-spec.md, feature 11): the pure parts, shared by the
- * section and its tests. The location is asked for only when someone presses the button, rounded here to about
- * 100 m before it leaves the device, and kept nowhere.
+ * "Near you now" on the Today page (docs/mindtrip-features-spec.md, feature 11): everything but the section itself,
+ * kept apart so it can be tested. The location is asked for only when someone presses the button, rounded here to
+ * about 100 m before it leaves the device, and kept nowhere.
  */
 
 export interface NearPoint {
@@ -47,10 +48,9 @@ export function localAt(d: Date): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-/** The request for a point, rounded again in case a caller forgot. */
-export function nearbyPath(tripId: string, point: Pick<NearPoint, "lat" | "lon">, at: string): string {
-  const q = new URLSearchParams({ lat: String(roundCoord(point.lat)), lon: String(roundCoord(point.lon)), at });
-  return `/trips/${encodeURIComponent(tripId)}/nearby?${q.toString()}`;
+/** Asks for the places near a point, rounded again in case a caller forgot. */
+export function findNearby(tripId: string, point: Pick<NearPoint, "lat" | "lon">, at: string): Promise<NearbyResponse> {
+  return call(endpoints.nearby.find, { params: { id: tripId }, query: { lat: roundCoord(point.lat), lon: roundCoord(point.lon), at } });
 }
 
 /** "350 m · 6 min walk". */

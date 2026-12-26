@@ -52,6 +52,37 @@ describe("Gadaboo for AI apps (MCP)", () => {
     expect(again.statusCode).toBe(401);
   });
 
+  it("answers each kind of caller on /mcp itself: no token, a sign-in token, and an AI app's token", async () => {
+    const { token: appToken } = (await owner.api.post<{ token: string }>("/me/ai-apps", { app: "Claude" })).body;
+    const ask = async (method: "GET" | "POST" | "DELETE", token: string | null) => {
+      const res = await fetch(url, {
+        method,
+        headers: {
+          accept: "application/json, text/event-stream",
+          ...(method === "POST" ? { "content-type": "application/json" } : {}),
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+        },
+        ...(method === "POST" ? { body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) } : {}),
+      });
+      return { status: res.status, headers: res.headers, body: (await res.json()) as { error?: { message: string }; result?: { tools: unknown[] } } };
+    };
+    // AI apps read the header and the message to learn how to sign in.
+    const none = await ask("POST", null);
+    expect([none.status, none.body.error!.message]).toEqual([401, "Sign in: send an AI app token from Gadaboo as a Bearer token."]);
+    expect(none.headers.get("www-authenticate")).toBe('Bearer realm="gadaboo", error="invalid_token"');
+    for (const token of [owner.token, appToken]) {
+      const res = await ask("POST", token);
+      expect(res.status).toBe(200);
+      expect(res.body.result!.tools.length).toBeGreaterThan(5);
+    }
+    for (const method of ["GET", "DELETE"] as const) {
+      for (const token of [null, owner.token, appToken]) {
+        const res = await ask(method, token);
+        expect([res.status, res.headers.get("allow"), res.body.error!.message]).toEqual([405, "POST", "Method not allowed."]);
+      }
+    }
+  });
+
   it("reads the trip as the member: list_trips, get_trip and the agent's lookups", async () => {
     const { token } = (await owner.api.post<{ token: string }>("/me/ai-apps", { app: "Claude" })).body;
     const client = await connect(token);

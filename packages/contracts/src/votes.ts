@@ -14,10 +14,13 @@ export const MUST_DOS_PER_CITY = 3;
 export const VETOES_PER_TRIP = 1;
 
 export const voteDoneBody = z.object({ done: z.boolean() });
+export type VoteDoneBody = z.input<typeof voteDoneBody>;
 /** Starts a voting deadline. When it passes, or everyone is done, the current route's days are drafted. */
 export const voteRoundBody = z.object({ hours: z.number().int().min(1).max(168).default(24) });
+export type VoteRoundBody = z.input<typeof voteRoundBody>;
 /** One member, or everyone who hasn't finished. */
 export const voteRemindBody = z.object({ memberId: z.string().min(1).max(100).nullish() });
+export type VoteRemindBody = z.input<typeof voteRemindBody>;
 
 export interface VotesView {
   tripId: string;
@@ -39,6 +42,7 @@ const flag = z.union([z.boolean(), z.enum(["true", "false"]).transform((v) => v 
 const pace = z.enum(PACES as unknown as [TripPace, ...TripPace[]]);
 
 export const dayDraftQuery = z.object({ pace: pace.optional(), fill: flag.optional(), yes: csv, no: csv });
+export type DayDraftQuery = z.input<typeof dayDraftQuery>;
 const ids = z.array(z.string().min(1).max(200)).max(40).default([]);
 export const dayDraftBody = z.object({ version: z.number().int().min(0), pace: pace.optional(), fill: z.boolean().optional(), yes: ids, no: ids });
 export type DayDraftBody = z.input<typeof dayDraftBody>;
@@ -86,6 +90,7 @@ export const pollOptionBody = z.discriminatedUnion("poll", [
 ]);
 export type PollOptionBody = z.input<typeof pollOptionBody>;
 export const pollAnswerBody = z.object({ answer: z.enum(POLL_ANSWERS).nullable() });
+export type PollAnswerBody = z.input<typeof pollAnswerBody>;
 
 export interface PollOptionView {
   id: string;
@@ -114,6 +119,7 @@ export interface PollsView {
 // --- each person's limit ---------------------------------------------------------------------------
 
 export const budgetLimitBody = z.object({ amountCad: z.number().int().min(50).max(1_000_000).nullable() });
+export type BudgetLimitBody = z.input<typeof budgetLimitBody>;
 export interface BudgetLimitView {
   /** The caller's own; nobody else ever gets it. */
   mine: number | null;
@@ -141,3 +147,4 @@ export const acceptInviteBody = z.object({
     .max(40)
     .default([]),
 });
+export type AcceptInviteBody = z.input<typeof acceptInviteBody>;

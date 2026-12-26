@@ -1,3 +1,4 @@
+import type { DeletedAccount } from "@gadaboo/contracts";
 import type { Repositories } from "../repositories";
 import { AppError } from "../errors";
 import { newId } from "../ids";
@@ -43,15 +44,6 @@ export async function leaveTrip(deps: { repos: Repositories; files: Files }, tri
   await repos.trips.removeMember(tripId, userId);
   // Again for anything added in the meantime.
   await takeTheirs();
-}
-
-export interface DeletedAccount {
-  /** Trips deleted, since nobody else was on them. */
-  deleted: string[];
-  /** Trips that carry on without them. */
-  left: string[];
-  /** Of those, the ones that have a new owner. */
-  passedOn: { tripId: string; to: string }[];
 }
 
 /** Who takes over a trip its only owner leaves: an editor before a viewer, then by name. */

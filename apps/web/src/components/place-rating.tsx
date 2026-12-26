@@ -1,9 +1,9 @@
 "use client";
 
-import type { PlaceRatingView } from "@gadaboo/contracts";
+import { endpoints } from "@gadaboo/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import { useAuth } from "@/lib/auth";
 import { keys } from "@/lib/query-keys";
 import { ErrorNote, Spinner } from "./ui";
@@ -17,7 +17,7 @@ const link = "text-sky hover:underline";
 export function PlaceRatingBody({ activityId, title }: { activityId: string; title: string }) {
   const q = useQuery({
     queryKey: keys.placeRating(activityId),
-    queryFn: () => api<PlaceRatingView>(`/activities/${activityId}/rating`),
+    queryFn: () => call(endpoints.activities.rating, { params: { id: activityId } }),
     staleTime: Infinity,
     gcTime: 0,
     retry: false,

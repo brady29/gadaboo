@@ -1,6 +1,6 @@
 "use client";
 
-import { acceptAttribute, canUndoInbox, hasRole, INBOX_UPLOAD, type City, type InboxItem, type InboxMessage, type InboxMessageMeta, type InboxResult, type InboxSuggestion, type InstagramStatus, type StopView, type TelegramStatus } from "@gadaboo/contracts";
+import { acceptAttribute, canUndoInbox, endpoints, hasRole, INBOX_UPLOAD, type City, type InboxItem, type InboxMessageMeta, type InboxResult, type InboxSuggestion, type InstagramStatus, type StopView, type TelegramStatus } from "@gadaboo/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -12,7 +12,7 @@ import { PlaceLinks } from "@/components/place-links";
 import { BoardHeader, BoardStat, RequireAuth } from "@/components/shell";
 import { useToast } from "@/components/toast";
 import { Button, buttonClass, ErrorNote, Select, Spinner } from "@/components/ui";
-import { api, upload } from "@/lib/api";
+import { call, callUpload } from "@/lib/call";
 import { useAuth } from "@/lib/auth";
 import { useChatUnread } from "@/lib/chat";
 import { prepareUploads } from "@/lib/image-resize";
@@ -71,7 +71,7 @@ function LookupState({ item, tripId, canEdit }: { item: InboxItem; tripId: strin
   const refresh = useInboxRefresh(tripId);
   const toast = useToast();
   const retry = useMutation({
-    mutationFn: () => api<InboxItem>(`/inbox/${item.id}/lookup`, { method: "POST" }),
+    mutationFn: () => call(endpoints.inbox.lookup, { params: { id: item.id } }),
     onSuccess: (updated) => {
       refresh();
       toast(updated.lookup === "done" ? "Found it" : "I still couldn't find the place", updated.lookup === "done" ? "ok" : "error");
@@ -137,7 +137,7 @@ const SOURCE_LABEL: Record<InboxMessageMeta["source"], string> = {
 function MessageView({ tripId, meta }: { tripId: string; meta: InboxMessageMeta }) {
   const q = useQuery({
     queryKey: keys.inboxMessage(tripId, meta.id),
-    queryFn: () => api<InboxMessage>(`/trips/${tripId}/inbox/messages/${encodeURIComponent(meta.id)}`),
+    queryFn: () => call(endpoints.inbox.message, { params: { id: tripId, messageId: meta.id } }),
     staleTime: Infinity,
   });
   return (
@@ -204,8 +204,8 @@ function ItemCard({
   const [cityCode, setCityCode] = useState(item.suggestion?.kind === "activity" ? (item.suggestion.cityCode ?? "") : "");
   const accept = useMutation({
     mutationFn: () =>
-      api<InboxItem>(`/inbox/${item.id}/accept`, {
-        method: "POST",
+      call(endpoints.inbox.accept, {
+        params: { id: item.id },
         body: item.kind === "activity" ? (cityCode ? { cityCode } : {}) : stopId ? { stopId } : {},
       }),
     onSuccess: (updated) => {
@@ -215,11 +215,11 @@ function ItemCard({
     onError: (e) => toast(e instanceof Error ? e.message : "That didn't work", "error"),
   });
   const dismiss = useMutation({
-    mutationFn: () => api<InboxItem>(`/inbox/${item.id}/dismiss`, { method: "POST" }),
+    mutationFn: () => call(endpoints.inbox.dismiss, { params: { id: item.id } }),
     onSuccess: refresh,
   });
   const undo = useMutation({
-    mutationFn: () => api<InboxItem>(`/inbox/${item.id}/undo`, { method: "POST" }),
+    mutationFn: () => call(endpoints.inbox.undo, { params: { id: item.id } }),
     onSuccess: (updated) => {
       refresh();
       toast(updated.note ?? "Taken off the trip", "ok");
@@ -334,7 +334,7 @@ function PasteBox({ tripId, linksOnly, canEdit }: { tripId: string; linksOnly: b
     );
   };
   const paste = useMutation({
-    mutationFn: () => api<InboxItem[]>(`/trips/${tripId}/inbox`, { method: "POST", body: { text } }),
+    mutationFn: () => call(endpoints.inbox.paste, { params: { id: tripId }, body: { text } }),
     onSuccess: done,
     onError: (e) => toast(e instanceof Error ? e.message : "I couldn't read that", "error"),
   });
@@ -347,7 +347,7 @@ function PasteBox({ tripId, linksOnly, canEdit }: { tripId: string; linksOnly: b
       const form = new FormData();
       for (const f of ready) form.append("files", f, f.name);
       if (text.trim()) form.append("text", text);
-      return upload<InboxItem[]>(`/trips/${tripId}/inbox/upload`, form);
+      return callUpload(endpoints.inbox.upload, { params: { id: tripId }, body: form });
     },
     onSuccess: done,
     onError: (e) => toast(e instanceof Error ? e.message : "I couldn't read that", "error"),
@@ -436,17 +436,17 @@ function InstagramPanel({ tripId }: { tripId: string }) {
   const qc = useQueryClient();
   const toast = useToast();
   const { status, isGuest } = useAuth();
-  const q = useQuery({ queryKey: keys.instagram(tripId), queryFn: () => api<InstagramStatus>(`/trips/${tripId}/instagram`), enabled: status === "signedIn" && !isGuest });
+  const q = useQuery({ queryKey: keys.instagram(tripId), queryFn: () => call(endpoints.instagram.get, { params: { id: tripId } }), enabled: status === "signedIn" && !isGuest });
   const set = (data: InstagramStatus) => qc.setQueryData(keys.instagram(tripId), data);
   const newCode = useMutation({
-    mutationFn: () => api<InstagramStatus>(`/trips/${tripId}/instagram/code`, { method: "POST" }),
+    mutationFn: () => call(endpoints.instagram.newCode, { params: { id: tripId } }),
     onSuccess: (d) => {
       set(d);
       toast("New code made. The old one no longer links accounts.", "ok");
     },
   });
   const unlink = useMutation({
-    mutationFn: (igsid: string) => api<InstagramStatus>(`/trips/${tripId}/instagram/accounts/${encodeURIComponent(igsid)}`, { method: "DELETE" }),
+    mutationFn: (igsid: string) => call(endpoints.instagram.unlink, { params: { id: tripId, igsid } }),
     onSuccess: (d) => {
       set(d);
       toast("That Instagram account no longer sends to the trip.", "ok");
@@ -525,17 +525,17 @@ function TelegramPanel({ tripId }: { tripId: string }) {
   const qc = useQueryClient();
   const toast = useToast();
   const { status, isGuest } = useAuth();
-  const q = useQuery({ queryKey: keys.telegram(tripId), queryFn: () => api<TelegramStatus>(`/trips/${tripId}/telegram`), enabled: status === "signedIn" && !isGuest });
+  const q = useQuery({ queryKey: keys.telegram(tripId), queryFn: () => call(endpoints.telegram.get, { params: { id: tripId } }), enabled: status === "signedIn" && !isGuest });
   const set = (data: TelegramStatus) => qc.setQueryData(keys.telegram(tripId), data);
   const newCode = useMutation({
-    mutationFn: () => api<TelegramStatus>(`/trips/${tripId}/telegram/code`, { method: "POST" }),
+    mutationFn: () => call(endpoints.telegram.newCode, { params: { id: tripId } }),
     onSuccess: (d) => {
       set(d);
       toast("New code made. The old one no longer links chats.", "ok");
     },
   });
   const unlink = useMutation({
-    mutationFn: (chatId: string) => api<TelegramStatus>(`/trips/${tripId}/telegram/chats/${encodeURIComponent(chatId)}`, { method: "DELETE" }),
+    mutationFn: (chatId: string) => call(endpoints.telegram.unlink, { params: { id: tripId, chatId } }),
     onSuccess: (d) => {
       set(d);
       toast("That chat no longer sends to the trip.", "ok");
@@ -545,7 +545,7 @@ function TelegramPanel({ tripId }: { tripId: string }) {
   const chatOn = Boolean(useChatUnread(tripId).data?.enabled);
   const mirror = useMutation({
     mutationFn: ({ chatId, on }: { chatId: string; on: boolean }) =>
-      api<{ chatId: string; mirror: boolean }>(`/trips/${tripId}/telegram/chats/${encodeURIComponent(chatId)}/mirror`, { method: "PUT", body: { on } }),
+      call(endpoints.chat.mirror, { params: { id: tripId, chatId }, body: { on } }),
     onSuccess: (r) => {
       qc.setQueryData<TelegramStatus>(keys.telegram(tripId), (old) => (old ? { ...old, chats: old.chats.map((c) => (c.chatId === r.chatId ? { ...c, mirror: r.mirror } : c)) } : old));
       toast(r.mirror ? "Trip chat and this group now copy each other." : "Mirror chat is off for this group.", "ok");
@@ -629,7 +629,7 @@ function AddressPanel({ tripId, data, isOwner }: { tripId: string; data: InboxRe
   const toast = useToast();
   const confirm = useConfirm();
   const rotate = useMutation({
-    mutationFn: () => api<{ address: string | null }>(`/trips/${tripId}/inbox/address`, { method: "POST" }),
+    mutationFn: () => call(endpoints.inbox.newAddress, { params: { id: tripId } }),
     onSuccess: () => {
       refreshAfter(qc, { kind: "inbox", tripId });
       toast("New address made. The old one no longer works.", "ok");

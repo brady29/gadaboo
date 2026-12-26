@@ -250,7 +250,7 @@ export function airportForTimeZone(book: AirportBook, tz: string | null | undefi
   return null;
 }
 
-/** The airport's city as the rest of the app knows a city, for the new-trip form's "Flying from". */
+/** The airport's city as the rest of the app knows a city, for where the trip flies from. */
 export const cityOf = (airport: HomeAirport): City => asCity(airport.city);
 
 /** "Toronto Pearson (YYZ)". */

@@ -73,7 +73,7 @@ describe("IdeaPhoto", () => {
     );
     await waitFor(() => expect(screen.getByAltText("Found").getAttribute("srcset")).toContain("640px-Example.jpg 640w"));
     expect(api).toHaveBeenCalledTimes(1);
-    expect(api.mock.calls[0]![0]).toBe("/trips/t1/media?ids=a2,a3");
+    expect(api.mock.calls[0]![0]).toBe("/trips/t1/media?ids=a2%2Ca3");
     expect(screen.queryByAltText("Missing")).toBeNull();
   });
 });

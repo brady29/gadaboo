@@ -1,12 +1,12 @@
 "use client";
 
-import type { Me } from "@gadaboo/contracts";
+import { endpoints } from "@gadaboo/contracts";
 import { deviceCurrency } from "@/lib/money";
 import { CURRENCIES, DISPLAY_CURRENCIES } from "@gadaboo/rules";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { api } from "@/lib/api";
+import { call } from "@/lib/call";
 import { useAuth } from "@/lib/auth";
 import { countryName } from "@/lib/country-name";
 import { unsubscribe as unsubscribePush } from "@/lib/push";
@@ -24,12 +24,12 @@ export function PassportSettings() {
   const { me, updateMe } = useAuth();
   const qc = useQueryClient();
   const toast = useToast();
-  const list = useQuery({ queryKey: keys.passports, queryFn: () => api<{ countries: string[] }>("/passports"), staleTime: 24 * 60 * 60_000 });
+  const list = useQuery({ queryKey: keys.passports, queryFn: () => call(endpoints.profile.passports), staleTime: 24 * 60 * 60_000 });
   const mine = me?.passports ?? [];
   const save = useMutation({
-    mutationFn: (passports: string[]) => api<Me>("/me", { method: "PATCH", body: { passports } }),
+    mutationFn: (passports: string[]) => call(endpoints.auth.updateMe, { body: { passports } }),
     onSuccess: async (user) => {
-      updateMe(user);
+      if (user) updateMe(user);
       // Every route's checks were made for the passports before.
       await refreshAfter(qc, { kind: "passports" });
       toast("Saved", "ok");
@@ -90,8 +90,11 @@ export function CurrencySettings() {
   const { me, updateMe } = useAuth();
   const toast = useToast();
   const save = useMutation({
-    mutationFn: (displayCurrency: string | null) => api<Me>("/me", { method: "PATCH", body: { displayCurrency } }),
-    onSuccess: (user) => (updateMe(user), toast("Saved", "ok")),
+    mutationFn: (displayCurrency: string | null) => call(endpoints.auth.updateMe, { body: { displayCurrency } }),
+    onSuccess: (user) => {
+      if (user) updateMe(user);
+      toast("Saved", "ok");
+    },
   });
   return (
     <section className={card} aria-label="Currency" data-testid="currency-settings">
@@ -131,7 +134,7 @@ export function DeleteAccount() {
     mutationFn: async () => {
       // This device's notifications go first, while the account can still ask for that.
       await unsubscribePush().catch(() => undefined);
-      return api<{ deleted: string[]; left: string[]; passedOn: unknown[] }>("/me", { method: "DELETE", body: { confirm: WORDS } });
+      return call(endpoints.profile.deleteAccount, { body: { confirm: WORDS } });
     },
     onSuccess: async () => {
       if (me) await forgetOutbox(me.id).catch(() => undefined);

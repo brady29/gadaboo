@@ -20,9 +20,9 @@ const envSchema = z.object({
   LOG_LEVEL: z.string().default("info"),
 
   /** Which Cypher database the repository layer talks to. */
-  DB_DIALECT: z.enum(["falkordb", "neo4j"]).default("falkordb"),
+  DB_DIALECT: z.preprocess((v) => (v === "" ? undefined : v), z.enum(["falkordb", "neo4j"]).default("falkordb")),
   FALKORDB_URL: z.string().default("redis://localhost:6379"),
-  FALKORDB_GRAPH: z.string().default("trippr"),
+  FALKORDB_GRAPH: text("trippr"),
   NEO4J_URI: z.string().default("neo4j://localhost:7687"),
   NEO4J_USER: z.string().default("neo4j"),
   NEO4J_PASSWORD: z.string().default(""),
@@ -272,7 +272,7 @@ const envSchema = z.object({
    */
   FLIGHT_PRICES_ENABLED: bool,
   /** "travelpayouts" needs TRAVELPAYOUTS_TOKEN; "demo" serves clearly labelled sample data. */
-  FLIGHT_PRICES_PROVIDER: z.enum(["travelpayouts", "demo"]).default("travelpayouts"),
+  FLIGHT_PRICES_PROVIDER: z.preprocess((v) => (v === "" ? undefined : v), z.enum(["travelpayouts", "demo"]).default("travelpayouts")),
   /** Secret: the Travelpayouts Data API token. Read from the environment only. */
   TRAVELPAYOUTS_TOKEN: optional(z.string()),
   /** Most provider requests the job makes per UTC day. */
@@ -323,7 +323,7 @@ const envSchema = z.object({
    * instance. "redis" uses LIVE_REDIS_URL, or FALKORDB_URL (FalkorDB is a Redis server); "memory" (the default)
    * keeps them in this process, which is right for one instance.
    */
-  LIVE_BUS: z.enum(["memory", "redis"]).default("memory"),
+  LIVE_BUS: z.preprocess((v) => (v === "" ? undefined : v), z.enum(["memory", "redis"]).default("memory")),
   LIVE_REDIS_URL: optional(z.string()),
 
   /**
@@ -489,6 +489,9 @@ const envSchema = z.object({
   /** Public base URL of this API, for calendar feed links; defaults to the address each request came in on. */
   PUBLIC_API_URL: optional(z.string().url()),
 });
+
+/** Every setting's name, for test/settings-unit.test.ts to compare with .env.example and the deploy. */
+export const SETTING_NAMES: readonly string[] = Object.keys(envSchema.shape);
 
 export type Config = z.infer<typeof envSchema>;
 

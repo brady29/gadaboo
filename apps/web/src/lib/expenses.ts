@@ -1,6 +1,17 @@
 "use client";
 
-import type { BookingItem, ExpenseBody, ExpensePatchBody, ExpenseView, FxRatesView, LedgerPerson, LedgerView, SettlementBody, SplitBody } from "@gadaboo/contracts";
+import {
+  endpoints,
+  pathOf,
+  type BookingItem,
+  type ExpenseBody,
+  type ExpensePatchBody,
+  type ExpenseView,
+  type FxRatesView,
+  type LedgerView,
+  type SettlementBody,
+  type SplitBody,
+} from "@gadaboo/contracts";
 import {
   convertMinor,
   decimalsOf,
@@ -13,15 +24,15 @@ import {
   type Share,
 } from "@gadaboo/rules";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "./api";
 import { useAuth } from "./auth";
+import { call } from "./call";
 import { enqueue, isNetworkError } from "./outbox";
 import { keys, refreshAfter } from "./query-keys";
 
 /** The day's exchange rates (Bank of Canada, or the built-in table): what the form's rate starts at. */
 export function useFxRates(wanted = true) {
   const ready = useAuth().status === "signedIn";
-  return useQuery({ queryKey: keys.fx, queryFn: () => api<FxRatesView>("/fx"), enabled: ready && wanted, staleTime: 60 * 60 * 1000 });
+  return useQuery({ queryKey: keys.fx, queryFn: () => call(endpoints.expenses.fx), enabled: ready && wanted, staleTime: 60 * 60 * 1000 });
 }
 
 /** How many `to` one `from` buys at the day's rates, else the rough table. */
@@ -34,7 +45,7 @@ export function startingRate(from: string, to: string, rates?: Pick<FxRatesView,
 
 export function useLedger(tripId: string) {
   const ready = useAuth().status === "signedIn";
-  return useQuery({ queryKey: keys.expenses(tripId), queryFn: () => api<LedgerView>(`/trips/${tripId}/expenses`), enabled: ready && Boolean(tripId) });
+  return useQuery({ queryKey: keys.expenses(tripId), queryFn: () => call(endpoints.expenses.ledger, { params: { id: tripId } }), enabled: ready && Boolean(tripId) });
 }
 
 /** Every ledger write refetches the ledger: balances depend on all of it. */
@@ -51,13 +62,13 @@ export function useLedgerWrite(tripId: string) {
       networkMode: "always",
       retry: false,
       mutationFn: async (body: ExpenseBody): Promise<ExpenseView | "queued"> => {
-        const path = `/trips/${tripId}/expenses`;
         try {
-          return await api<ExpenseView>(path, { method: "POST", body });
+          return await call(endpoints.expenses.create, { params: { id: tripId }, body });
         } catch (error) {
           if (!isNetworkError(error) || !userId) throw error;
           // The id lets the API recognise a resend, so a send whose answer was lost isn't saved twice.
           const clientRef = `ob${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+          const path = pathOf(endpoints.expenses.create.path, { id: tripId });
           await enqueue(userId, { tripId, kind: "expense", method: "POST", path, body: { ...body, clientRef }, label: `${body.title}, ${formatMoney(body.amount, body.currency)}` });
           return "queued";
         }
@@ -65,18 +76,18 @@ export function useLedgerWrite(tripId: string) {
       onSettled: done,
     }),
     update: useMutation({
-      mutationFn: ({ id, body }: { id: string; body: ExpensePatchBody }) => api<ExpenseView>(`/expenses/${id}`, { method: "PATCH", body }),
+      mutationFn: ({ id, body }: { id: string; body: ExpensePatchBody }) => call(endpoints.expenses.update, { params: { id }, body }),
       onSettled: done,
     }),
-    remove: useMutation({ mutationFn: (id: string) => api<void>(`/expenses/${id}`, { method: "DELETE" }), onSettled: done }),
-    settle: useMutation({ mutationFn: (body: SettlementBody) => api<ExpenseView>(`/trips/${tripId}/settlements`, { method: "POST", body }), onSettled: done }),
-    addGuest: useMutation({ mutationFn: (name: string) => api<LedgerPerson>(`/trips/${tripId}/ledger/guests`, { method: "POST", body: { name } }), onSettled: done }),
-    removeGuest: useMutation({ mutationFn: (guestId: string) => api<void>(`/trips/${tripId}/ledger/guests/${guestId}`, { method: "DELETE" }), onSettled: done }),
+    remove: useMutation({ mutationFn: (id: string) => call(endpoints.expenses.remove, { params: { id } }), onSettled: done }),
+    settle: useMutation({ mutationFn: (body: SettlementBody) => call(endpoints.expenses.settle, { params: { id: tripId }, body }), onSettled: done }),
+    addGuest: useMutation({ mutationFn: (name: string) => call(endpoints.expenses.addGuest, { params: { id: tripId }, body: { name } }), onSettled: done }),
+    removeGuest: useMutation({ mutationFn: (guestId: string) => call(endpoints.expenses.removeGuest, { params: { id: tripId, guestId } }), onSettled: done }),
     merge: useMutation({
-      mutationFn: (body: { guestId: string; userId: string }) => api<LedgerView>(`/trips/${tripId}/ledger/merge`, { method: "POST", body }),
+      mutationFn: (body: { guestId: string; userId: string }) => call(endpoints.expenses.mergeGuest, { params: { id: tripId }, body }),
       onSettled: done,
     }),
-    setCurrency: useMutation({ mutationFn: (currency: string) => api<LedgerView>(`/trips/${tripId}/ledger`, { method: "PUT", body: { currency } }), onSettled: done }),
+    setCurrency: useMutation({ mutationFn: (currency: string) => call(endpoints.expenses.setCurrency, { params: { id: tripId }, body: { currency } }), onSettled: done }),
   };
 }
 

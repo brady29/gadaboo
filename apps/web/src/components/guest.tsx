@@ -1,13 +1,16 @@
 "use client";
 
-import { GUEST_LIFETIME_DAYS, GUEST_WARN_DAYS } from "@gadaboo/contracts";
+import { GUEST_LIFETIME_DAYS, GUEST_WARN_DAYS, TERMS_VERSION, endpoints } from "@gadaboo/contracts";
 import { daysBetween } from "@gadaboo/rules";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SIGN_UP_NEEDED_EVENT } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { call } from "@/lib/call";
 import { ClerkSignUp } from "@/lib/clerk";
+import { heldEarlyTrip, settleEarlyTrip, startEarlyTrip } from "@/lib/early-trip";
 import { useDialogFocus } from "@/lib/focus";
 import { localToday } from "@/lib/local-date";
+import { canAutoPlan, type SignupDraft } from "@/lib/signup-draft";
 import { turnstileToken } from "@/lib/turnstile";
 import { GuestAgreement, SignUpNotice } from "./agreement";
 import { Button, Input } from "./ui";
@@ -21,15 +24,34 @@ import { Button, Input } from "./ui";
 /**
  * Starts a guest session on this device, with Turnstile's token when the API checks one. `ready` is false when this
  * deployment doesn't take guests. Used by "Plan a trip", "Start from a link or a screenshot" and "Copy to my trips".
+ * Someone whose trip was started early (lib/early-trip) goes on as that trip's guest rather than a second one.
  */
 export function useStartGuest(): { ready: boolean; start(): Promise<void> } {
-  const { config, startAsGuest } = useAuth();
+  const { config, startAsGuest, resumeGuest } = useAuth();
   return {
     ready: Boolean(config?.guests),
     async start() {
+      await settleEarlyTrip();
+      const held = heldEarlyTrip();
+      if (held) return resumeGuest(held.token);
       const token = config?.turnstileSiteKey ? await turnstileToken(config.turnstileSiteKey) : undefined;
       await startAsGuest(token);
     },
+  };
+}
+
+/**
+ * Starts the trip as soon as the questions are answered, before there is an account to keep it (lib/early-trip). That
+ * makes a guest, so the button that does it says that pressing it is agreeing to the terms (GuestAgreement).
+ */
+export function useEarlyStart(): (draft: SignupDraft) => Promise<boolean> {
+  const { config } = useAuth();
+  return async (draft) => {
+    if (!config?.guests || !canAutoPlan(draft, localToday())) return false;
+    return startEarlyTrip(draft, async () => {
+      const token = config.turnstileSiteKey ? await turnstileToken(config.turnstileSiteKey) : undefined;
+      return (await call(endpoints.auth.guest, { body: { agreed: TERMS_VERSION, ...(token ? { turnstileToken: token } : {}) } })).token;
+    });
   };
 }
 
@@ -47,10 +69,10 @@ export function PlanATripButton({
   note?: ReactNode;
   agreementClass?: string;
 }) {
-  const { config, startAsGuest } = useAuth();
+  const guest = useStartGuest();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (!config?.guests) return null;
+  if (!guest.ready) return null;
   return (
     <div className={`space-y-1.5 ${className}`}>
       <Button
@@ -62,8 +84,7 @@ export function PlanATripButton({
           setBusy(true);
           setError(null);
           try {
-            const token = config.turnstileSiteKey ? await turnstileToken(config.turnstileSiteKey) : undefined;
-            await startAsGuest(token);
+            await guest.start();
           } catch (e) {
             setError(e instanceof Error ? e.message : "That didn't work. Try again.");
           } finally {

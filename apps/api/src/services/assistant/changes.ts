@@ -21,7 +21,7 @@ import type { AuthUser } from "../../auth";
 import { AppError, badRequest, notFound } from "../../errors";
 import { newId, nowIso } from "../../ids";
 import type { AssistantRepository } from "../../repositories/assistant";
-import { changeSummary, createChangeSets, RunFailed } from "../changesets/service";
+import { asSentence, changeSummary, createChangeSets, RunFailed } from "../changesets/service";
 import { findPlacesWithin, LOOKUP_BUDGET_MS, type LookupCity, type LookupInput } from "../inbox/lookup";
 import {
   advanceVersions,
@@ -351,7 +351,7 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
         if (e.reason.status >= 500) throw e.reason;
         return {
           applied: false,
-          error: `${e.reason.message} ${e.rolledBack ? "Nothing was changed." : "Part of it may have changed; look at the route before saying anything."}`,
+          error: `${asSentence(e.reason.message)} ${e.rolledBack ? "Nothing was changed." : "Part of it may have changed; look at the route before saying anything."}`,
           dropped,
         };
       }

@@ -7,12 +7,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, type ReactNode } from "react";
 import { call } from "@/lib/call";
+import { countStep } from "@/lib/funnel";
 import { useAuth } from "@/lib/auth";
 import { answersRequestId, dropAnswers, makeFirstTrip } from "@/lib/first-trip-once";
 import { localToday } from "@/lib/local-date";
+import { saveLikedIdeas } from "@/lib/liked-ideas";
 import { signupTripDraft, tripBody, type NewTripBody } from "@/lib/new-trip";
 import { keys, refreshAfter } from "@/lib/query-keys";
-import { autoPlanDates, draftTripName, type SignupDraft } from "@/lib/signup-draft";
+import { autoPlanDates, draftIdeas, draftTripName, loadDraft, type SignupDraft } from "@/lib/signup-draft";
 import { claimEarlyTrip, claimIsGone, holdEarlyTrip, type EarlyTrip } from "@/lib/early-trip";
 import { Button, ButtonLink, Spinner } from "./ui";
 
@@ -119,11 +121,13 @@ export function FirstTripAutoPlan({
       const body = tripBody(signupTripDraft(claimed, localToday()));
       const send = () => call(endpoints.trips.create, { body: { ...body, requestId: answersRequestId(claimed) } });
       const result = await makeFirstTrip(claimed, send, { onlyIfWaiting: true });
+      if (result.outcome === "made") countStep("draft_made");
       return { body, made: result.outcome === "made" ? result.trip : null };
     },
-    onSuccess: ({ body, made }) => {
+    onSuccess: ({ body, made }, claimed) => {
       if (!made) return onTaken();
       const { id } = made;
+      saveLikedIdeas(id, draftIdeas(claimed));
       seedNewTrip(qc, id, body, me);
       router.replace(`/trips/${id}/setup`);
       refreshAfter(qc, { kind: "tripList" });
@@ -184,6 +188,8 @@ export function EarlyTripLanding({ early, onGone }: { early: EarlyTrip; onGone: 
       if (!me?.guest) await claimEarlyTrip(early);
     },
     onSuccess: () => {
+      // Ideas liked in the homepage's demo become this person's votes, once setup has brought the city's ideas in.
+      saveLikedIdeas(early.tripId, draftIdeas(loadDraft()));
       holdEarlyTrip(null);
       dropAnswers();
       router.replace(`/trips/${early.tripId}/setup`);

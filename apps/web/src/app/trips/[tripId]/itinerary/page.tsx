@@ -1,17 +1,19 @@
 "use client";
 
 import { DndContext, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
-import { hasRole, type ActivityRef } from "@gadaboo/contracts";
-import { buildItinerary, dayDate, dayPlaceName, homeTheWayItCame, tripShape, type DayKind, type Itinerary as TripItinerary, type ItineraryDay, type ItineraryItem, type ItineraryLeg, type ItineraryStop } from "@gadaboo/rules";
+import { googleMapsUrl, hasRole, type ActivityRef, type RainSwapView } from "@gadaboo/contracts";
+import { buildItinerary, dayDate, dayPlaceName, homeTheWayItCame, hopBetween, hopLabel, isFood, shortestDay, sunTimes, timeProblem, tripShape, type DayKind, type Itinerary as TripItinerary, type ItineraryDay, type ItineraryItem, type ItineraryLeg, type ItineraryStop } from "@gadaboo/rules";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { createContext, Suspense, useContext, useMemo, useState } from "react";
+import { createContext, Fragment, Suspense, useContext, useMemo, useState } from "react";
 import { CalendarFeedPanel } from "@/components/calendar-feed";
+import { DayDraftPanel } from "@/components/day-draft";
 import { CalendarIcon, ModeIcon } from "@/components/icons";
 import { IdeaPhoto } from "@/components/photo";
 import { BoardHeader, BoardStat, Flaps, RequireAuth } from "@/components/shell";
 import { useToast } from "@/components/toast";
 import { Button, ButtonLink, ErrorNote, Select, Spinner } from "@/components/ui";
+import { useRainSwap, useRainSwaps } from "@/lib/group";
 import { useRoute, useTrip } from "@/lib/queries";
 import { usePlanDay } from "@/lib/route-save";
 import { routeHref } from "@/lib/routes";
@@ -30,7 +32,89 @@ const clock = (t: string | null | undefined) => (t && /T(\d{2}:\d{2})/.test(t) ?
 type Plan = ReturnType<typeof usePlanDay>;
 
 /** The route's planned places by id, for the small photos beside them (a cover, or one looked up as it scrolls in). */
-const Planned = createContext<{ tripId: string; byId: Map<string, ActivityRef> }>({ tripId: "", byId: new Map() });
+const Planned = createContext<{ tripId: string; byId: Map<string, ActivityRef>; cities: Map<string, { name: string; lat: number; lon: number; tz?: string | null }> }>({ tripId: "", byId: new Map(), cities: new Map() });
+
+const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+
+/** Getting from one planned place to the next, and whether the times leave room for it. */
+function HopRow({ from, to }: { from: ItineraryItem; to: ItineraryItem }) {
+  const { byId } = useContext(Planned);
+  const hop = from.startTime && to.startTime ? hopBetween(byId.get(from.activityId), byId.get(to.activityId)) : null;
+  if (!hop) return null;
+  const room = toMin(to.startTime!) - toMin(from.startTime!) - (from.durationMin ?? 0);
+  return (
+    <li className="flex items-center gap-1.5 pl-3 text-xs text-ink-faint" data-testid="hop">
+      <span aria-hidden className="h-3 border-l-2 border-dotted border-line" />
+      {hopLabel(hop)}
+      {from.durationMin && room < hop.minutes ? <span className="font-medium text-stamp">{room > 0 ? `but only ${room} min between them` : "and no time between them"}</span> : null}
+    </li>
+  );
+}
+
+/** Under a day's plans: a shorter way round, meals nobody picked yet, and what to do if it rains. */
+function DayHelp({ day, canEdit, plan, routeId, swap }: { day: ItineraryDay; canEdit: boolean; plan: Plan; routeId: string; swap?: RainSwapView }) {
+  const { tripId, byId, cities } = useContext(Planned);
+  const swapIt = useRainSwap(tripId, routeId);
+  const { stopId } = planTarget(day);
+  const city = stopId ? cities.get(stopId) : undefined;
+  const placed = day.items.flatMap((i) => {
+    const a = byId.get(i.activityId);
+    return a ? [{ item: i, a }] : [];
+  });
+  const shorter = useMemo(() => {
+    if (!canEdit || !city) return null;
+    const sun = sunTimes(city.lat, city.lon, day.date, city.tz ?? null);
+    return shortestDay(
+      placed.flatMap(({ item, a }) => (item.startTime ? [{ id: a.id, lat: a.lat, lon: a.lon, startTime: item.startTime, durationMin: item.durationMin, fixed: isFood(a) || Boolean(item.fixedDay) }] : [])),
+      (id, start, minutes) => !timeProblem(byId.get(id)!, day.date, start, minutes, sun),
+    );
+    // The day's items and their places are all it reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [day, byId, city, canEdit]);
+  const meals = placed.filter(({ a }) => isFood(a));
+  const lunch = meals.some(({ item }) => !item.startTime || toMin(item.startTime) < 16 * 60);
+  const dinner = meals.some(({ item }) => !item.startTime || toMin(item.startTime) >= 16 * 60);
+  const open = day.kind !== "travel" && day.items.length && city ? [...(lunch ? [] : ["lunch"]), ...(dinner ? [] : ["dinner"])] : [];
+  // Close to where the day is, not to the middle of the city.
+  const near = placed.find(({ a }) => a.lat != null)?.a;
+  if (!shorter && !open.length && !swap) return null;
+  return (
+    <div className="mt-2 space-y-1 text-xs text-ink-soft">
+      {shorter ? (
+        <p data-testid="shorter-day">
+          Another order saves about {shorter.savedMinutes} min of getting around.{" "}
+          <button
+            type="button"
+            className="tap font-medium text-sky hover:underline"
+            onClick={() => {
+              for (const t of shorter.times) plan.mutate({ stopId: stopId!, activityId: t.id, body: { startTime: t.startTime } });
+            }}
+          >
+            Use the shortest way round
+          </button>
+        </p>
+      ) : null}
+      {open.length ? (
+        <p data-testid="open-meals">
+          Nothing picked for {open.join(" or ")}.{" "}
+          <a href={googleMapsUrl({ query: `restaurants near ${near ? `${near.title}, ` : ""}${city!.name}` })} target="_blank" rel="noreferrer" className="tap font-medium text-sky hover:underline">
+            Restaurants nearby
+          </a>
+        </p>
+      ) : null}
+      {swap ? (
+        <p data-testid="rain-swap">
+          If it rains: {swap.inTitle} (indoors) instead of {swap.outTitle}.{" "}
+          {canEdit ? (
+            <button type="button" className="tap font-medium text-sky hover:underline" disabled={swapIt.isPending} onClick={() => swapIt.mutate(swap)}>
+              Swap them
+            </button>
+          ) : null}
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 function Thumb({ activityId }: { activityId: string }) {
   const { tripId, byId } = useContext(Planned);
@@ -156,6 +240,9 @@ function LegRow({ leg }: { leg: ItineraryLeg }) {
   );
 }
 
+/** The stop and day of it that plans on this day go to: where you sleep, or on the last day the stop you leave. */
+const planTarget = (day: ItineraryDay) => ({ stopId: day.stopId ?? day.leaving?.stopId ?? null, stopDay: day.stopDay ?? day.leaving?.stopDay ?? null });
+
 function DayCard({
   day,
   place,
@@ -164,8 +251,13 @@ function DayCard({
   plan,
   ticket,
   pickHref,
+  routeId,
+  swap,
 }: {
   day: ItineraryDay;
+  routeId: string;
+  /** What to do instead if it rains. */
+  swap?: RainSwapView;
   /** The city, or "Setting off" / "Heading home" on a day with no night in a stop. */
   place: string;
   stops: Map<string, ItineraryStop>;
@@ -176,8 +268,9 @@ function DayCard({
   /** Where to pick things to do in this day's city (its stop on the route). */
   pickHref?: string;
 }) {
-  const drop = useDroppable({ id: `day:${day.date}`, data: { stopId: day.stopId, stopDay: day.stopDay }, disabled: !day.stopId });
-  const stop = day.stopId ? stops.get(day.stopId) : undefined;
+  const target = planTarget(day);
+  const drop = useDroppable({ id: `day:${day.date}`, data: target, disabled: !target.stopId });
+  const stop = target.stopId ? stops.get(target.stopId) : undefined;
   const firstDayOfStop = stop && day.stopDay === 1;
   const [weekday, ...rest] = dayDate(day.date).split(" ");
   return (
@@ -225,8 +318,11 @@ function DayCard({
         ) : null}
         {day.items.length ? (
           <ul className="mt-2 space-y-1.5">
-            {day.items.map((it) => (
-              <ItemRow key={it.activityId} item={it} stop={stops.get(it.stopId)} canEdit={canEdit} plan={plan} />
+            {day.items.map((it, n) => (
+              <Fragment key={it.activityId}>
+                {n ? <HopRow from={day.items[n - 1]!} to={it} /> : null}
+                <ItemRow item={it} stop={stops.get(it.stopId)} canEdit={canEdit} plan={plan} />
+              </Fragment>
             ))}
           </ul>
         ) : day.kind === "free" ? (
@@ -243,7 +339,21 @@ function DayCard({
               </>
             ) : null}
           </p>
+        ) : day.leaving && canEdit ? (
+          <p className="mt-2 text-sm text-ink-soft" data-testid="last-day">
+            Time left before you go? This day can hold plans in {day.leaving.cityName} too.
+            {stop && (stop.unscheduled.length || stop.needsNewDay.length) ? " Drag one of the plans waiting above onto it." : ""}
+            {pickHref ? (
+              <>
+                {" "}
+                <Link href={pickHref} className="font-medium text-sky hover:underline">
+                  Pick things to do in {day.leaving.cityName}
+                </Link>
+              </>
+            ) : null}
+          </p>
         ) : null}
+        <DayHelp day={day} canEdit={canEdit} plan={plan} routeId={routeId} swap={swap} />
         {firstDayOfStop && (stop.unscheduled.length || stop.needsNewDay.length) ? (
           <div className="mt-3 rounded-xl border border-dashed border-line bg-paper p-2.5" data-testid="unscheduled">
             <div className="mb-1.5 text-xs font-semibold text-ink-soft">
@@ -295,12 +405,14 @@ function Itinerary({ tripId }: { tripId: string }) {
   const plan = usePlanDay(routeId);
   const canEdit = hasRole(trip.data?.role, "editor");
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const [planning, setPlanning] = useState(params.get("plan") === "1");
+  const swaps = useRainSwaps(routeId, Boolean(route.data?.stops.some((s) => s.planned.length)));
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 6 } }),
   );
 
-  const itinerary = useMemo(() => (route.data ? buildItinerary(route.data.stops) : null), [route.data]);
+  const itinerary = useMemo(() => (route.data ? buildItinerary(route.data.stops, route.data.homeLegs) : null), [route.data]);
   const stops = useMemo(() => new Map((itinerary?.stops ?? []).map((s) => [s.stopId, s])), [itinerary]);
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
@@ -319,7 +431,7 @@ function Itinerary({ tripId }: { tripId: string }) {
   const clashes = days.reduce((n, d) => n + d.items.filter((i) => i.conflicts.length).length, 0);
   const codes = useMemo(() => new Map((route.data?.stops ?? []).map((s) => [s.id, s.city.code])), [route.data]);
   const groups = useMemo(() => groupByStop(itinerary, codes), [itinerary, codes]);
-  const planned = useMemo(() => ({ tripId, byId: new Map((route.data?.stops ?? []).flatMap((s) => s.planned.map((a) => [a.id, a] as const))) }), [tripId, route.data]);
+  const planned = useMemo(() => ({ tripId, byId: new Map((route.data?.stops ?? []).flatMap((s) => s.planned.map((a) => [a.id, a] as const))), cities: new Map((route.data?.stops ?? []).map((s) => [s.id, s.city] as const)) }), [tripId, route.data]);
   // A travel day whose journey has no ticket at all: the day you arrive somewhere, or the day home. (A day whose
   // ticket left the evening before has one; it just sits on the day before.)
   const missingTicket = (d: ItineraryDay): { text: string; href: string } | null => {
@@ -365,6 +477,11 @@ function Itinerary({ tripId }: { tripId: string }) {
                 </option>
               ))}
             </select>
+            {route.data?.stops.length ? (
+              <Button size="sm" variant="board" onClick={() => setPlanning((o) => !o)} aria-expanded={planning}>
+                Plan our days
+              </Button>
+            ) : null}
             <Button size="sm" variant="board" onClick={() => setCalendarOpen((o) => !o)} aria-expanded={calendarOpen}>
               <CalendarIcon className="h-3.5 w-3.5" />
               Add to calendar
@@ -398,6 +515,7 @@ function Itinerary({ tripId }: { tripId: string }) {
 
         <div className="min-w-0 space-y-4">
           {calendarOpen ? <CalendarFeedPanel tripId={tripId} onClose={() => setCalendarOpen(false)} /> : null}
+          {planning && route.data?.stops.length ? <DayDraftPanel tripId={tripId} route={route.data} canEdit={canEdit} onClose={() => setPlanning(false)} /> : null}
           {canEdit ? <p className="text-xs text-ink-faint">Drag activities between the days of their stop.</p> : null}
           {trip.isPending || route.isPending ? <Spinner /> : null}
           {route.error ? <ErrorNote error={route.error} /> : null}
@@ -426,7 +544,9 @@ function Itinerary({ tripId }: { tripId: string }) {
                       canEdit={canEdit}
                       plan={plan}
                       ticket={missingTicket(d)}
-                      pickHref={d.stopId && routeId ? `${routeHref(tripId, routeId)}#stop-${d.stopId}` : undefined}
+                      routeId={routeId}
+                      swap={swaps.data?.find((x) => x.stopId === planTarget(d).stopId && x.stopDay === planTarget(d).stopDay && d.items.some((i) => i.activityId === x.outId))}
+                      pickHref={planTarget(d).stopId && routeId ? `${routeHref(tripId, routeId)}#stop-${planTarget(d).stopId}` : undefined}
                     />
                   ))}
                 </div>

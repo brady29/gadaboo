@@ -3,11 +3,23 @@
  * request URL to Telegram; it is never logged.
  */
 export interface TelegramApi {
-  sendMessage(chatId: string, text: string, options?: { replyTo?: number }): Promise<void>;
+  sendMessage(chatId: string, text: string, options?: { replyTo?: number; buttons?: TelegramButton[][] }): Promise<void>;
+  /** Answers a pressed button with a short line only the person who pressed it sees. */
+  answerButton?(callbackId: string, text: string, options?: { alert?: boolean }): Promise<void>;
+  /** Redraws the buttons under a message (the new tallies). */
+  editButtons?(chatId: string, messageId: number, buttons: TelegramButton[][]): Promise<void>;
   setWebhook(url: string, secret: string): Promise<void>;
   /** A photo or file someone sent, as bytes (for receipts). Optional so test fakes can leave it out. */
   downloadFile?(fileId: string): Promise<Buffer>;
 }
+
+export interface TelegramButton {
+  text: string;
+  /** What comes back when it is pressed; Telegram allows 64 bytes. */
+  data: string;
+}
+
+const keyboard = (buttons: TelegramButton[][]) => ({ inline_keyboard: buttons.map((row) => row.map((b) => ({ text: b.text, callback_data: b.data }))) });
 
 /** Largest photo Gadaboo downloads to read (Telegram's own limit for bots is 20 MB). */
 export const MAX_PHOTO_BYTES = 5_000_000;
@@ -31,10 +43,17 @@ export function createTelegramApi(token: string, base = "https://api.telegram.or
         text,
         disable_web_page_preview: true,
         ...(options.replyTo ? { reply_parameters: { message_id: options.replyTo, allow_sending_without_reply: true } } : {}),
+        ...(options.buttons ? { reply_markup: keyboard(options.buttons) } : {}),
       });
     },
+    answerButton: async (callbackId, text, options = {}) => {
+      await call("answerCallbackQuery", { callback_query_id: callbackId, text: text.slice(0, 200), show_alert: options.alert ?? false });
+    },
+    editButtons: async (chatId, messageId, buttons) => {
+      await call("editMessageReplyMarkup", { chat_id: chatId, message_id: messageId, reply_markup: keyboard(buttons) });
+    },
     setWebhook: async (url, secret) => {
-      await call("setWebhook", { url, secret_token: secret, allowed_updates: ["message"], drop_pending_updates: false });
+      await call("setWebhook", { url, secret_token: secret, allowed_updates: ["message", "callback_query"], drop_pending_updates: false });
     },
     async downloadFile(fileId) {
       const file = (await call("getFile", { file_id: fileId })) as { file_path?: string; file_size?: number } | undefined;

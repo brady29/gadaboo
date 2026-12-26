@@ -5,6 +5,7 @@ import {
   createActivityBody,
   patchActivityBody,
   placeBody,
+  MUST_DOS_PER_CITY,
   voteBody,
   type ActivityFacets,
   type ActivityPage,
@@ -15,7 +16,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../app";
 import { demoName } from "../demo";
-import { AppError, notFound } from "../errors";
+import { badRequest, AppError, notFound } from "../errors";
 
 const idParams = z.object({ id: z.string().min(1) });
 
@@ -131,8 +132,10 @@ export function activityRoutes(app: FastifyInstance, ctx: AppContext) {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const { tripId } = ctx.granted(req);
-    const { value } = ctx.parse(voteBody, req.body);
-    await repos.activities.vote(user.id, id, value);
+    const { value, strong } = ctx.parse(voteBody, req.body);
+    if (!(await repos.activities.vote(tripId, user.id, id, value, strong ?? null))) {
+      throw badRequest(value > 0 ? `You have used your ${MUST_DOS_PER_CITY} must dos in this city. Take one back first.` : "You have used your one veto on this trip. Take it back first.");
+    }
     ctx.notify(tripId, { kind: "activities" }, user.id);
     return repos.activities.get(tripId, user.id, id);
   });

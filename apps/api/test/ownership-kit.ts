@@ -53,7 +53,7 @@ export async function oneOfEverything(h: Harness, personId: string) {
   const goneRoute = await repos.routes.create(tripId, "Deleted since", []);
 
   // What the person did with it.
-  await repos.activities.vote(personId, activityId, 1);
+  await repos.activities.vote(tripId, personId, activityId, 1);
   await repos.explorer.voteArea(personId, areaId, 1);
   await repos.explorer.voteHotel(personId, hotelId, 1);
   await repos.activities.addComment(personId, activityId, "Early start");
@@ -70,7 +70,7 @@ export async function oneOfEverything(h: Harness, personId: string) {
   await repos.assistant.save(personId, tripId, [{ role: "user", text: "Where to eat?", at: NOW }]);
 
   // What the group keeps on it.
-  const expense = { kind: "expense", title: "Sushi", amount: 3000, currency: "CAD", rate: 1, ledgerAmount: 3000, date: DAY, category: "food", notes: null, source: null, createdBy: personId, createdAt: NOW, updatedAt: NOW, version: 0 } as const;
+  const expense = { kind: "expense", title: "Sushi", amount: 3000, currency: "CAD", rate: 1, ledgerAmount: 3000, date: DAY, category: "food", notes: null, source: null, createdBy: personId, editedBy: personId, createdAt: NOW, updatedAt: NOW, version: 0 } as const;
   await repos.expenses.create(tripId, {
     ...expense,
     id: id("exp"),
@@ -90,6 +90,19 @@ export async function oneOfEverything(h: Harness, personId: string) {
   await repos.uploads.create({ id: id("up"), tripId, path: `trips/${tripId}/x.jpg`, contentType: "image/jpeg", bytes: 1, createdBy: personId, createdAt: NOW });
   await repos.inbox.createMessage({ id: id("im"), tripId, source: "email", from: "a@example.test", fromName: "A", subject: "Hotel", text: "Booked", attachments: [] });
   await repos.inbox.create({ tripId, messageId: id("im"), source: "email", from: "a@example.test", fromName: "A", subject: "Hotel", kind: "stay", status: "pending", summary: "A hotel", suggestion: null, stopId: tokyo, stopLabel: "Tokyo", note: null });
+
+  // Deciding together, packing, documents and notes.
+  await repos.votes.startRound(tripId, personId, "2027-01-06T10:00:00.000Z");
+  await repos.votes.setDone(tripId, personId, true);
+  await repos.votes.setBudget(tripId, personId, 2500);
+  const option = await repos.votes.addOption(tripId, personId, { poll: "dates", from: "2027-08-01", to: "2027-08-08" });
+  await repos.votes.answer(option!, personId, "yes");
+  await repos.packing.create(tripId, { id: id("pk"), label: "Adapter", quantity: 1, ownerId: null, bringer: personId, packed: false, createdBy: personId, createdAt: NOW });
+  await repos.packing.create(tripId, { id: id("pk_mine"), label: "Pills", quantity: null, ownerId: personId, bringer: null, packed: false, createdBy: personId, createdAt: NOW });
+  const document = { title: "Passport", kind: "other", contentType: "image/jpeg", bytes: 1, createdBy: personId, createdAt: NOW } as const;
+  await repos.documents.create(tripId, { ...document, id: id("doc"), fileId: id("doc_file"), visibility: "named" });
+  await repos.documents.setViewers(id("doc"), [personId]);
+  await repos.handy.create(tripId, { id: id("hn"), kind: "note", label: "Door", value: "Code", secret: "1234", stopId: tokyo, createdBy: personId, createdAt: NOW });
 
   // Ways in from outside.
   await repos.trips.createInvite(tripId, personId, "editor", id("inv"), "2028-01-01T00:00:00.000Z");
@@ -114,6 +127,7 @@ export async function oneOfEverything(h: Harness, personId: string) {
   await repos.inbox.updateHeld(held, { status: "assigned", tripId, note: null });
   await repos.cities.createTown({ code: `OWN${n}`, name: `Town ${n}`, countryIso: "JP", lat: 35, lon: 139, population: null, osmId: null, userId: personId, now: NOW });
   await repos.users.setUsername(personId, `owner-${n}`);
+  await repos.profiles.set(personId, { passports: ["CA"], displayCurrency: "EUR", pay: [{ kind: "interac", value: "me@example.test" }] });
   await repos.taste.set(personId, JSON.stringify({ tags: ["food"] }));
   await repos.notify.setSettings(personId, JSON.stringify({ push: true }));
   await repos.assistant.setAskFirst(personId, true);

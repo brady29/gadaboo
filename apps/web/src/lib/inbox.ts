@@ -5,10 +5,11 @@ import { formatLegTime } from "./leg-time";
 /** The trip inbox's text, kept apart from the page so it can be tested. */
 
 const MODE: Record<string, string> = { flight: "Flight", hsr: "High-speed train", train: "Train", road: "Bus or road", boat: "Boat" };
-const money = (n: number | null | undefined) => (n == null ? null : `$${Math.round(n).toLocaleString()}`);
+const inDollars = (n: number) => `$${Math.round(n).toLocaleString()}`;
 
 /** The short facts under a suggestion. Booking references and seats only for those allowed to see them. */
-export function suggestionFacts(s: InboxSuggestion, canSeePrivate: boolean): string[] {
+export function suggestionFacts(s: InboxSuggestion, canSeePrivate: boolean, show: (n: number) => string = inDollars): string[] {
+  const money = (n: number | null | undefined) => (n == null ? null : show(n));
   const bits: (string | null | undefined)[] = [];
   if (s.kind === "leg") {
     bits.push(

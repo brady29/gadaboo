@@ -11,6 +11,15 @@ const config: NextConfig = {
   // Home and Menu at either end of a phone's bottom bar, drawers' Close top-right), and over one it swallows the tap.
   // Build and runtime errors still open Next's overlay.
   devIndicators: false,
+  // Every public page has a Markdown copy at its address with .md on the end (app/md).
+  async rewrites() {
+    return [
+      // These two change with the database, so they are written on request.
+      { source: "/trips/popular.md", destination: "/md-live/popular" },
+      { source: "/data.md", destination: "/md-live/data" },
+      { source: "/:page*.md", destination: "/md/:page*" },
+    ];
+  },
   // Hardening headers on every page. No CSP yet: Clerk, MapLibre's workers and Sentry need a carefully tuned one.
   async headers() {
     return [

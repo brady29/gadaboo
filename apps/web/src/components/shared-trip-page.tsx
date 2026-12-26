@@ -17,11 +17,12 @@ const HIDDEN = { index: false, follow: false } as const;
 
 export async function sharedTripMetadata(slug: string): Promise<Metadata> {
   const found = await fetchShare(slug);
-  if (found.kind !== "ok") return { robots: HIDDEN, openGraph: { title: "A trip on Gadaboo" } };
+  if (found.kind !== "ok") return { title: "Shared trip", robots: HIDDEN, openGraph: { title: "A trip on Gadaboo" } };
   const s = found.share;
   const cities = s.stops.map((x) => x.city.name);
   const description = `${tripLength(s)}: ${cities.slice(0, 6).join(", ")}${cities.length > 6 ? " and more" : ""}. Open it and copy it into your own trip on Gadaboo.`;
   return {
+    title: `${s.title} · Shared trip`,
     description,
     // Only trips their owner listed in the gallery are for search engines.
     robots: s.listed ? { index: true, follow: true } : HIDDEN,

@@ -7,4 +7,4 @@ OPTIONAL MATCH (trip:Trip {inboxHandle: $username})
 WITH u, other, trip
 WHERE (other IS NULL OR other.id = u.id) AND trip IS NULL
 SET u.username = $username
-RETURN u.id AS id, u.name AS name, u.email AS email, u.username AS username
+RETURN u.id AS id, u.name AS name, u.email AS email, u.username AS username, u.agreedVersion AS agreedVersion

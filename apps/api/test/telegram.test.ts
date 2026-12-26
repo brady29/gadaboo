@@ -1,8 +1,8 @@
-import type { InboxResult, LedgerView, TelegramStatus } from "@gadaboo/contracts";
+import type { InboxResult, LedgerView, LibraryActivity, TelegramStatus } from "@gadaboo/contracts";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Extracted, InboxReader } from "../src/services/inbox/reader";
-import { parseCommand, replyFor } from "../src/services/telegram/bot";
-import type { TelegramApi } from "../src/services/telegram/api";
+import { parseCommand, replyFor, voteButtons } from "../src/services/telegram/bot";
+import type { TelegramApi, TelegramButton } from "../src/services/telegram/api";
 import { client, signIn, startHarness, type Harness } from "./harness";
 
 const TRIP = "asia-2027";
@@ -23,10 +23,18 @@ const fakeReader: InboxReader = {
 };
 
 /** Records what the bot says instead of calling Telegram. */
-const sent: { chatId: string; text: string }[] = [];
+const sent: { chatId: string; text: string; buttons?: TelegramButton[][] }[] = [];
+const answers: string[] = [];
+const edits: string[][] = [];
 const fakeTelegram: TelegramApi = {
-  async sendMessage(chatId, text) {
-    sent.push({ chatId, text });
+  async sendMessage(chatId, text, options) {
+    sent.push({ chatId, text, ...(options?.buttons ? { buttons: options.buttons } : {}) });
+  },
+  async answerButton(_id, text) {
+    answers.push(text);
+  },
+  async editButtons(_chat, _message, buttons) {
+    edits.push(buttons[0]!.map((b) => b.text));
   },
   async setWebhook() {},
   async downloadFile(fileId) {
@@ -206,6 +214,51 @@ describe("receipt photos", () => {
   });
 });
 
+describe("voting in the group", () => {
+  const GROUP = -7001;
+  const press = (data: string, from: number) => hook({ update_id: ++updateId, callback_query: { id: `cb${updateId}`, from: { id: from, is_bot: false }, data, message: { message_id: 5, chat: { id: GROUP, type: "supergroup" } } } });
+  const code = async (who: typeof owner) => (await who.api.get<TelegramStatus>(`/trips/${TRIP}/telegram`)).body.code!;
+
+  it("posts ideas with buttons, and counts a press from a member who linked their own chat", async () => {
+    await hook(message(GROUP, `/start@${BOT} ${await code(owner)}`, { group: true }));
+    const voter = await signIn(h.app, "Telegram Voter");
+    const invite = await owner.api.post(`/trips/${TRIP}/invites`, { role: "editor" });
+    await voter.api.post(`/invites/${invite.body.token}/accept`);
+    await hook(message(555, `/start ${await code(voter)}`));
+    sent.length = 0;
+    await hook(message(GROUP, "/vote", { group: true }));
+    const ideas = sent.filter((s) => s.buttons);
+    expect(ideas.length).toBeGreaterThan(2);
+    const [yes, no] = ideas[0]!.buttons![0]!;
+    expect([yes!.data.slice(0, 3), no!.data.slice(0, 3)]).toEqual(["v+:", "v-:"]);
+    const id = yes!.data.slice(3);
+
+    await press(yes!.data, 555);
+    expect(answers.at(-1)).toBe("Counted your yes.");
+    expect(edits.at(-1)![0]).toMatch(/^👍 Yes \d+$/);
+    const mine = async () => (await voter.api.get<LibraryActivity[]>(`/trips/${TRIP}/activities`)).body.find((a) => a.id === id)!.myVote;
+    expect(await mine()).toBe(1);
+    await press(no!.data, 555);
+    expect(await mine()).toBe(-1);
+
+    // The next ask brings different ideas.
+    sent.length = 0;
+    await hook(message(GROUP, "/vote", { group: true }));
+    expect(sent.filter((s) => s.buttons).map((s) => s.buttons![0]![0]!.data)).not.toContain(yes!.data);
+  });
+
+  it("counts nothing from someone it doesn't know, or for an idea that isn't on the trip", async () => {
+    const idea = (await owner.api.get<LibraryActivity[]>(`/trips/${TRIP}/activities`)).body[0]!;
+    await press(`v+:${idea.id}`, 999);
+    expect(answers.at(-1)).toContain("I don't know which trip member you are");
+    await press("v+:made-up", 555);
+    expect(answers.at(-1)).toBe("That idea is gone from the trip.");
+    await press("something else", 555);
+    expect(answers.at(-1)).toBe("I don't know that button.");
+    expect((await owner.api.get<LibraryActivity[]>(`/trips/${TRIP}/activities`)).body.find((a) => a.id === idea.id)!.ups).toBe(idea.ups);
+  });
+});
+
 describe("with no bot token", () => {
   it("is off: the webhook is missing and the panel says so", async () => {
     const plain = await startHarness();
@@ -226,6 +279,11 @@ describe("bot helpers", () => {
     expect(parseCommand(`/top@${BOT}`, BOT)).toEqual({ name: "top", arg: "" });
     expect(parseCommand("/top@someone_else_bot", BOT)).toBeNull();
     expect(parseCommand("not a command", BOT)).toBeNull();
+  });
+
+  it("keeps a button's data inside Telegram's 64 bytes", () => {
+    expect(voteButtons("a1", 2, 0)).toEqual([[{ text: "👍 Yes 2", data: "v+:a1" }, { text: "👎 No", data: "v-:a1" }]]);
+    expect(voteButtons("x".repeat(62), 0, 0)).toBeNull();
   });
 
   it("sums up what happened to each item", () => {

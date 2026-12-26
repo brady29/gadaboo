@@ -1,7 +1,10 @@
 import type { Leg, RouteView, StopView } from "@gadaboo/contracts";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { moneyIn } from "@/lib/money";
 import TripGlobe from "./trip-globe";
+
+vi.mock("@/lib/money", async (original) => ({ ...(await original<typeof import("@/lib/money")>()), useMoney: () => moneyIn("CAD", null) }));
 
 const hub = (code: string, cityCode: string, cityName: string, lat: number, lon: number) =>
   ({ kind: "airport", id: code, code, name: code, lat, lon, cityCode, cityName }) as Leg["from"];

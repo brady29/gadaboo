@@ -1,7 +1,7 @@
 "use client";
 
 import { DietFlags } from "@/components/taste-quiz";
-import { endpoints, hasRole, type ActivityPage, type LibraryActivity, type MediaItem, type RouteView } from "@gadaboo/contracts";
+import { endpoints, hasRole, MUST_DOS_PER_CITY, type ActivityPage, type LibraryActivity, type MediaItem, type RouteView } from "@gadaboo/contracts";
 import { isFixedDate, shortDate, whenLabel } from "@gadaboo/rules";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -9,7 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import { createPortal } from "react-dom";
 import { FeedPlayer, type FeedClip } from "@/components/feed-player";
 import { GroupTaste } from "@/components/group-taste";
-import { StarIcon, XIcon } from "@/components/icons";
+import { StarIcon, VetoIcon, XIcon } from "@/components/icons";
 import { Flaps, RequireAuth } from "@/components/shell";
 import { hasSound, MediaCredit, MediaProgress, SoundButton, SwipeMedia, TapWindow, type ClipSound } from "@/components/swipe-media";
 import { Button, ErrorNote, Spinner } from "@/components/ui";
@@ -19,7 +19,7 @@ import { useDialogFocus } from "@/lib/focus";
 import { dragMedia, swipeMedia, useMedia } from "@/lib/media";
 import { useRoute, useTrip, useVote } from "@/lib/queries";
 import { usePlanToggle } from "@/lib/route-save";
-import { emptyFeed, feedStep, noVotes, tally, toggleVote, voteOn, votedSince, voteStep, wantsMore, type FeedEvent, type FeedState, type Vote, type VoteEvent } from "@/lib/taste-feed";
+import { emptyFeed, feedStep, noVotes, savedVote, tally, toggleStrong, toggleVote, voteOn, votedSince, voteStep, voteWay, wantsMore, type FeedEvent, type FeedState, type Vote, type VoteEvent } from "@/lib/taste-feed";
 import { usePageTitle } from "@/lib/title";
 
 /** Room at the bottom of a card for the dots and the status line laid over it. */
@@ -69,8 +69,9 @@ function VoteArrow({ down, on }: { down?: boolean; on: boolean }) {
 }
 
 /**
- * The votes laid down the right of a card: up, the score, down. Pressing your own vote again takes it back. The star
- * under them is a must do: an up vote that also plans the idea, and pressed again it comes off the plan.
+ * The votes laid down the right of a card: up, the score, down. Pressing your own vote again takes it back. Under
+ * them, the star is a must do vote (three a city), which also plans the idea for members who can, and the last one is
+ * the veto (one a trip), which keeps the idea out of the plan.
  */
 function VoteRail({
   a,
@@ -81,6 +82,7 @@ function VoteRail({
   onVote,
   planned,
   onMust,
+  onVeto,
 }: {
   a: LibraryActivity;
   mine: Vote;
@@ -89,9 +91,14 @@ function VoteRail({
   downs: number;
   onVote: (pressed: 1 | -1) => void;
   planned: boolean;
-  onMust: (() => void) | null;
+  onMust: () => void;
+  onVeto: () => void;
 }) {
-  const tone = mine === 1 ? "text-accent" : mine === -1 ? "text-sky" : "text-white";
+  const up = mine > 0;
+  const down = mine < 0;
+  const must = mine === 2 || planned;
+  const veto = mine === -2;
+  const tone = up ? "text-accent" : down ? "text-sky" : "text-white";
   return (
     <div
       className="absolute right-2 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center rounded-full bg-black/50 px-0.5 py-1 ring-1 ring-white/15 backdrop-blur-sm"
@@ -104,12 +111,12 @@ function VoteRail({
         type="button"
         onClick={() => onVote(1)}
         aria-label="Vote up"
-        aria-pressed={mine === 1}
+        aria-pressed={up}
         title="Vote up (A)"
-        className={`${ROUND} h-11 w-11 hover:bg-white/10 ${mine === 1 ? "text-accent" : "text-white"}`}
+        className={`${ROUND} h-11 w-11 hover:bg-white/10 ${up ? "text-accent" : "text-white"}`}
         data-testid="vote-up"
       >
-        <VoteArrow on={mine === 1} />
+        <VoteArrow on={up} />
       </button>
       <span className={`min-w-[2.5rem] text-center font-mono text-sm font-semibold tabular-nums ${tone}`}>
         <span aria-hidden data-testid="vote-score">
@@ -123,29 +130,36 @@ function VoteRail({
         type="button"
         onClick={() => onVote(-1)}
         aria-label="Vote down"
-        aria-pressed={mine === -1}
+        aria-pressed={down}
         title="Vote down (Z)"
-        className={`${ROUND} h-11 w-11 hover:bg-white/10 ${mine === -1 ? "text-sky" : "text-white"}`}
+        className={`${ROUND} h-11 w-11 hover:bg-white/10 ${down ? "text-sky" : "text-white"}`}
         data-testid="vote-down"
       >
-        <VoteArrow down on={mine === -1} />
+        <VoteArrow down on={down} />
       </button>
-      {onMust ? (
-        <>
-          <span className="my-1 h-px w-6 bg-white/20" aria-hidden />
-          <button
-            type="button"
-            onClick={onMust}
-            aria-label={planned ? "Must do: planned. Take it off the plan" : "Must do: vote up and plan it"}
-            aria-pressed={planned}
-            title={planned ? "Planned: press to take it off (M)" : "Must do: an up vote that also plans it (M)"}
-            className={`${ROUND} h-11 w-11 hover:bg-white/10`}
-            data-testid="vote-must"
-          >
-            <StarIcon className={`h-6 w-6 text-mark-glow ${planned ? "[&_path]:fill-current" : ""}`} />
-          </button>
-        </>
-      ) : null}
+      <span className="my-1 h-px w-6 bg-white/20" aria-hidden />
+      <button
+        type="button"
+        onClick={onMust}
+        aria-label={must ? "Must do. Press to take it back" : "Must do"}
+        aria-pressed={must}
+        title={must ? "Must do: press to take it back (M)" : `Must do: you have ${MUST_DOS_PER_CITY} in each city (M)`}
+        className={`${ROUND} h-11 w-11 hover:bg-white/10`}
+        data-testid="vote-must"
+      >
+        <StarIcon className={`h-6 w-6 text-mark-glow ${must ? "[&_path]:fill-current" : ""}`} />
+      </button>
+      <button
+        type="button"
+        onClick={onVeto}
+        aria-label={veto ? "Your veto. Press to take it back" : "Veto"}
+        aria-pressed={veto}
+        title={veto ? "Your veto: press to take it back (X)" : "Veto: keeps it out of the plan. You have one for the whole trip (X)"}
+        className={`${ROUND} h-11 w-11 hover:bg-white/10 ${veto ? "bg-stamp text-white" : "text-white/80"}`}
+        data-testid="vote-veto"
+      >
+        <VetoIcon className="h-5 w-5" />
+      </button>
     </div>
   );
 }
@@ -273,6 +287,7 @@ function FeedCard({
   onVote,
   planned,
   onMust,
+  onVeto,
   stamp,
   controls,
   onStep,
@@ -291,7 +306,8 @@ function FeedCard({
   mine: Vote;
   onVote: (pressed: 1 | -1) => void;
   planned: boolean;
-  onMust: (() => void) | null;
+  onMust: () => void;
+  onVeto: () => void;
   stamp?: string;
   controls: MutableRefObject<CardControls | null>;
   /** A mouse dragged up or down moves the feed, as a finger does. */
@@ -403,7 +419,7 @@ function FeedCard({
       ) : (
         <Postcard a={a} stamp={stamp} ups={ups} downs={downs} />
       )}
-      <VoteRail a={a} mine={mine} score={score} ups={ups} downs={downs} onVote={onVote} planned={planned} onMust={onMust} />
+      <VoteRail a={a} mine={mine} score={score} ups={ups} downs={downs} onVote={onVote} planned={planned} onMust={onMust} onVeto={onVeto} />
     </article>
   );
 }
@@ -622,18 +638,29 @@ function Feed({ tripId, route }: { tripId: string; route: RouteView | undefined 
   const isPlanned = (a: LibraryActivity) => Boolean(stopFor(a.cityCode)?.planned.some((p) => p.id === a.id));
   const myVote = (a: LibraryActivity): Vote => voteOn(votes, a);
 
+  /** What to do once a must do vote is accepted: plan the idea. */
+  const afterVote = useRef(new Map<string, () => void>());
+
   // The queue decides what shows and what is sent; this sends it and reports back how it went.
   const onVotes = (e: VoteEvent) => {
     const [next, send] = voteStep(votesRef.current, e);
     votesRef.current = next;
     setVotes(next);
     if (!send) return;
-    vote.mutateAsync({ activityId: send.id, value: send.value }).then(
-      () => onVotes({ type: "settled", id: send.id }),
-      () => onVotes({ type: "failed", id: send.id }),
+    vote.mutateAsync({ activityId: send.id, value: voteWay(send.value), strong: Math.abs(send.value) === 2 }).then(
+      () => {
+        onVotes({ type: "settled", id: send.id });
+        afterVote.current.get(send.id)?.();
+        afterVote.current.delete(send.id);
+      },
+      () => {
+        // Refused (their must dos in this city, or their veto, are used up): nothing is planned either.
+        afterVote.current.delete(send.id);
+        onVotes({ type: "failed", id: send.id });
+      },
     );
   };
-  const castVote = (a: LibraryActivity, value: Vote) => onVotes({ type: "voted", id: a.id, value, saved: a.myVote, send: !demo });
+  const castVote = (a: LibraryActivity, value: Vote) => onVotes({ type: "voted", id: a.id, value, saved: savedVote(a), send: !demo });
   const onVote = (a: LibraryActivity, pressed: 1 | -1) => {
     const value = toggleVote(myVote(a), pressed);
     castVote(a, value);
@@ -643,22 +670,36 @@ function Feed({ tripId, route }: { tripId: string; route: RouteView | undefined 
     else goOn(a);
   };
   const onMust = (a: LibraryActivity) => {
-    const stop = stopFor(a.cityCode);
-    if (!stop) return;
-    if (isPlanned(a)) {
-      plan.mutate({ stopId: stop.id, activityId: a.id, planned: false, title: a.title });
+    const stop = canPlan ? stopFor(a.cityCode) : undefined;
+    const was = isPlanned(a);
+    if (myVote(a) === 2 || was) {
+      if (myVote(a) === 2) castVote(a, toggleStrong(2, 2));
+      afterVote.current.delete(a.id);
+      if (stop && was) plan.mutate({ stopId: stop.id, activityId: a.id, planned: false, title: a.title });
       clearTimeout(moveOn.current);
-      setSaid(`Took ${a.title} off the plan in ${a.cityName}`);
+      setSaid(stop && was ? `Took ${a.title} off the plan in ${a.cityName}` : `${a.title} is an ordinary yes again`);
       return;
     }
-    if (myVote(a) !== 1) castVote(a, 1);
-    plan.mutate({ stopId: stop.id, activityId: a.id, planned: true, title: a.title });
-    setSaid(`Must do: ${a.title}, planned in ${a.cityName}`);
+    if (stop) afterVote.current.set(a.id, () => plan.mutate({ stopId: stop.id, activityId: a.id, planned: true, title: a.title }));
+    castVote(a, 2);
+    setSaid(`Must do: ${a.title}${stop ? `, planned in ${a.cityName}` : ""}`);
+    goOn(a);
+  };
+  const onVeto = (a: LibraryActivity) => {
+    const value = toggleStrong(myVote(a), -2);
+    afterVote.current.delete(a.id);
+    castVote(a, value);
+    if (value === 0) {
+      clearTimeout(moveOn.current);
+      setSaid(`Took back your veto on ${a.title}`);
+      return;
+    }
+    setSaid(`Vetoed ${a.title}. That was your one veto on this trip`);
     goOn(a);
   };
 
   // Keyboard: up and down (or J and K) through the ideas, A and Z to vote, left and right through the photos,
-  // M must do, Space to pause or play a clip.
+  // M must do, X veto, Space to pause or play a clip.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (sheet || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -675,7 +716,7 @@ function Feed({ tripId, route }: { tripId: string; route: RouteView | undefined 
         ArrowUp: () => goTo(active - 1),
         k: () => goTo(active - 1),
         ...(a && card ? { ArrowRight: () => card.step(1), ArrowLeft: () => card.step(-1), " ": () => card.tap() } : {}),
-        ...(a ? { a: () => onVote(a, 1), z: () => onVote(a, -1), ...(canPlan ? { m: () => onMust(a) } : {}) } : {}),
+        ...(a ? { a: () => onVote(a, 1), z: () => onVote(a, -1), m: () => onMust(a), x: () => onVeto(a) } : {}),
       };
       const run = act[key];
       if (!run) return;
@@ -716,7 +757,8 @@ function Feed({ tripId, route }: { tripId: string; route: RouteView | undefined 
               mine={myVote(a)}
               onVote={(pressed) => onVote(a, pressed)}
               planned={isPlanned(a)}
-              onMust={canPlan && stopFor(a.cityCode) ? () => onMust(a) : null}
+              onMust={() => onMust(a)}
+              onVeto={() => onVeto(a)}
               stamp={stampFor(a.cityCode)}
               controls={controls}
               onStep={(by) => goTo(i + by)}

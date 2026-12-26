@@ -256,8 +256,9 @@ export function useVote() {
   const qc = useQueryClient();
   const toast = useToast();
   return useMutation({
-    mutationFn: async ({ activityId, value }: { activityId: string; value: -1 | 0 | 1 }) =>
-      ideaOrGone(await call(endpoints.activities.vote, { params: { id: activityId }, body: { value } })),
+    /** `strong` makes it a must do vote or a veto, false a plain vote; left out, it stays as it was. */
+    mutationFn: async ({ activityId, value, strong }: { activityId: string; value: -1 | 0 | 1; strong?: boolean }) =>
+      ideaOrGone(await call(endpoints.activities.vote, { params: { id: activityId }, body: { value, ...(strong === undefined ? {} : { strong }) } })),
     onMutate: ({ activityId, value }) => {
       const patch = <T extends { id: string; votes: number; myVote: -1 | 0 | 1 }>(a: T): T =>
         a.id === activityId ? { ...a, votes: a.votes - a.myVote + value, myVote: value } : a;

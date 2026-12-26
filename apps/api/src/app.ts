@@ -27,12 +27,17 @@ import { changeSetRoutes } from "./routes/changesets";
 import { chatRoutes } from "./routes/chat";
 import { climateRoutes } from "./routes/climate";
 import { dataRoutes } from "./routes/data";
+import { documentRoutes } from "./routes/documents";
+import { expenseReadingRoutes } from "./routes/expense-reading";
 import { expenseRoutes } from "./routes/expenses";
 import { explorerRoutes } from "./routes/explorer";
 import { fileRoutes } from "./routes/files";
 import { flightRoutes } from "./routes/flights";
+import { funnelRoutes } from "./routes/funnel";
 import { goRoutes } from "./routes/go";
+import { goodToKnowRoutes } from "./routes/good-to-know";
 import { guideRoutes } from "./routes/guides";
+import { handyRoutes } from "./routes/handy";
 import { inboxRoutes } from "./routes/inbox";
 import { instagramRoutes } from "./routes/instagram";
 import { liveRoutes } from "./routes/live";
@@ -41,6 +46,8 @@ import { mediaRoutes } from "./routes/media";
 import { metaRoutes } from "./routes/meta";
 import { nearbyRoutes } from "./routes/nearby";
 import { notifyRoutes } from "./routes/notify";
+import { packingRoutes } from "./routes/packing";
+import { profileRoutes } from "./routes/profile";
 import { recommendRoutes } from "./routes/recommend";
 import { reminderRoutes } from "./routes/reminders";
 import { routeRoutes } from "./routes/routes";
@@ -53,6 +60,7 @@ import { telegramRoutes } from "./routes/telegram";
 import { todoRoutes } from "./routes/todos";
 import { travelRoutes } from "./routes/travel";
 import { tripRoutes } from "./routes/trips";
+import { voteRoutes } from "./routes/votes";
 import { watchRoutes } from "./routes/watches";
 import { cloudSeverity } from "./log-severity";
 import { withRedactedRequests } from "./log-redact";
@@ -72,6 +80,10 @@ import { createTelegramApi } from "./services/telegram/api";
 import { openFileStore, type FileStore } from "./services/uploads";
 import type { Assistant } from "./services/assistant/service";
 import type { Climate } from "./services/climate/service";
+import type { CountryData } from "./services/entry-rules";
+import type { ExpenseReader } from "./services/expense-reader";
+import { countStep } from "./services/funnel";
+import type { Ratings } from "./services/ratings";
 import type { FlightPrices } from "./services/flights/service";
 import type { Fx } from "./services/fx/service";
 import { createGuards, type Guards } from "./services/guards";
@@ -128,6 +140,12 @@ export interface AppContext {
   media: Media;
   /** What each month is usually like in a city (Open-Meteo's weather archive, looked up once per city). */
   climate: Climate;
+  /** Entry rules for the viewer's own passport, and "Good to know" facts by country (seed/). */
+  countries: CountryData;
+  /** Google's rating of a place, looked up when it is opened and never kept; off without GOOGLE_PLACES_API_KEY. */
+  ratings: Ratings;
+  /** Reads a bank screenshot or a receipt into rows to check; null without a Model. */
+  expenseReader: ExpenseReader | null;
   /** Ideas looked up on Wikidata for cities the catalogue doesn't cover. */
   ideas: Ideas;
   /** Trip setup: plans a new trip from its quiz answers (Gemini on Vertex AI, or rules). */
@@ -324,13 +342,18 @@ export async function buildApp({
     const user = await auth.verify(header.slice(7));
     // An AI app's token opens /mcp and nothing else (the MCP route checks it hasn't been revoked).
     if (user.mcp && req.routeOptions.url !== "/mcp") throw unauthorized("This token is for AI apps and only works on /mcp.");
-    const seen = knownUsers.get(user.id);
-    if (!seen || Date.now() - seen > 10 * 60_000) {
-      await repos.users.upsert(user);
+    const seen = user.mcp ? undefined : knownUsers.get(user.id);
+    // A token from before its account was deleted would otherwise bring the account back.
+    if ((!seen || Date.now() - seen > 10 * 60_000) && (user.issuedAt ?? 0) <= (await repos.users.deletedAt(user.id))) throw unauthorized("This account was deleted. Sign in again to start a new one.");
+    // An AI app acts for an account that exists; only signing in makes one.
+    if (!user.mcp && (!seen || Date.now() - seen > 10 * 60_000)) {
+      // The first time a real account is seen is the one time it counts as created.
+      const joined = !user.guest && !user.isDemo ? () => void countStep(repos, req, "account_created") : undefined;
+      await repos.users.upsert(user, joined);
       if (knownUsers.size > 10_000) knownUsers.clear();
       knownUsers.set(user.id, Date.now());
     }
-    req.authUser = user;
+    req.authUser = fromThisProcess(req) ? { ...user, inProcess: true } : user;
     // The demo account can look at everything it is invited to and change nothing.
     if (user.isDemo && req.method !== "GET" && req.method !== "HEAD") {
       throw forbidden(req.routeOptions.config.demoMessage ?? "The demo account is read-only");
@@ -438,6 +461,14 @@ export async function buildApp({
     reminderRoutes(scope, ctx);
     notifyRoutes(scope, ctx);
     todoRoutes(scope, ctx);
+    voteRoutes(scope, ctx);
+    packingRoutes(scope, ctx);
+    documentRoutes(scope, ctx);
+    handyRoutes(scope, ctx);
+    goodToKnowRoutes(scope, ctx);
+    expenseReadingRoutes(scope, ctx);
+    profileRoutes(scope, ctx, { forgetUser: (id) => void knownUsers.delete(id) });
+    funnelRoutes(scope, ctx);
     mediaRoutes(scope, ctx);
     climateRoutes(scope, ctx);
     inboxRoutes(scope, ctx);

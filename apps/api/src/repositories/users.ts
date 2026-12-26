@@ -1,15 +1,18 @@
 import type { Me, Role } from "@gadaboo/contracts";
 import type { GraphClient } from "../db/graph";
 import { nowIso } from "../ids";
+import { deletedKey } from "./account";
 import { cypher } from "./queries";
+import { num } from "./util";
 
-type UserRow = { id: string; name: string; email: string | null; username?: string | null; guest?: boolean | null; createdAt?: string | null };
+type UserRow = { id: string; name: string; email: string | null; username?: string | null; guest?: boolean | null; createdAt?: string | null; agreedVersion?: string | null };
 
 const toMe = (row: UserRow): Me => ({
   id: row.id,
   name: row.name,
   email: row.email,
   username: row.username ?? null,
+  agreedVersion: row.agreedVersion ?? null,
   ...(row.guest === true ? { guest: true, guestSince: row.createdAt ?? null } : {}),
 });
 type RoleRow = { tripId: string; routeId?: string; role: Role | null };
@@ -17,14 +20,16 @@ type RoleRow = { tripId: string; routeId?: string; role: Role | null };
 export function usersRepository(db: GraphClient) {
   const q = (name: string) => cypher(name, db.dialect);
   return {
-    async upsert(user: { id: string; name?: string | null; email?: string | null; guest?: boolean }): Promise<Me> {
+    async upsert(user: { id: string; name?: string | null; email?: string | null; guest?: boolean }, onCreated?: () => void): Promise<Me> {
+      const now = nowIso();
       const [row] = await db.query<UserRow>(q("users/upsert"), {
         id: user.id,
         name: user.name ?? null,
         email: user.email ?? null,
         guest: user.guest === true,
-        now: nowIso(),
+        now,
       });
+      if (row!.createdAt === now) onCreated?.();
       return toMe(row!);
     },
     async update(id: string, patch: { name?: string; email?: string }): Promise<Me | null> {
@@ -35,7 +40,17 @@ export function usersRepository(db: GraphClient) {
       });
       return row ? toMe(row) : null;
     },
+    /** Records that they agreed to a version of the terms and privacy pages. */
+    async agree(id: string, version: string): Promise<Me | null> {
+      const [row] = await db.query<UserRow>(q("users/agree"), { id, version, now: nowIso() });
+      return row ? toMe(row) : null;
+    },
     /** Which generation of AI-app (MCP) tokens is valid for this user; revoking moves it on. */
+    /** When this account was last deleted, in seconds; -1 when it never was. */
+    async deletedAt(id: string): Promise<number> {
+      const [row] = await db.query<{ at: unknown }>(q("users/deleted-at"), { hash: deletedKey(id) }, { readOnly: true });
+      return row ? num(row.at) : -1;
+    },
     async mcpGeneration(id: string): Promise<number> {
       const [row] = await db.query<{ gen: unknown }>(q("users/mcp-gen"), { id }, { readOnly: true });
       return Number(row?.gen ?? 0);

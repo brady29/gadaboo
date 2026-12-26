@@ -65,6 +65,8 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   use: {
     baseURL: `http://localhost:${WEB_PORT}`,
+    // Amounts follow the browser's language: these tests read Canadian dollars. currency.spec.ts covers the rest.
+    locale: "en-CA",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },

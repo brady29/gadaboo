@@ -22,7 +22,7 @@ const SHARED: NodeOwnership = { trip: false };
 
 export const NODES: Readonly<Record<string, NodeOwnership>> = {
   // The Trip, its Routes and its library. A place that another trip also holds stays for that trip.
-  Trip: TRIP,
+  Trip: { trip: true, person: ["voteStartedBy"] },
   Route: TRIP,
   Stop: TRIP,
   Leg: TRIP,
@@ -34,8 +34,13 @@ export const NODES: Readonly<Record<string, NodeOwnership>> = {
   MediaCache: TRIP,
 
   // What the group keeps on it.
-  Expense: { trip: true, person: ["createdBy", "paidBy", "shares", "split"] },
+  Expense: { trip: true, person: ["createdBy", "editedBy", "paidBy", "shares", "split"] },
   Todo: { trip: true, person: ["createdBy", "assignee", "completedBy", "doneBy"] },
+  // Poll options, packing lists, documents and "Keep at hand" notes.
+  GroupOption: { trip: true, person: ["createdBy"] },
+  PackingItem: { trip: true, person: ["createdBy", "ownerId", "bringer"] },
+  TripDocument: { trip: true, person: ["createdBy"] },
+  HandyNote: { trip: true, person: ["createdBy"] },
   Booking: TRIP,
   Guide: TRIP,
   GuideReport: TRIP,
@@ -79,6 +84,9 @@ export const NODES: Readonly<Record<string, NodeOwnership>> = {
 
   // The app's bookkeeping.
   Usage: SHARED,
+  FunnelCount: SHARED,
+  // A hash of the id only.
+  DeletedAccount: SHARED,
   BookingClick: SHARED,
   FlightPriceRun: SHARED,
   DataLoad: SHARED,
@@ -98,6 +106,8 @@ export const PERSON_LINKS: Readonly<Record<string, "moves" | "dropped">> = {
   MEMBER_OF: "moves",
   READ_UP_TO: "moves",
   VOTED: "moves",
+  ANSWERED: "moves",
+  CAN_SEE: "moves",
   SAVED: "moves",
   WATCHES: "moves",
   WROTE: "moves",
@@ -113,6 +123,9 @@ export const PERSON_LINKS: Readonly<Record<string, "moves" | "dropped">> = {
   TELEGRAM_CODE: "dropped",
   INSTAGRAM_CODE: "dropped",
 };
+
+/** Relationships that keep the person's id as a property too, as "TYPE.property". */
+export const PERSON_LINK_IDS: readonly string[] = ["CAN_SEE.userId"];
 
 /** Relationships between things, never to a person. They go when either end does. */
 export const OTHER_LINKS: readonly string[] = [
@@ -144,10 +157,10 @@ export const OTHER_LINKS: readonly string[] = [
 ];
 
 /** A guest's own settings, on their User node. They go to the account wherever it has none of its own. */
-export const PERSON_SETTINGS = ["username", "tasteJson", "notifyJson", "assistantAskFirst"] as const;
+export const PERSON_SETTINGS = ["username", "tasteJson", "notifyJson", "assistantAskFirst", "passportsJson", "displayCurrency", "payJson"] as const;
 
 /** What else a User node holds, which is the account's own business and never taken from a guest. */
-export const PERSON_OWN: readonly string[] = ["id", "name", "email", "guest", "createdAt", "lastSeenAt", "mcpGen", "inboundDay", "inboundCount"];
+export const PERSON_OWN: readonly string[] = ["id", "name", "email", "guest", "createdAt", "lastSeenAt", "mcpGen", "inboundDay", "inboundCount", "agreedVersion", "agreedAt"];
 
 /** The only nodes that may still mention a deleted Trip, or a part of it, and why. */
 export const MAY_MENTION_A_DELETED_TRIP: Readonly<Record<string, string>> = {

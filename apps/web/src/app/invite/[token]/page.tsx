@@ -5,6 +5,8 @@ import { shortDate } from "@gadaboo/rules";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { Photo } from "@/components/photo";
 import { BoardHeader, RequireAuth } from "@/components/shell";
 import { Button, ButtonLink, ErrorNote, Spinner } from "@/components/ui";
 import { ApiError } from "@/lib/api";
@@ -20,15 +22,100 @@ const CAN: Record<Role, string> = {
 };
 const a = (role: Role) => (role === "viewer" ? "a" : "an");
 
+const FIRST_IDEAS = 3;
+type InviteVotes = Record<string, 1 | -1>;
+const votesKey = (token: string) => `gadaboo.invite-votes.${token}`;
+/** Votes made before joining, kept in this browser only: signing in leaves the page and comes back. */
+function readVotes(token: string): InviteVotes {
+  try {
+    const kept = JSON.parse(window.localStorage.getItem(votesKey(token)) ?? "{}") as Record<string, unknown>;
+    return Object.fromEntries(Object.entries(kept).filter((e): e is [string, 1 | -1] => e[1] === 1 || e[1] === -1).slice(0, 40));
+  } catch {
+    return {};
+  }
+}
+function forgetVotes(token: string) {
+  try {
+    window.localStorage.removeItem(votesKey(token));
+  } catch {
+    /* storage is off: nothing was kept */
+  }
+}
+
+/** A few of the trip's ideas to say yes or no to before making an account. They count once the person joins. */
+function TryVoting({ token }: { token: string }) {
+  const ideas = useQuery({ queryKey: keys.inviteIdeas(token), queryFn: () => call(endpoints.trips.inviteIdeas, { params: { token } }), retry: false });
+  const [votes, setVotes] = useState<InviteVotes>({});
+  // A few at first, so joining is still in reach below them on a phone.
+  const [all, setAll] = useState(false);
+  useEffect(() => setVotes(readVotes(token)), [token]);
+  const vote = (id: string, value: 1 | -1) => {
+    const next = { ...votes };
+    if (next[id] === value) delete next[id];
+    else next[id] = value;
+    setVotes(next);
+    try {
+      window.localStorage.setItem(votesKey(token), JSON.stringify(next));
+    } catch {
+      /* storage is off: the votes last as long as the page */
+    }
+  };
+  if (!ideas.data?.length) return null;
+  const n = Object.keys(votes).length;
+  return (
+    <section className="space-y-3" aria-labelledby="invite-ideas" data-testid="invite-ideas">
+      <div>
+        <h2 id="invite-ideas" className="title text-lg font-semibold">
+          What do you fancy?
+        </h2>
+        <p className="mt-0.5 text-sm text-ink-soft">
+          {n ? `${n} vote${n === 1 ? "" : "s"} so far. They count as soon as you join.` : "Say yes or no to a few of the group's ideas. Your votes count as soon as you join."}
+        </p>
+      </div>
+      <ul className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
+        {(all ? ideas.data : ideas.data.slice(0, FIRST_IDEAS)).map((i) => (
+          <li key={i.id} className="overflow-hidden rounded-xl border border-line bg-card" data-testid="invite-idea">
+            {i.cover ? <Photo cover={i.cover} aspect="16/9" alt="" sizes="(min-width: 420px) 280px, 100vw" /> : null}
+            <div className="p-3">
+              <div className="text-xs text-ink-faint">{i.cityName}</div>
+              <div className="text-sm font-semibold leading-snug">{i.title}</div>
+              {i.summary ? <p className="mt-1 line-clamp-2 text-xs text-ink-soft">{i.summary}</p> : null}
+              <div className="mt-2 flex gap-1.5" role="group" aria-label={`Your vote on ${i.title}`}>
+                <Button size="sm" aria-pressed={votes[i.id] === 1} className={votes[i.id] === 1 ? "border-ink! bg-accent/30" : ""} onClick={() => vote(i.id, 1)}>
+                  Yes
+                </Button>
+                <Button size="sm" aria-pressed={votes[i.id] === -1} className={votes[i.id] === -1 ? "border-ink! bg-paper-2" : ""} onClick={() => vote(i.id, -1)}>
+                  No
+                </Button>
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {!all && ideas.data.length > FIRST_IDEAS ? (
+        <Button size="sm" onClick={() => setAll(true)}>
+          {ideas.data.length - FIRST_IDEAS} more idea{ideas.data.length === FIRST_IDEAS + 1 ? "" : "s"}
+        </Button>
+      ) : null}
+    </section>
+  );
+}
+
 function Accept({ token, preview }: { token: string; preview: InvitePreview }) {
   const router = useRouter();
   const qc = useQueryClient();
   // Whether this person is on the trip already (people open their own invite link to see that it works).
   const mine = useTrips().data?.find((t) => t.id === preview.trip.id);
   const accept = useMutation({
-    mutationFn: () => call(endpoints.trips.acceptInvite, { params: { token } }),
+    // With any votes made on this page before signing in.
+    mutationFn: () =>
+      call(endpoints.trips.acceptInvite, {
+        params: { token },
+        body: { votes: Object.entries(readVotes(token)).map(([activityId, value]) => ({ activityId, value })) },
+      }),
     // Someone new gets a welcome on the trip's home page; someone who was on it already just goes there.
     onSuccess: ({ tripId }) => {
+      forgetVotes(token);
       // The list of trips now has one more in it.
       refreshAfter(qc, { kind: "tripList" });
       router.replace(`/trips/${tripId}${mine ? "" : "?welcome=1"}`);
@@ -108,6 +195,7 @@ export default function InvitePage() {
             </div>
           </section>
         ) : null}
+        {preview.data && !preview.data.expired ? <TryVoting token={token} /> : null}
         {preview.data ? (
           <RequireAuth
             compact

@@ -23,8 +23,6 @@ export function useBookings(tripId: string, routeId: string | null) {
   });
 }
 
-export const money = (n: number | null | undefined) => (n == null ? "price not set" : `$${Math.round(n).toLocaleString()}`);
-
 /**
  * How many things are left to book: each ticket and each hotel counts once, plus the way home. The same count as
  * "Next to book" on the route, so the two pages never disagree (a stop missing both its train and its hotel is two).

@@ -23,6 +23,16 @@ const update = z
       })
       .passthrough()
       .optional(),
+    // A button under one of the bot's messages was pressed (voting in the chat).
+    callback_query: z
+      .object({
+        id: z.string().max(100),
+        from: z.object({ id: z.number() }).passthrough(),
+        data: z.string().max(64).optional(),
+        message: z.object({ message_id: z.number().int(), chat: z.object({ id: z.union([z.number(), z.string()]) }).passthrough() }).passthrough().optional(),
+      })
+      .passthrough()
+      .optional(),
   })
   .passthrough();
 

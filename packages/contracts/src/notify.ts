@@ -8,7 +8,7 @@ import { z } from "zod";
  * NOTICE_KIND_CHANNELS and its default in DEFAULT_NOTIFICATION_SETTINGS.
  * Stored settings without it fall back to the default.
  */
-export const NOTICE_KINDS = ["chat_mention", "chat_message", "price_drop", "agent_change", "digest", "guide_report", "booking_confirmed"] as const;
+export const NOTICE_KINDS = ["chat_mention", "chat_message", "price_drop", "agent_change", "digest", "guide_report", "booking_confirmed", "vote"] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 
 export const NOTICE_CHANNELS = ["push", "telegram", "email"] as const;
@@ -29,6 +29,7 @@ export const NOTICE_KIND_CHANNELS: Record<NoticeKind, readonly NoticeChannel[]> 
   digest: ["push", "email"],
   guide_report: ["push", "email"],
   booking_confirmed: NOTICE_CHANNELS,
+  vote: NOTICE_CHANNELS,
 };
 
 /** Kinds only Gadaboo's admins get (a public guide was reported); the settings page leaves them out for everyone else. */
@@ -37,7 +38,7 @@ export const ADMIN_NOTICE_KINDS: readonly NoticeKind[] = ["guide_report"];
 /** Which channels each kind goes to. */
 export type NotificationSettings = Record<NoticeKind, NoticeChannel[]>;
 
-/** Mentions and price drops by push, the digest by email, a confirmed booking by push and email, the rest off. */
+/** Mentions and price drops by push, the digest by email, a confirmed booking and a nudge to vote by push and email, the rest off. */
 export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   chat_mention: ["push"],
   chat_message: [],
@@ -46,6 +47,7 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   digest: ["email"],
   guide_report: ["push", "email"],
   booking_confirmed: ["push", "email"],
+  vote: ["push", "email"],
 };
 
 const allowed = (kind: NoticeKind, channels: readonly unknown[]): NoticeChannel[] =>

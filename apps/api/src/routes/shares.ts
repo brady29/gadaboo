@@ -52,6 +52,7 @@ export function galleryItems(rows: GalleryRow[], filter: { country?: string; len
       item: {
         slug: r.slug,
         title: r.title,
+        byGadaboo: r.byGadaboo,
         days: nights + 1,
         nights,
         cities: [...new Set(r.stops.map((s) => s.city))],

@@ -17,7 +17,8 @@ const filesMatching = (pattern: RegExp, among: string[]) => among.filter((path) 
 
 /**
  * Every call that changes a Route, also one split across lines. `create`, `duplicate` and `delete` make and remove
- * whole Routes, so they aren't here.
+ * whole Routes, so they aren't here. Nor are `writeDraft` and `clearDraft`: the day draft (services/day-draft) writes
+ * many plans at once with the Route held, which its own endpoints check the role for.
  */
 const WRITES = /\.\s*routes\s*\.\s*(patch|addStop|reorder|setNights|patchStop|deleteStop|addLeg|addHomeLeg|patchLeg|setLegHub|reseqLegs|deleteLeg|setStay|demoteOtherStays|deleteStay|plan|unplan)\s*\(/;
 

@@ -11,7 +11,7 @@ test("a guest plans a trip, gets a draft, and keeps it by signing up", async ({ 
   await page.goto("/");
   await page.getByTestId("welcome-start").click();
   await answerQuestions(page, { places: ["Tokyo"], start: "2027-04-01", homeBy: "2027-04-05" });
-  await page.getByRole("button", { name: "Last: your account" }).click();
+  await page.getByRole("button", { name: "Last: your trip" }).click();
   await page.getByTestId("plan-a-trip").click();
 
   await expect(page).toHaveURL(/\/setup$/, { timeout: 20_000 });
@@ -44,7 +44,7 @@ test("a guest is asked to sign up before inviting anyone", async ({ page }) => {
   await page.goto("/");
   await page.getByTestId("welcome-start").click();
   await answerQuestions(page, { places: ["Osaka"], start: "2027-05-01" });
-  await page.getByRole("button", { name: "Last: your account" }).click();
+  await page.getByRole("button", { name: "Last: your trip" }).click();
   await page.getByTestId("plan-a-trip").click();
   await expect(page.getByTestId("setup-result")).toBeVisible({ timeout: 60_000 });
   await page.goto(page.url().replace(/\/setup$/, ""));

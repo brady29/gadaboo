@@ -7,21 +7,29 @@ import type { ChangeSetList, ChangeSetUndoResult } from "./changes";
 import type { ChatEditBody, ChatMessage, ChatPage, ChatPostBody, ChatProposalResult, ChatReadResult, ChatSuggestBody, ChatTranscript, ChatUnread } from "./chat";
 import type { BookingOffersResult, CheckoutBody, CheckoutResult, TripBookingRecords } from "./checkout";
 import type { ClimateResponse } from "./climate";
+import type { AgreementBody, DeletedAccount } from "./consent";
+import type { DocumentPatch, DocumentsView, DocumentView } from "./documents";
 import type { AuthConfig, AuthToken, City, Comment, CompareResult, Invite, InvitePreview, LibraryActivity, Me, Member, PathResult, PlaceLookupResult, RouteView, StopLibrary, TownResult, TripDetail, TripListItem, TripRef } from "./dto";
+import type { MyPayDetails, PayDetailsBody, PayDetailsView, ReceiptReading, StatementReading } from "./expense-reading";
 import type { ExpenseBody, ExpensePatchBody, ExpenseView, FxRatesView, GuestBody, LedgerPerson, LedgerSettingsBody, LedgerView, MergeGuestBody, SettlementBody } from "./expenses";
 import type { AddSavedResult, ExploreQuery, ExploreResponse, SavedResponse } from "./explore";
 import type { Area, BookingsResult, CreateAreaBody, CreateHotelBody, GraphJSON, GraphQuery, Hotel, Hub, HubKind, LegPrivate, PatchHotelBody, TravelMatrixResult, TravelOptionsQuery, TravelOptionsResult } from "./explorer";
 import type { FlightPriceHistory, TripFlightPrices } from "./flights";
+import type { FunnelView } from "./funnel";
+import type { GoodToKnowView } from "./good-to-know";
 import type { ClaimBody, ClaimResult, GuestSignInBody } from "./guests";
 import type { AdminGuidesView, GuideBody, GuidePatchBody, GuideReportBody, GuideReviewBody, GuideView, TripGuidesView, WikivoyageCity, WriteUpResult } from "./guide";
+import type { HandyBody, HandyView } from "./handy";
 import type { AcceptBody, AssignHeldBody, InboxItem, InboxMessage, InboxResult, PasteBody, UserInboxResult } from "./inbox";
 import type { InstagramStatus } from "./instagram";
 import type { MediaResponse } from "./media";
 import type { NearbyResponse } from "./nearby";
 import type { NotificationSettingsBody, NotificationsView, PushPublicKey, PushRegisterBody, PushUnsubscribeBody } from "./notify";
+import type { PackingCheckBody, PackingItemBody, PackingItemPatch, PackingItemView, PackingView } from "./packing";
+import type { PlaceRatingView } from "./ratings";
 import type { SuggestionsRequest, SuggestionsResponse } from "./recommend";
 import type { ReminderSettingsBody, RemindersView } from "./reminders";
-import type { CommentBody, CreateActivityBody, CreateInviteBody, CreateRouteBody, CreateTownBody, CreateTripInput, DevLoginBody, PatchActivityBody, PatchTripBody, PlaceBody, Role, UpdateMeBody, VoteBody } from "./schemas";
+import type { CommentBody, DeleteMeBody, CreateActivityBody, CreateInviteBody, CreateRouteBody, CreateTownBody, CreateTripInput, DevLoginBody, PatchActivityBody, PatchTripBody, PlaceBody, Role, UpdateMeBody, VoteBody } from "./schemas";
 import type { SearchRequest, SearchResponse } from "./search";
 import type { SeedBody, SeedIdeasBody, SeedIdeasResult, SeedResult } from "./seed";
 import type { TripSetupInput, TripSetupResult, TripSetupStatus } from "./setup";
@@ -32,6 +40,7 @@ import type { TelegramMirrorBody, TelegramStatus } from "./telegram";
 import type { TodoBody, TodoCheckBody, TodoPatchBody, TodosView, TodoView } from "./todos";
 import type { FileUrl } from "./uploads";
 import type { UsernameCheck } from "./username";
+import type { AcceptInviteBody, BudgetLimitBody, BudgetLimitView, DayDraftBody, DayDraftQuery, DayDraftResult, DayDraftView, InviteIdea, PollAnswerBody, PollOptionBody, PollsView, RainSwapView, VoteDoneBody, VoteRemindBody, VoteRoundBody, VotesView } from "./votes";
 import type { WatchBody, WatchState } from "./watch";
 
 /**
@@ -133,6 +142,14 @@ export const endpoints = {
     /** null when the account is gone. */
     updateMe: endpoint<{ body: UpdateMeBody; answer: Me | null }>()("PATCH", "/me"),
     username: endpoint<{ answer: UsernameCheck }>()("GET", "/usernames/:name"),
+    agree: endpoint<{ body: AgreementBody; answer: Me }>()("POST", "/me/agreement"),
+  },
+  profile: {
+    payDetails: endpoint<{ answer: MyPayDetails }>()("GET", "/me/pay-details"),
+    savePayDetails: endpoint<{ body: PayDetailsBody; answer: MyPayDetails }>()("PUT", "/me/pay-details"),
+    /** The passport countries the entry checks can be run for. */
+    passports: endpoint<{ answer: { countries: string[] } }>()("GET", "/passports"),
+    deleteAccount: endpoint<{ body: DeleteMeBody; answer: DeletedAccount }>()("DELETE", "/me"),
   },
   trips: {
     list: endpoint<{ answer: TripListItem[] }>()("GET", "/trips"),
@@ -147,7 +164,9 @@ export const endpoints = {
     removeMember: endpoint<{ answer: Member[] }>()("DELETE", "/trips/:id/members/:userId"),
     invite: endpoint<{ body: CreateInviteBody; answer: Invite }>()("POST", "/trips/:id/invites"),
     invitePreview: endpoint<{ answer: InvitePreview }>()("GET", "/invites/:token"),
-    acceptInvite: endpoint<{ answer: { tripId: string; role: Role } }>()("POST", "/invites/:token/accept"),
+    /** A few of the trip's Ideas, to vote on before signing up. */
+    inviteIdeas: endpoint<{ answer: InviteIdea[] }>()("GET", "/invites/:token/ideas"),
+    acceptInvite: endpoint<{ body?: AcceptInviteBody; answer: { tripId: string; role: Role } }>()("POST", "/invites/:token/accept"),
     createRoute: endpoint<{ body: CreateRouteBody; answer: RouteView }>()("POST", "/trips/:id/routes"),
     compare: endpoint<{ query: { a: string; b: string }; answer: CompareResult }>()("GET", "/compare"),
     setup: endpoint<{ answer: TripSetupStatus }>()("GET", "/trips/:id/setup"),
@@ -182,6 +201,7 @@ export const endpoints = {
     lookup: endpoint<{ answer: PlaceLookupResult }>()("POST", "/activities/:id/lookup"),
     comments: endpoint<{ answer: Comment[] }>()("GET", "/activities/:id/comments"),
     addComment: endpoint<{ body: CommentBody; answer: Comment[] }>()("POST", "/activities/:id/comments"),
+    rating: endpoint<{ answer: PlaceRatingView }>()("GET", "/activities/:id/rating"),
   },
   map: {
     explore: endpoint<{ query: ExploreQuery; answer: ExploreResponse }>()("GET", "/trips/:id/explore"),
@@ -337,6 +357,10 @@ export const endpoints = {
   expenses: {
     csv: endpoint<{ answer: Blob }>()("GET", "/trips/:id/expenses.csv"),
     fx: endpoint<{ answer: FxRatesView }>()("GET", "/fx"),
+    /** How to pay the people the caller owes. */
+    payDetails: endpoint<{ answer: PayDetailsView }>()("GET", "/trips/:id/pay-details"),
+    readStatement: endpoint<{ body: FormData; answer: StatementReading }>()("POST", "/trips/:id/expenses/read-statement"),
+    readReceipt: endpoint<{ body: FormData; answer: ReceiptReading }>()("POST", "/trips/:id/expenses/read-receipt"),
     ledger: endpoint<{ answer: LedgerView }>()("GET", "/trips/:id/expenses"),
     create: endpoint<{ body: ExpenseBody; answer: ExpenseView }>()("POST", "/trips/:id/expenses"),
     update: endpoint<{ body: ExpensePatchBody; answer: ExpenseView }>()("PATCH", "/expenses/:id"),
@@ -362,6 +386,49 @@ export const endpoints = {
   },
   camera: {
     read: endpoint<{ body: FormData; answer: CameraResult }>()("POST", "/camera"),
+  },
+  votes: {
+    votes: endpoint<{ answer: VotesView }>()("GET", "/trips/:id/votes"),
+    setDone: endpoint<{ body: VoteDoneBody; answer: VotesView }>()("PUT", "/trips/:id/votes/done"),
+    startRound: endpoint<{ body: VoteRoundBody; answer: VotesView }>()("POST", "/trips/:id/votes/round"),
+    stopRound: endpoint<{ answer: VotesView }>()("DELETE", "/trips/:id/votes/round"),
+    remind: endpoint<{ body: VoteRemindBody; answer: { sent: number; already: number; unreachable: number } }>()("POST", "/trips/:id/votes/remind"),
+    polls: endpoint<{ answer: PollsView }>()("GET", "/trips/:id/polls"),
+    addOption: endpoint<{ body: PollOptionBody; answer: PollsView }>()("POST", "/trips/:id/polls"),
+    answerOption: endpoint<{ body: PollAnswerBody; answer: PollsView }>()("PUT", "/poll-options/:id/answer"),
+    removeOption: endpoint<{ answer: PollsView }>()("DELETE", "/poll-options/:id"),
+    chooseOption: endpoint<{ answer: { tripId: string; routeId: string | null } }>()("POST", "/poll-options/:id/choose"),
+    budgetLimit: endpoint<{ answer: BudgetLimitView }>()("GET", "/trips/:id/budget-limit"),
+    setBudgetLimit: endpoint<{ body: BudgetLimitBody; answer: BudgetLimitView }>()("PUT", "/trips/:id/budget-limit"),
+    draft: endpoint<{ query: DayDraftQuery; answer: DayDraftView }>()("GET", "/routes/:id/day-draft"),
+    applyDraft: endpoint<{ body: DayDraftBody; answer: DayDraftResult }>()("PUT", "/routes/:id/day-draft"),
+    clearDraft: endpoint<{ answer: RouteView }>()("DELETE", "/routes/:id/day-draft"),
+    rainSwaps: endpoint<{ answer: RainSwapView[] }>()("GET", "/routes/:id/rain-swaps"),
+  },
+  packing: {
+    list: endpoint<{ answer: PackingView }>()("GET", "/trips/:id/packing"),
+    add: endpoint<{ body: PackingItemBody; answer: PackingItemView }>()("POST", "/trips/:id/packing"),
+    update: endpoint<{ body: PackingItemPatch; answer: PackingItemView }>()("PATCH", "/packing/:id"),
+    check: endpoint<{ body: PackingCheckBody; answer: PackingItemView }>()("POST", "/packing/:id/check"),
+    remove: endpoint<{ answer: void }>()("DELETE", "/packing/:id"),
+  },
+  documents: {
+    list: endpoint<{ answer: DocumentsView }>()("GET", "/trips/:id/documents"),
+    add: endpoint<{ body: FormData; answer: DocumentView }>()("POST", "/trips/:id/documents"),
+    update: endpoint<{ body: DocumentPatch; answer: DocumentView }>()("PATCH", "/documents/:id"),
+    remove: endpoint<{ answer: void }>()("DELETE", "/documents/:id"),
+  },
+  handy: {
+    list: endpoint<{ answer: HandyView }>()("GET", "/trips/:id/handy"),
+    add: endpoint<{ body: HandyBody; answer: HandyView }>()("POST", "/trips/:id/handy"),
+    update: endpoint<{ body: HandyBody; answer: HandyView }>()("PUT", "/handy/:id"),
+    remove: endpoint<{ answer: void }>()("DELETE", "/handy/:id"),
+  },
+  goodToKnow: {
+    forRoute: endpoint<{ answer: GoodToKnowView }>()("GET", "/routes/:id/good-to-know"),
+  },
+  funnel: {
+    view: endpoint<{ query: { days: number }; answer: FunnelView }>()("GET", "/admin/funnel"),
   },
   files: {
     /** A short-lived address to show the file from. */

@@ -13,12 +13,26 @@ import type {
   StopStay,
   TripRef,
 } from "@gadaboo/contracts";
-import type { ArriveMode as ArriveModeName, VisaRule, When } from "@gadaboo/rules";
+import { DRAFT_MARKS, type ArriveMode as ArriveModeName, type DraftMark, type VisaRule, type When } from "@gadaboo/rules";
 import { activityFields, coverField, type ActivityNode } from "./activities";
 import type { GraphClient } from "../db/graph";
 import { newId, nowIso } from "../ids";
 import { cypher } from "./queries";
 import { num, optNum, parseJson, present, str } from "./util";
+
+/** A route held for a day draft that never finished is free again after this. */
+const DRAFT_HOLD_MS = 60_000;
+
+/** One drafted plan to write; `was` is the plan as it was read, null when there was none. */
+export interface DraftWrite {
+  stopId: string;
+  activityId: string;
+  day: number;
+  startTime: string | null;
+  durationMin: number | null;
+  mark: DraftMark;
+  was: { drafted: DraftMark | null; day: number | null; startTime: string | null } | null;
+}
 
 /** One stop as stored, before dates are computed. */
 export interface StoredStop {
@@ -129,7 +143,7 @@ type RawStop = {
   stop: Record<string, unknown>;
   city: { code: string; name: string; lat: number; lon: number; tz?: string | null; cover?: unknown; guide?: string | null };
   country: { iso: string; name: string; visaRule: unknown; color?: string | null };
-  planned: { id: string | null; title: string; when: unknown; costCad: unknown; day: unknown; startTime?: string | null; durationMin?: unknown; cover?: unknown }[];
+  planned: { id: string | null; title: string; when: unknown; costCad: unknown; day: unknown; startTime?: string | null; durationMin?: unknown; cover?: unknown; lat?: unknown; lon?: unknown; category?: string | null; openingHours?: string | null; bestTime?: string | null; indoor?: boolean | null; drafted?: string | null; ownDay?: unknown; ownTime?: string | null; ownMinutes?: unknown }[];
 };
 
 type RawMeta = {
@@ -146,6 +160,21 @@ export function routesRepository(db: GraphClient) {
   async function guarded(name: string, params: Record<string, unknown>): Promise<number | null> {
     const [row] = await db.query<{ version: number }>(q(name), params);
     return row ? num(row.version) : null;
+  }
+
+  /** Runs a day draft's writes with the route held, so no two overlap. The new version, or null when it couldn't start. */
+  async function drafting(routeId: string, version: number | null, write: () => Promise<void>): Promise<number | null> {
+    const token = newId("dw");
+    const now = Date.now();
+    const started = await guarded("routes/draft-start", { routeId, version, token, now: new Date(now).toISOString(), until: new Date(now + DRAFT_HOLD_MS).toISOString() });
+    if (started == null) return null;
+    let next: number | null = null;
+    try {
+      await write();
+    } finally {
+      next = await guarded("routes/draft-end", { routeId, token });
+    }
+    return next;
   }
 
   return {
@@ -239,6 +268,13 @@ export function routesRepository(db: GraphClient) {
                 startTime: p.startTime ?? null,
                 durationMin: optNum(p.durationMin),
                 ...coverField(p.cover),
+                ...(p.lat != null && p.lon != null ? { lat: num(p.lat), lon: num(p.lon) } : {}),
+                ...(p.category != null ? { category: p.category } : {}),
+                ...(p.openingHours != null ? { openingHours: p.openingHours } : {}),
+                ...(p.bestTime != null ? { bestTime: p.bestTime } : {}),
+                ...(typeof p.indoor === "boolean" ? { indoor: p.indoor } : {}),
+                ...(DRAFT_MARKS.includes(p.drafted as DraftMark) ? { drafted: p.drafted as DraftMark } : {}),
+                ...(p.drafted === "scheduled" || p.drafted === "timed" ? { own: { day: optNum(p.ownDay), startTime: p.ownTime ?? null, durationMin: optNum(p.ownMinutes) } } : {}),
               }))
               .sort((a, b) => a.title.localeCompare(b.title)),
             legs: (legsByStop.get(String(s.stop.id)) ?? []).sort((a, b) => a.seq - b.seq),
@@ -323,7 +359,7 @@ export function routesRepository(db: GraphClient) {
           notes: s.notes,
           stayCadPerNight: s.stayCadPerNight,
           arriveCostCad: s.arriveCostCad,
-          plans: s.planned.map((p) => ({ activityId: p.id, day: p.day ?? null, startTime: p.startTime ?? null, durationMin: p.durationMin ?? null })),
+          plans: s.planned.map((p) => ({ activityId: p.id, day: p.day ?? null, startTime: p.startTime ?? null, durationMin: p.durationMin ?? null, drafted: p.drafted ?? null, ownDay: p.own?.day ?? null, ownTime: p.own?.startTime ?? null, ownMinutes: p.own?.durationMin ?? null })),
         })),
       });
       // Legs belong to one route's timeline, so they are copied with new ids; stays are re-linked.
@@ -512,6 +548,32 @@ export function routesRepository(db: GraphClient) {
         durationMin: when.durationMin ?? null,
       });
       return rows.length > 0;
+    },
+
+    /**
+     * Writes a day draft worked out at `version`: drops what no longer belongs, then plans the rest. Null, with nothing
+     * written, when the route has moved on. A plan a person made or changed in the meantime is left as they put it.
+     */
+    async writeDraft(routeId: string, version: number, drop: string[], items: DraftWrite[]): Promise<number | null> {
+      return drafting(routeId, version, async () => {
+        if (drop.length) {
+          await db.query(q("routes/draft-clear-added"), { routeId, activityIds: drop });
+          await db.query(q("routes/draft-clear-times"), { routeId, activityIds: drop });
+        }
+        const plain = items.map(({ was, ...i }) => ({ ...i, was: was?.drafted ?? "", wasDay: was?.day ?? 0, wasTime: was?.startTime ?? "", isNew: !was }));
+        const fresh = plain.filter((i) => i.isNew);
+        const there = plain.filter((i) => !i.isNew);
+        if (fresh.length) await db.query(q("routes/draft-add"), { routeId, items: fresh });
+        if (there.length) await db.query(q("routes/draft-write"), { routeId, items: there });
+      });
+    },
+
+    /** Takes back everything the day draft did that nobody has changed since. Null while someone else is writing one. */
+    async clearDraft(routeId: string): Promise<number | null> {
+      return drafting(routeId, null, async () => {
+        await db.query(q("routes/draft-clear-added"), { routeId, activityIds: null });
+        await db.query(q("routes/draft-clear-times"), { routeId, activityIds: null });
+      });
     },
 
     async unplan(stopId: string, activityId: string) {

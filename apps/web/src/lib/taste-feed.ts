@@ -1,17 +1,31 @@
 import type { LibraryActivity } from "@gadaboo/contracts";
 
-export type Vote = -1 | 0 | 1;
+/** 1 up, -1 down, 0 none; 2 is a must do vote and -2 a veto, which are an up and a down that weigh more. */
+export type Vote = -2 | -1 | 0 | 1 | 2;
+
+/** Which way a vote goes, as the server counts it. */
+export const voteWay = (v: Vote): -1 | 0 | 1 => (v > 0 ? 1 : v < 0 ? -1 : 0);
+
+/** This member's vote on an idea as the server has it. */
+export const savedVote = (a: Pick<LibraryActivity, "myVote" | "myStrong">): Vote => (a.myStrong ? ((a.myVote * 2) as Vote) : a.myVote);
 
 /**
  * Up and down votes as on a forum: pressing the arrow you already chose takes the vote back, and pressing the other
  * one switches to it.
  */
 export function toggleVote(current: Vote, pressed: 1 | -1): Vote {
-  return current === pressed ? 0 : pressed;
+  return voteWay(current) === pressed ? 0 : pressed;
+}
+
+/** A must do pressed again is an ordinary yes again; a veto pressed again is taken back whole. */
+export function toggleStrong(current: Vote, pressed: 2 | -2): Vote {
+  if (current !== pressed) return pressed;
+  return pressed === 2 ? 1 : 0;
 }
 
 /** An idea's score and counts with this member's vote as it is now on screen, which the server may not have yet. */
-export function tally(a: Pick<LibraryActivity, "votes" | "myVote" | "ups" | "downs">, mine: Vote) {
+export function tally(a: Pick<LibraryActivity, "votes" | "myVote" | "ups" | "downs">, vote: Vote) {
+  const mine = voteWay(vote);
   const ups = (a.ups ?? Math.max(0, a.votes)) - (a.myVote === 1 ? 1 : 0) + (mine === 1 ? 1 : 0);
   const downs = (a.downs ?? Math.max(0, -a.votes)) - (a.myVote === -1 ? 1 : 0) + (mine === -1 ? 1 : 0);
   return { score: a.votes - a.myVote + mine, ups: Math.max(0, ups), downs: Math.max(0, downs) };
@@ -173,8 +187,8 @@ export interface VoteSend {
 export const noVotes: VoteQueue = { shown: {}, sending: {} };
 
 /** This member's vote on an idea as it shows now, which the server may not have yet. */
-export function voteOn(q: VoteQueue, a: { id: string; myVote: Vote }): Vote {
-  return q.shown[a.id] ?? a.myVote;
+export function voteOn(q: VoteQueue, a: { id: string; myVote: -1 | 0 | 1; myStrong?: boolean }): Vote {
+  return q.shown[a.id] ?? savedVote(a);
 }
 
 /** The queue after an event, and the vote to send because of it, if any. */

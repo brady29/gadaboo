@@ -22,11 +22,16 @@ export interface StoredShare {
 export interface GalleryRow {
   slug: string;
   title: string;
+  /** One of Gadaboo's own sample trips, not one somebody planned. */
+  byGadaboo: boolean;
   createdAt: string;
   copies: number;
   recentCopies: number;
   stops: { order: number; nights: number; city: string; cover: Cover | null; iso: string; country: string }[];
 }
+
+/** The account that owns the demo's shared copy and Gadaboo's sample trips. Nobody signs in as it. */
+export const DEMO_SHARE_OWNER = "gadaboo_demo_share";
 
 /** How far back the gallery counts copies. */
 export const RECENT_COPY_DAYS = 90;
@@ -90,14 +95,16 @@ export function sharesRepository(db: GraphClient) {
       const rows = await db.query<{
         slug: string;
         title: string;
+        byGadaboo: unknown;
         createdAt: string;
         copies: unknown;
         recentCopies: unknown;
         stops: { order: unknown; nights: unknown; city: string; cover: unknown; iso: string; country: string }[];
-      }>(q("shares/gallery"), { since: since() }, read);
+      }>(q("shares/gallery"), { since: since(), gadaboo: DEMO_SHARE_OWNER }, read);
       return rows.map((r) => ({
         slug: String(r.slug),
         title: String(r.title),
+        byGadaboo: r.byGadaboo === true,
         createdAt: String(r.createdAt),
         copies: num(r.copies),
         recentCopies: num(r.recentCopies),

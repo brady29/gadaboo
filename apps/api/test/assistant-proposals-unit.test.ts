@@ -199,6 +199,8 @@ describe("checking suggestions against the route", () => {
     expect((planned as { summary: string }).summary).toMatch(/^Plan teamLab Planets on Day \d+ \(Tue May 11\) at 18:30$/);
     expect(check({ kind: "plan_activity", stopId: "stop-osa", activityId: "act-teamlab" })).toMatchObject({ reason: expect.stringMatching(/is in Tokyo, but stop stop-osa is Osaka/) });
     expect(check({ kind: "plan_activity", stopId: "stop-tyo", activityId: "act-teamlab", day: 9 })).toMatchObject({ reason: expect.stringMatching(/day must be 1 to 4/) });
+    // Tokyo's departure day is Osaka's arrival day, so it isn't one of Tokyo's.
+    expect(check({ kind: "plan_activity", stopId: "stop-tyo", activityId: "act-teamlab", day: 5 })).toMatchObject({ reason: expect.stringMatching(/day must be 1 to 4/) });
     expect(check({ kind: "plan_activity", stopId: "stop-tyo", activityId: "act-made-up" })).toEqual({ reason: "There is no activity act-made-up in this trip." });
     // Already planned like that: nothing to do. A new time moves it.
     expect(check({ kind: "plan_activity", stopId: "stop-tyo", activityId: "act-sky", day: 2 })).toMatchObject({ reason: expect.stringMatching(/already planned/) });

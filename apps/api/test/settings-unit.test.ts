@@ -78,6 +78,9 @@ const DEFAULT_IN_PRODUCTION: Record<string, string> = {
 /** A name in .env.example the API doesn't read → who does. */
 const READ_ELSEWHERE: Record<string, string> = {
   NEXT_PUBLIC_API_URL: "the web app",
+  NEXT_PUBLIC_SITE_URL: "the web app's public pages",
+  NEXT_PUBLIC_SUPPORT_EMAIL: "the web app's privacy and terms pages",
+  NEXT_PUBLIC_OPERATOR_NAME: "the web app's privacy and terms pages",
   NEXT_PUBLIC_MAP_STYLE: "the web app's map",
   NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "the web app's sign-in",
   CLERK_SECRET_KEY: "the web app's Clerk middleware",

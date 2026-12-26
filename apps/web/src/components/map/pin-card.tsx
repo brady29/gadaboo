@@ -318,7 +318,7 @@ export function PinCard({ tripId, routeId, item, node, activity, stop, stops, it
 
         {expanded && activity ? (
           <ul className="mt-3" data-testid="pin-full">
-            <ActivityItem activity={activity} canVote={canVote} canEdit={canEdit && !isExplore} />
+            <ActivityItem activity={activity} canVote={canVote} canEdit={canEdit && !isExplore} opened={!isExplore} />
           </ul>
         ) : null}
       </div>

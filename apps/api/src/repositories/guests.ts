@@ -25,12 +25,20 @@ export function guestsRepository(db: GraphClient) {
       return rows.map((r) => ({ id: String(r.id), role: r.role, others: num(r.others) }));
     },
     moveVotes: (guestId: string, userId: string) => count("guests/move-votes", { guestId, userId }),
+    moveAnswers: (guestId: string, userId: string) => count("guests/move-answers", { guestId, userId }),
+    moveVoting: (guestId: string, userId: string) => count("guests/move-voting", { guestId, userId }),
     moveWrites: (guestId: string, userId: string) => count("guests/move-writes", { guestId, userId }),
     moveMade: (guestId: string, userId: string) => count("guests/move-made", { guestId, userId }),
     movePush: (guestId: string, userId: string) => count("guests/move-push", { guestId, userId }),
-    moveCreatedBy: (guestId: string, userId: string) => count("guests/created-by", { guestId, userId }),
+    async moveCreatedBy(guestId: string, userId: string): Promise<number> {
+      await count("guests/edited-by", { guestId, userId });
+      return count("guests/created-by", { guestId, userId });
+    },
     moveTodos: (guestId: string, userId: string) =>
       count("guests/todos", { guestId, userId, guestQuoted: JSON.stringify(guestId), userQuoted: JSON.stringify(userId) }),
+    moveProfile: async (guestId: string, userId: string) => void (await db.query(q("guests/profile"), { guestId, userId })),
+    movePacking: (guestId: string, userId: string) => count("guests/packing", { guestId, userId }),
+    moveCanSee: (guestId: string, userId: string) => count("guests/can-see", { guestId, userId }),
     moveShown: (guestId: string, userId: string) => count("guests/shown", { guestId, userId }),
     moveSaved: (guestId: string, userId: string) => count("guests/move-saved", { guestId, userId }),
     moveWatches: (guestId: string, userId: string) => count("guests/move-watches", { guestId, userId }),

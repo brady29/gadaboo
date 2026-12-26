@@ -1,6 +1,4 @@
-# Operations: backups, restore, the restore drill, daily reminders, uploads, the AI budget, guides, the camera and the native app
-
-# Operations: backups, restore, the restore drill, daily reminders, uploads, the AI budget, guests and the taste quiz
+# Operations: backups, reminders, uploads, the AI budget, affiliate links, the native app and the rest
 
 Production keeps everything the group has done (routes, votes, comments,
 bookings, expenses, inbox items) in one FalkorDB graph on a small VM. This page
@@ -189,6 +187,10 @@ The API needs both as well, to offer the email switch and to email other
 notices. Set the repository variables `POSTMARK_SECRET` (the secret's name) and
 `REMINDERS_FROM_EMAIL`, then deploy.
 
+The job also ends voting deadlines that have passed on trips nobody has opened
+since, and drafts their days from the votes. Opening the trip does the same
+straight away, so a deadline is at most a day late.
+
 Each member's copy goes through notifications (section 7) as the daily
 digest: by email as above, and by push to members who turn the digest on for
 their devices. For push from the job, add
@@ -319,9 +321,11 @@ Locally, put `YOUTUBE_API_KEY=...` in `.env`.
 
 One place in the API sends a member a notice (`services/notify/`): mentions in
 a trip's chat, chat messages, price drops, plan changes the agent made for
-someone else, and the daily digest. Each member picks the channels for each
+someone else, voting (a deadline starts or ends, or an editor reminds them to
+vote), and the daily digest. Each member picks the channels for each
 kind under **Notifications** in the account menu (`/me`). The defaults are
-mentions and price drops by push, the digest by email, and the rest off. The
+mentions and price drops by push, voting by push and email, the digest by
+email, and the rest off. The
 same notice goes to a member at most once a day (`NoticeSent` nodes, pruned by
 the reminders job after a week).
 
@@ -376,12 +380,15 @@ test".
 
 The web can send photos and PDFs to the API as `multipart/form-data`, only on the routes that take them (today:
 `POST /trips/:id/inbox/upload`, up to 3 files of 10 MB, 15 MB together; `POST /seed`, one photo or PDF of 10 MB; `POST /trips/:id/assistant`, one photo or a
-30-second voice clip of 1 MB; `POST /trips/:id/chat`, up to 4 photos; `POST /trips/:id/chat/transcribe`, one voice clip). Everything else keeps the 64 KB JSON
+30-second voice clip of 1 MB; `POST /trips/:id/chat`, up to 4 photos; `POST /trips/:id/chat/transcribe`, one voice clip;
+`POST /trips/:id/documents`, one photo or PDF of 10 MB; `POST /trips/:id/expenses/read-statement` and `/read-receipt`, one
+picture of 10 MB, read by the AI and dropped). Everything else keeps the 64 KB JSON
 limit. The API checks each file's first bytes against its declared type, refuses PDFs over 20 pages, and passes
 inbox files to Gemini as inline data without keeping them. The browser makes photos smaller first (2048 px, JPEG).
 
-Files Gadaboo keeps (trip chat photos) go to a private bucket and are read through `GET /files/:id`, which checks
-trip membership and answers with a signed URL that works for 5 minutes. Metadata (location, camera) is stripped
+Files Gadaboo keeps (trip chat photos and trip documents) go to a private bucket and are read through `GET /files/:id`,
+which checks trip membership, and for a document that the person may see it, and answers with a signed URL that works
+for 5 minutes. A document for named people is a 404 to everyone else on the trip. Metadata (location, camera) is stripped
 with sharp before a photo is stored.
 
 1. Create the bucket, private, in the API's region, with uniform access:
@@ -400,12 +407,11 @@ with sharp before a photo is stored.
 
 3. Set the repository variable `UPLOADS_BUCKET=PROJECT-trippr-uploads` (the name, without `gs://`) and deploy.
 
-4. Deleted trips: files live under `trips/<tripId>/`. Removing a deleted trip's folder after 30 days is not
-   automatic yet; a lifecycle rule can only age out files, not tell which trips are gone.
+4. Deleted trips: files live under `trips/<tripId>/` and are deleted with the trip.
 
 Without `UPLOADS_BUCKET`, files go to `UPLOADS_DIR` (the system temp folder by default) and `GET /files/:id`
 links to the API's own `/files/:id/raw`, signed with `APP_JWT_SECRET`. In production there is no local folder
-unless `UPLOADS_DIR` is set, so kept files are off.
+unless `UPLOADS_DIR` is set, so kept files are off: the Documents page says so instead of offering the form.
 
 ## 9. AI budget
 
@@ -495,7 +501,7 @@ the web app as plain React elements, so HTML anyone types only ever shows as tex
 - **Admins.** `ADMIN_USER_IDS` (a repository variable in production) is a comma list of user ids (for example `user_2abc,user_2def`; a dev sign-in's
   id is `dev_` and its email with `@` and `.` replaced by `-`). Admins see `/admin/guides`: public guides waiting
   for review and reported ones, with Approve and Turn down (a note goes to the author). Reviewing a guide clears
-  its reports. Unset, nobody can review and no public guide goes out.
+  its reports. Unset, nobody can review and no public guide goes out. The same people can open `/admin/funnel`.
 - **Reports.** Readers can report a public guide. Each report is a `GuideReport` node and sends admins a
   "Reported guides" notice (push and email, once per guide until reviewed). Admins can switch those off in
   their notification settings like any other notice.
@@ -589,7 +595,7 @@ secret: the parameters end up in the links people open.
    stops the API from starting, so check it locally first: `AFFILIATES_JSON='...' pnpm --filter @gadaboo/api dev`.
 2. Open a trip's To book page, check that the links point at `/go/` and the commission line shows, and open one:
    the site's page should load with the parameters on the address.
-3. Add the privacy sentence to the site's privacy page when there is one: "When you open a booking link we count the
+3. Check that the site's privacy page says this, and add it if not: "When you open a booking link we count the
    click (the site and the trip, not who you are), and the booking site may pay us a commission."
 
 To turn it off, clear the variable and deploy again.
@@ -621,26 +627,32 @@ To turn it off, clear the variable and deploy again.
 - **The demo share.** With `SHARES=on`, `DB_AUTO_SEED` (on start) or `pnpm db:seed` copies the demo trip's
   current route into a trip owned by a "Gadaboo" account and shares it, listed, names hidden. It is made once
   (`Share {demo: true}`): delete that node to make it again. The demo login is unchanged.
+- **Sample trips by Gadaboo.** The same two ways in also make the trips in `seed/sample-trips.json`
+  (`apps/api/src/services/shares/samples.ts`), so Popular trips has something to copy from the start. They are owned
+  by the same "Gadaboo" account and labelled "Sample trip by Gadaboo" in the gallery. Ids are fixed, so running it
+  again changes nothing, and one that was revoked stays revoked. A new entry in the file is added on the next start.
 - **Data.** `(:Share {id, slug, routeId, tripId, createdBy, createdAt, showNames, listed, views, copies,
   recentCopies, revokedAt})-[:OF]->(:Route)`, unique on `id` and `slug`.
 
 ## 13. Guests
 
-"Plan a trip" on the landing page starts a guest account on that device (spec feature 2): no sign-up, a
+The homepage's questions end in "Start planning", which starts a guest account on that device (spec feature 2): no sign-up, a
 `guest_…` user and a 30-day token from `POST /auth/guest` with a `guest` claim, kept in `trippr.token` like the
 other local tokens.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `GUESTS` | on, except in production without Turnstile | `off` hides "Plan a trip" and `POST /auth/guest` answers 404. Guests who already have a token keep working |
+| `GUESTS` | on, except in production without Turnstile | `off` makes the homepage's questions end in sign-up instead, and `POST /auth/guest` answers 404. Guests who already have a token keep working |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET` | unset | Cloudflare Turnstile checks each new guest (the web runs the widget; the API asks Cloudflare once per token). Set both or neither. In production: the repository variables `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_NAME` (the name of the Secret Manager secret holding the secret) |
 | `AI_GUESTS_PER_IP` | 3 | New guests per address per UTC day (section 9) |
 
 - **What guests can do.** Plan, edit, vote, comment, record expenses and ask the agent on their own trips, within
-  the guest AI allowances. Up to 2 trips each. Inviting people, accepting an invite, calendar feeds, the inbox
-  email address, choosing a username (it is an email address too), sharing a route, Telegram and Instagram answer 403 `sign_up_needed`, and the web opens the sign-up
-  sheet. Each such route says so where it is declared, with `config: { needsAccount: true }`; `requireAccount(user)`
-  does the same inside a handler.
+  the guest AI allowances. Up to 2 trips each. The city, dates and liked ideas from the homepage's demo come along (kept on the
+  device): the ideas get the guest's vote once the trip is planned. Inviting people, accepting an invite, reminding
+  others to vote, calendar feeds, the inbox email address, choosing a username (it is an email address too), sharing
+  a route, Telegram and Instagram answer 403 `sign_up_needed`, and the web opens the sign-up sheet. Each such route
+  says so where it is declared, with `config: { needsAccount: true }`; `requireAccount(user)` does the same inside a
+  handler.
 - **Signing up.** The web sends the new account's token to `POST /auth/claim` with the guest token in the body. The
   guest's memberships (the higher role wins), votes, comments, agent threads, change sets, who made what, to-dos,
   expenses (as the ledger merge does), taste quiz, saved places, price watches, chat position, bookings, calendar
@@ -913,7 +925,116 @@ After setting it up, send one real email to a trip's address and check it's adde
 review instead, look at the headers Postmark sent (Postmark → Inbound → the message → Raw) and check the first
 `Received-SPF` header names an `envelope-from` on the same domain as From.
 
-## 20. How current the Data page's sources are
+## 20. Public pages
+
+Everything a visitor or a search engine can read without signing in: the homepage, `/places` and one page per city,
+`/guides`, `/compare/agoroam`, `/about`, `/support`, `/privacy`, `/terms`, `/changelog`, `/guide`, `/data` and
+`/trips/popular`. The list is `apps/web/src/lib/public/pages.ts`; `sitemap.xml`, `llms.txt` and the Markdown copies
+(any address with `.md` added, `/index.md` for the homepage) are written from it, so a new page goes there first.
+
+- **When they are made.** At build, from `seed/` and `apps/web/src/content/`. City pages change when the seed data
+  does, on the next deploy. Vercel must include files outside `apps/web` in the build. `/data.md` and
+  `/trips/popular.md` ask the API when they are read, and answer 503 when it is away.
+- **Settings.** `NEXT_PUBLIC_SITE_URL` (canonical links; unset, the production address Vercel names) and
+  `NEXT_PUBLIC_SUPPORT_EMAIL` (unset, the repository's issues). Both are read at build and are public.
+- **What to edit.** Guides in `content/planning-guides.ts` and `content/visa-guides.ts` (visa facts are read from
+  `seed/countries.json`, never typed in), the changelog in `content/changelog.ts`, the rest in
+  `content/site-pages.ts`. Change `/privacy` in the same change as anything that alters what is stored, who it is
+  sent to or how long it is kept. Check the prices on `/compare/agoroam` again when you change its date.
+- **Private areas** are disallowed in `robots.ts`. That only asks crawlers to stay away: access is still checked in
+  the API.
+
+## 21. Privacy and consent
+
+`/privacy` and `/terms` are written in `apps/web/src/content/site-pages.ts`. They were written by an AI from what the
+code does, so have a lawyer read them before relying on them. Set `NEXT_PUBLIC_OPERATOR_NAME` (who is responsible) and
+`NEXT_PUBLIC_SUPPORT_EMAIL` (a private way to write) on a public site: Quebec's and the EU's laws expect both. The policy
+promises an answer to a request about someone's information within 30 days.
+
+What is asked, and where the answer is kept:
+
+| Asked | When | Kept |
+|---|---|---|
+| Being 16 or over and agreeing to the terms | Once after signing in, before the app opens. A guest agrees with the button that starts them, which says so | `User.agreedVersion`, `User.agreedAt` |
+| Keeping food notes (diet, allergies) | In the taste quiz, when there are any. The API refuses them without it | `foodConsent` in `User.tasteJson` |
+| Playing YouTube, TikTok and Instagram clips | Before the first one on a device. Nothing is loaded from them until then | The device (`gadaboo.clips`) |
+| Location, camera, microphone, push | By the browser or phone, when the feature is used | The browser or phone |
+
+People change their answers under **Privacy choices** on their account page. There is no cookie banner because nothing
+optional is stored without asking; adding an analytics or advertising script changes that, and the policy.
+
+- **Asking everyone again.** When the terms or the policy change in a way people should know about, move
+  `TERMS_VERSION` (`packages/contracts/src/consent.ts`) to the new date. It is the date on both pages, and everyone is
+  asked on their next visit. Deploy the API and the web app together. Until the API has `agreedVersion`, nobody is asked.
+- **What the API checks.** Agreement is asked for by the web app; the API records it but doesn't refuse someone without
+  it, so AI apps and the Telegram bot keep working. Food notes are checked by the API itself.
+- **Food notes from before the box existed** are kept, with `foodConsent` false, and their owner is asked the next time
+  they save the quiz.
+
+## 22. Google ratings for places
+
+When someone opens an idea and asks for it, the API looks the place up with Google's Places API (New) and shows Google's
+rating, how many people gave one and Google's own review summary. Off until `GOOGLE_PLACES_API_KEY` is set; without it
+the button doesn't show.
+
+- **What is asked.** One Text Search per lookup, with the idea's title, its city and its pin, and a field mask of only
+  what is shown (name, rating, count, Maps link, review summary). Nothing about the member or the trip is sent.
+- **What is kept.** Nothing. Google's terms limit what an app may store, so the answer isn't written to the graph, the
+  logs or the browser's saved copy, and closing the page drops it.
+- **Attribution.** "Google Maps" shows beside every rating, and a review summary keeps Google's disclosure line, its link
+  to the reviews and its link to report it.
+- **Cost.** `GOOGLE_PLACES_DAILY_LIMIT` (200 by default) caps the lookups a day for everyone together, and one person gets 30 of them (a guest 5); past it the card
+  says to try again tomorrow. The demo account never looks anything up. Ratings and review summaries are in Google's
+  dearer tiers: check the current price at <https://mapsplatform.google.com/pricing/> before raising it.
+
+To turn it on:
+
+1. In Google Cloud, enable **Places API (New)** on a project with billing, and make an API key restricted to that API.
+   Set a quota on the API there too, as a second cap.
+2. Read Google's [Places policies](https://developers.google.com/maps/documentation/places/web-service/policies) and
+   check that the privacy page and terms link to Google's, as they ask.
+3. Put the key in Secret Manager, let the API's service account read it, set the repository variable
+   `GOOGLE_PLACES_SECRET` to the secret's name (and `GOOGLE_PLACES_DAILY_LIMIT` if you want another cap), and deploy.
+4. Open an idea on the Activities page and press **Google rating**.
+
+## 23. The funnel
+
+`/admin/funnel` shows how many times a day each step happened: visits, demo started, draft made, account created, invite
+sent, invite accepted, first vote by an invited friend. Only the people in `ADMIN_USER_IDS` can open it.
+
+- **What is stored.** One `(:FunnelCount {id, day, step, count})` node per step and UTC day. No person, trip, address,
+  page, referrer or device, and no cookie or id in the browser.
+- **One flag on the account.** So that a friend's first vote is counted once, their `User` node gets
+  `friendVoted: true`. It isn't tied to a trip or a vote.
+- **Where the counts come from.** The browser reports the first three (`POST /funnel`, which takes only those words and
+  has its own rate limit); the API counts the others itself. A visit is the app opened while signed out.
+- **Do Not Track and Global Privacy Control** are respected twice: the browser doesn't send, and the API doesn't count.
+  So the numbers are low, and anyone can inflate them on purpose. Use them as trends.
+
+## 24. Deleting an account
+
+**Your account → Delete your account** (`DELETE /me`, with the words typed) can't be undone.
+
+- Trips only they were on are deleted with everything in them, files included.
+- Trips with others carry on. If they were the only owner, an editor becomes the owner, or a viewer when there is no
+  editor. What they paid and owe stays under a ledger guest called "Former member", so the others' balances don't move.
+- What they added for everyone stays without their name: ideas, shared packing items, and documents shared with everyone.
+- Their votes, comments, messages and the photos in them, private packing lists, other documents, guides, saved places, notification settings, passports and
+  payment details are deleted, and their id is taken off what stays.
+- The web app then deletes the sign-in at Clerk. That needs **Allow users to delete their accounts** on in the Clerk
+  dashboard (User & authentication). When it is off, or Clerk wants a fresh sign-in first, the page says the sign-in is
+  still there: delete it by hand in Clerk's dashboard.
+- What stays about them is `(:DeletedAccount {id, at})`: a hash of the id and the time. A token issued before that is
+  refused, so an AI app or another tab can't bring the account back; signing in again starts a new one.
+- Files are deleted before the records that point at them. If storage doesn't answer, the request fails with a 503 and
+  can be sent again; the same goes for deleting a trip and leaving one.
+- Backups keep the data until they expire (section 1). After a restore, delete the account again.
+
+The steps are in `apps/api/src/services/account.ts`. **New data about a person has to be added there**: a node joined to
+the user goes in `cypher/account/delete.cypher`, a user id kept inside a property in `cypher/account/unassign.cypher`, and
+something kept per trip in `leaveTrip`. `apps/api/test/account.test.ts` searches every node for the id afterwards.
+
+## 25. How current the Data page's sources are
 
 `/data` says whether Overture has a newer release than the one loaded. When someone opens the page, the API reads
 Overture's public release list (a few hundred bytes, no key) at most once a day and keeps the answer in the graph as
@@ -925,7 +1046,7 @@ Overture's public release list (a few hundred bytes, no key) at most once a day 
 - **Turning it off.** `DATA_RELEASES=off` (the default when `NODE_ENV=test`); the page then says newer releases aren't
   being checked for.
 
-## 21. Changing a setting in production
+## 26. Changing a setting in production
 
 Set a repository variable (GitHub → Settings → Secrets and variables → Actions → Variables) and deploy. A setting set
 by hand on Cloud Run is wiped by the next deploy, because `deploy.yml` replaces the whole list. An unset variable leaves

@@ -6,7 +6,6 @@ import { TRIP_SHAPE_LABEL, movesBetweenPlaces, shortDate, tripShape, type TripSh
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
-import { roughCad } from "@/components/budget-panel";
 import { WriteItUp } from "@/components/guides";
 import { Photo } from "@/components/photo";
 import { RouteLineGlobe } from "@/components/route-line-globe";
@@ -14,6 +13,9 @@ import { SaveOffline } from "@/components/save-offline";
 import { ScreenError } from "@/components/screen-error";
 import { BoardHeader, BoardStat, RequireAuth } from "@/components/shell";
 import { Timeline } from "@/components/timeline";
+import { DecideTogether } from "@/components/trip-home/group";
+import { GoodToKnow } from "@/components/trip-home/good-to-know";
+import { KeepAtHand } from "@/components/trip-home/handy";
 import { NextUp, StageCard, useTripNow } from "@/components/trip-home/now";
 import { TravellersPanel } from "@/components/trip-home/people";
 import { AllRoutes } from "@/components/trip-home/routes";
@@ -24,6 +26,7 @@ import { routeCityCovers } from "@/lib/photo";
 import { useRoute, useTrip } from "@/lib/queries";
 import { routeHref } from "@/lib/routes";
 import { PLANNER_NAME, useTripSetup } from "@/lib/setup";
+import { useMoney } from "@/lib/money";
 
 /** The line under the map: nights and stops on a tour, nights in one place on a stay, just the day on a day trip. */
 function routeCaption(shape: TripShape, route: RouteSummary): string {
@@ -166,6 +169,7 @@ function CoverStrip({ covers }: { covers: ReturnType<typeof routeCityCovers> }) 
 }
 
 function TripHome({ tripId }: { tripId: string }) {
+  const { roughCad } = useMoney();
   const trip = useTrip(tripId);
   // As everywhere: the route marked current, else the first.
   const current = trip.data?.routes.find((r) => r.isCurrent) ?? trip.data?.routes[0];
@@ -222,9 +226,13 @@ function TripHome({ tripId }: { tripId: string }) {
             <StageCard tripId={tripId} now={now} />
             {/* An archived trip asks nothing of anyone, and afterwards the settling-up card already says what is left. */}
             {archived || (stage === "after" && now.spent) ? null : <NextUp tripId={tripId} now={now} />}
+            {/* Voting, dates and money are settled before the trip, by more than one person. */}
+            {!archived && stage !== "on" && stage !== "after" && (t.members.length > 1 || (t.trip.travellers ?? 1) > 1) ? <DecideTogether trip={t} hasStops={Boolean(current?.stopCount)} /> : null}
             <TripTiles tripId={tripId} now={now} />
+            <KeepAtHand tripId={tripId} stops={currentView.data?.stops ?? []} />
             <WriteItUp tripId={tripId} />
             {current ? <CurrentRoute trip={t} route={current} view={currentView.data} /> : null}
+            {current ? <GoodToKnow routeId={current.id} version={currentView.data?.route.version} /> : null}
             {showRoutes ? <AllRoutes trip={t} folded={stage !== "planning"} /> : null}
             <SetupCard tripId={tripId} isOwner={isOwner} part="done" />
           </div>

@@ -377,7 +377,7 @@ describe("planning from a pin", () => {
     expect(planStopFor(undefined, stops)).toBeNull();
   });
 
-  it("offers each day of that stop", () => {
+  it("offers each day of that stop, and for the last one the day the trip ends", () => {
     const input: ItineraryStopInput[] = [
       { id: "s_1", nights: 2, arrive: "2027-05-01", depart: "2027-05-03", arriveMode: "flight", city: { code: "TYO", name: "Tokyo" }, legs: [], planned: [], stays: [] },
       { id: "s_2", nights: 2, arrive: "2027-05-03", depart: "2027-05-05", arriveMode: "flight", city: { code: "CKG", name: "Chongqing" }, legs: [], planned: [], stays: [] },
@@ -386,7 +386,9 @@ describe("planning from a pin", () => {
     expect(days.map((d) => [d.stopId, d.day, d.date])).toEqual([
       ["s_2", 1, "2027-05-03"],
       ["s_2", 2, "2027-05-04"],
+      ["s_2", 3, "2027-05-05"],
     ]);
+    expect(planDays(buildItinerary(input), new Set(["s_1"])).map((d) => d.day)).toEqual([1, 2]);
     expect(days[0]!.label).toMatch(/^Day \d+$/);
     expect(planDays(null, new Set(["s_2"]))).toEqual([]);
   });

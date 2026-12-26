@@ -1,4 +1,6 @@
 import {
+  TERMS_VERSION,
+  agreementBody,
   claimBody,
   devLoginBody,
   guestSignInBody,
@@ -12,6 +14,7 @@ import {
 } from "@gadaboo/contracts";
 import type { FastifyInstance } from "fastify";
 import type { AppContext } from "../app";
+import type { AuthUser } from "../auth";
 import { DEMO_USER_ID } from "../demo";
 import { AppError, badRequest, forbidden, notFound } from "../errors";
 import { newId, nowIso } from "../ids";
@@ -42,6 +45,8 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext, options: { tur
     devLogin: config.AUTH_DEV_LOGIN,
     demo: Boolean(config.DEMO_TRIP_ID),
     external: auth.externalEnabled,
+    // Google's rating of a place, when its key is set (routes/good-to-know.ts).
+    ratings: ctx.ratings.on,
     /** Booking links go through /go/ and show "We may earn a commission". */
     affiliates: Boolean(config.AFFILIATES_JSON && Object.keys(config.AFFILIATES_JSON).length),
     guests: guestsOpen(config),
@@ -59,7 +64,9 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext, options: { tur
     if (!config.AUTH_DEV_LOGIN) throw notFound("Dev sign-in");
     const body = ctx.parse(devLoginBody, req.body);
     const id = `dev_${slug(body.email ?? body.name)}`;
-    const user = await repos.users.upsert({ id, name: body.name, email: body.email ?? null });
+    const made = await repos.users.upsert({ id, name: body.name, email: body.email ?? null });
+    // Nobody real signs in this way, so there is nobody to ask.
+    const user = (await repos.users.agree(id, TERMS_VERSION)) ?? made;
     return { token: await auth.issue({ id, name: user.name, email: user.email }), user };
   });
 
@@ -94,7 +101,8 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext, options: { tur
     }
     // At most AI_GUESTS_PER_IP new guests per address per day (429 after that).
     await ctx.ai.chargeGuestCreation(req.ip);
-    const user = await repos.guests.create(newId("guest"), "Guest", nowIso());
+    const made = await repos.guests.create(newId("guest"), "Guest", nowIso());
+    const user = body.agreed ? ((await repos.users.agree(made.id, body.agreed)) ?? made) : made;
     const token = await auth.issue({ id: user.id, name: user.name, guest: true }, "30d");
     return { token, user };
   });
@@ -121,10 +129,26 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext, options: { tur
     return result;
   });
 
+  /** Their passports and display currency, which only they ever see. */
+  async function withProfile(me: Me, user: AuthUser): Promise<Me> {
+    if (user.isDemo) return { ...me, passports: [], displayCurrency: null };
+    const { passports, displayCurrency } = await repos.profiles.get(user.id);
+    return { ...me, passports, displayCurrency };
+  }
+
   app.get("/me", { config: { access: "user" } }, async (req) => {
     const user = ctx.user(req);
     const me = await repos.users.upsert({ id: user.id, guest: user.guest });
-    return withAddress({ ...me, isDemo: user.isDemo });
+    return withProfile({ ...withAddress(me), isDemo: user.isDemo }, user);
+  });
+
+  /** They are old enough and agree to the terms: asked once in the app, and again when TERMS_VERSION moves on. */
+  app.post("/me/agreement", { config: { access: "user", demoMessage: "The demo account has nothing to agree to" } }, async (req): Promise<Me> => {
+    const user = ctx.user(req);
+    const { version } = ctx.parse(agreementBody, req.body);
+    const me = await repos.users.agree(user.id, version);
+    if (!me) throw notFound("Account");
+    return withProfile(withAddress(me), user);
   });
 
   /**
@@ -133,14 +157,15 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext, options: { tur
    */
   app.patch("/me", { config: { demoMessage: "The demo account can't change its profile", access: "user" } }, async (req) => {
     const user = ctx.user(req);
-    const { username, ...rest } = ctx.parse(updateMeBody, req.body);
+    const { username, passports, displayCurrency, ...rest } = ctx.parse(updateMeBody, req.body);
     if (username !== undefined) requireAccount(user, "Sign up to choose a username. It gives you an email address for your bookings.");
+    await repos.profiles.set(user.id, { passports, displayCurrency });
     let me = await repos.users.update(user.id, rest);
     if (username !== undefined && username !== me?.username) {
       me = await repos.users.setUsername(user.id, username);
       if (!me) throw new AppError(409, "conflict", `Someone already has the username ${username}. Try another.`);
     }
-    return me ? withAddress(me) : me;
+    return me ? withProfile(withAddress(me), user) : me;
   });
 
   /** Whether a username can be had, for the form to say so as it is typed. */

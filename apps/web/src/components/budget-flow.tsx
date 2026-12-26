@@ -3,8 +3,8 @@
 import type { RouteView } from "@gadaboo/contracts";
 import { estimateFlows, estimateNightly, overBudgetFixes, sankeyLayout, type BudgetFix, type NightsChange, type RuleLeg, type RuleStop, type TripEstimate } from "@gadaboo/rules";
 import { useEffect, useMemo, useState } from "react";
-import { cad } from "./budget-panel";
 import { Button, Input } from "./ui";
+import { useMoney } from "@/lib/money";
 
 const COLOR: Record<string, string> = {
   stay: "var(--color-sky)",
@@ -45,6 +45,7 @@ export function BudgetFlow({
   onTarget: (perPerson: number | null) => void;
   onFix: (changes: NightsChange[], label: string) => void;
 }) {
+  const { cad, converted, real } = useMoney();
   const [group, setGroup] = useState(false);
   const [focus, setFocus] = useState<string | null>(null);
   const people = view.trip.travellers ?? 1;
@@ -189,7 +190,7 @@ export function BudgetFlow({
               Budget per person
             </label>
             <div className="flex items-center rounded-md border border-line bg-paper pl-2">
-              <span className="text-ink-faint">$</span>
+              <span className="text-ink-faint">{converted ? "CA$" : "$"}</span>
               <Input id="budget-target" type="number" min={0} step="any" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="none" className="h-8 w-24 border-0 bg-transparent px-1 font-mono text-xs" />
             </div>
             <Button size="sm" type="submit">
@@ -197,7 +198,7 @@ export function BudgetFlow({
             </Button>
           </form>
         ) : target != null ? (
-          <p className="text-xs text-ink-soft">Budget per person: {cad(target)}</p>
+          <p className="text-xs text-ink-soft">Budget per person: {real(target)}</p>
         ) : null}
         {over != null ? (
           over > 0 ? (

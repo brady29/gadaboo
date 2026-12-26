@@ -42,31 +42,36 @@ export async function movePersonInLedger(repos: Pick<Repositories, "expenses">, 
   const guestId = fromId;
   const userId = toId;
   let moved = 0;
-  for (const e of await repos.expenses.list(tripId)) {
-    // Someone in the split for nothing has no share, but is still named in it.
-    const inSplit = !e.split ? [] : e.split.mode === "equal" ? e.split.people : (e.split.mode === "shares" ? e.split.weights : e.split.amounts).map((x) => x.personId);
-    if (e.paidBy !== guestId && !e.shares.some((s) => s.personId === guestId) && !inSplit.includes(guestId)) continue;
-    // If both were in the split, their shares add up.
-    const merged = new Map<string, number>();
-    for (const s of e.shares) {
-      const pid = s.personId === guestId ? userId : s.personId;
-      merged.set(pid, (merged.get(pid) ?? 0) + s.cents);
+  // Someone may change an expense at the same moment: it is read again and moved as it is by then.
+  for (let round = 0; round < 5; round++) {
+    let stale = false;
+    for (const e of await repos.expenses.list(tripId)) {
+      // Someone in the split for nothing has no share, but is still named in it.
+      const inSplit = !e.split ? [] : e.split.mode === "equal" ? e.split.people : (e.split.mode === "shares" ? e.split.weights : e.split.amounts).map((x) => x.personId);
+      if (e.paidBy !== guestId && !e.shares.some((s) => s.personId === guestId) && !inSplit.includes(guestId)) continue;
+      // If both were in the split, their shares add up.
+      const merged = new Map<string, number>();
+      for (const s of e.shares) {
+        const pid = s.personId === guestId ? userId : s.personId;
+        merged.set(pid, (merged.get(pid) ?? 0) + s.cents);
+      }
+      const shares = [...merged].map(([personId, cents]) => ({ personId, cents }));
+      // The split as asked for, with the guest replaced; when both were in it, the exact amounts the stored shares hold.
+      const split: SplitBody | null = !e.split
+        ? null
+        : e.split.mode === "equal"
+          ? e.split.people.includes(userId) && e.split.people.includes(guestId)
+            ? { mode: "shares", weights: shares.map((s) => ({ personId: s.personId, weight: s.personId === userId ? 2 : 1 })) }
+            : { mode: "equal", people: e.split.people.map((p) => (p === guestId ? userId : p)) }
+          : e.split.mode === "shares"
+            ? { mode: "shares", weights: mergeBy(e.split.weights.map((w) => ({ personId: w.personId === guestId ? userId : w.personId, n: w.weight }))).map((w) => ({ personId: w.personId, weight: w.n })) }
+            : { mode: "exact", amounts: mergeBy(e.split.amounts.map((a) => ({ personId: a.personId === guestId ? userId : a.personId, n: a.amount }))).map((a) => ({ personId: a.personId, amount: a.n })) };
+      if (await repos.expenses.reassign(e.id, e.version, e.paidBy === guestId ? userId : e.paidBy, shares, split)) moved++;
+      else stale = true;
     }
-    const shares = [...merged].map(([personId, cents]) => ({ personId, cents }));
-    // The split as asked for, with the guest replaced; when both were in it, the exact amounts the stored shares hold.
-    const split: SplitBody | null = !e.split
-      ? null
-      : e.split.mode === "equal"
-        ? e.split.people.includes(userId) && e.split.people.includes(guestId)
-          ? { mode: "shares", weights: shares.map((s) => ({ personId: s.personId, weight: s.personId === userId ? 2 : 1 })) }
-          : { mode: "equal", people: e.split.people.map((p) => (p === guestId ? userId : p)) }
-        : e.split.mode === "shares"
-          ? { mode: "shares", weights: mergeBy(e.split.weights.map((w) => ({ personId: w.personId === guestId ? userId : w.personId, n: w.weight }))).map((w) => ({ personId: w.personId, weight: w.n })) }
-          : { mode: "exact", amounts: mergeBy(e.split.amounts.map((a) => ({ personId: a.personId === guestId ? userId : a.personId, n: a.amount }))).map((a) => ({ personId: a.personId, amount: a.n })) };
-    await repos.expenses.reassign(e.id, e.paidBy === guestId ? userId : e.paidBy, shares, split);
-    moved++;
+    if (!stale) return moved;
   }
-  return moved;
+  throw staleExpense();
 }
 
 const guestParams = z.object({ id: z.string().min(1), guestId: z.string().min(1) });
@@ -211,7 +216,7 @@ export function expenseRoutes(app: FastifyInstance, ctx: AppContext) {
         shares: JSON.stringify(fields.shares),
       });
     }
-    const updated = await repos.expenses.update(id, body.version, props);
+    const updated = await repos.expenses.update(id, body.version, { ...props, editedBy: user.id });
     if (!updated) throw staleExpense();
     ctx.notify(tripId, { kind: "expenses" }, user.id);
     return updated;

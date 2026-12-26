@@ -269,7 +269,7 @@ function settle(
   });
 
   let arrive = brief.startDate;
-  const stops: SettledStop[] = fit.stops.map((s) => {
+  const stops: SettledStop[] = fit.stops.map((s, i) => {
     const city = place(s.cityCode)!;
     const here = arrive;
     arrive = addDays(arrive, s.nights);
@@ -286,7 +286,7 @@ function settle(
           : null),
       mustDos: s.mustDos.map((m) => ({
         ...m,
-        day: mustDoDay(here, s.nights, m.from),
+        day: mustDoDay(here, s.nights, m.from, i === fit.stops.length - 1),
       })),
     };
   });

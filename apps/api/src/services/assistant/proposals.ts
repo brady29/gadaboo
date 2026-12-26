@@ -26,6 +26,7 @@ import {
   editImpact,
   listNames,
   safeWebUrl,
+  stopDayCount,
   type ArriveMode,
 } from "@gadaboo/rules";
 import { z } from "zod/v4";
@@ -85,7 +86,7 @@ export const proposalSchema = z.discriminatedUnion("kind", [
       kind: z.literal("plan_activity"),
       stopId: id,
       activityId: id,
-      day: z.number().int().min(1).max(120).optional().describe("1-based day within the stop"),
+      day: z.number().int().min(1).max(120).optional().describe("1-based day within the stop; the last stop also has the day the trip ends"),
       startTime: z
         .string()
         .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use a 24-hour time like 09:30")
@@ -150,7 +151,7 @@ export const proposalSchema = z.discriminatedUnion("kind", [
       stopId: id,
       activityId: id,
       date: isoDay.optional().describe("The day, YYYY-MM-DD, within the stop's dates"),
-      day: z.number().int().min(1).max(120).optional().describe("Or the 1-based day within the stop"),
+      day: z.number().int().min(1).max(120).optional().describe("Or the 1-based day within the stop; the last stop also has the day the trip ends"),
       startTime: hhmm.optional().describe("Local start time, HH:MM"),
       durationMin: z.number().int().min(15).max(720).optional(),
     })
@@ -543,7 +544,7 @@ export function checkFit(p: ProposalInput, facts: ProposalFacts): CheckedProposa
       if (activity.cityCode !== stop.city.code) {
         return { reason: `${activity.title} is in ${activity.cityName}, but stop ${stop.id} is ${stop.city.name}. Plan it at a stop in ${activity.cityName}.` };
       }
-      const days = Math.max(stop.nights, 1);
+      const days = stopDayCount(stop.nights, stop.id === view.stops.at(-1)?.id);
       if (p.day && p.day > days) return { reason: `${stop.city.name} has ${plural(days, "day")} on this route; day must be 1 to ${days}.` };
       const current = stop.planned.find((a) => a.id === activity.id);
       const same =
@@ -553,7 +554,7 @@ export function checkFit(p: ProposalInput, facts: ProposalFacts): CheckedProposa
         (p.durationMin === undefined || p.durationMin === current.durationMin);
       if (same) return { already: true, reason: `${activity.title} is already planned in ${stop.city.name}${current.day ? ` on day ${current.day}` : ""}${current.startTime ? ` at ${current.startTime}` : ""}.` };
       const date = p.day ? addDays(stop.arrive, p.day - 1) : null;
-      const dayIndex = date ? (buildItinerary(view.stops).days.find((d) => d.date === date)?.index ?? null) : null;
+      const dayIndex = date ? (buildItinerary(view.stops, view.homeLegs).days.find((d) => d.date === date)?.index ?? null) : null;
       return {
         kind: p.kind,
         change: {
@@ -742,7 +743,7 @@ export function checkFit(p: ProposalInput, facts: ProposalFacts): CheckedProposa
       if (activity.cityCode !== stop.city.code) {
         return { reason: `${activity.title} is in ${activity.cityName}, but stop ${stop.id} is ${stop.city.name}. Plan it at a stop in ${activity.cityName}.` };
       }
-      const days = Math.max(stop.nights, 1);
+      const days = stopDayCount(stop.nights, stop.id === view.stops.at(-1)?.id);
       let day = p.day;
       if (p.date) {
         day = daysBetween(stop.arrive, p.date) + 1;
@@ -757,7 +758,7 @@ export function checkFit(p: ProposalInput, facts: ProposalFacts): CheckedProposa
         current && day === current.day && (p.startTime === undefined || p.startTime === current.startTime) && (p.durationMin === undefined || p.durationMin === current.durationMin);
       if (same) return { already: true, reason: `${activity.title} is already planned in ${stop.city.name} on day ${day}${current.startTime ? ` at ${current.startTime}` : ""}.` };
       const date = addDays(stop.arrive, day - 1);
-      const dayIndex = buildItinerary(view.stops).days.find((d) => d.date === date)?.index ?? null;
+      const dayIndex = buildItinerary(view.stops, view.homeLegs).days.find((d) => d.date === date)?.index ?? null;
       return {
         kind: p.kind,
         change: {

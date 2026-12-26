@@ -17,6 +17,7 @@ import {
   type Vec3,
 } from "@/lib/geo/globe";
 import type { HomeCity, HomePlace } from "@/lib/home-airports";
+import { moneyIn } from "@/lib/money";
 import { canAutoPlan, draftShape, draftSummary, type SignupDraft, type SignupShape } from "@/lib/signup-draft";
 import { localToday } from "@/lib/local-date";
 import { RouteGlobe, whenIdle, type GlobeStop } from "./route-globe";
@@ -418,6 +419,9 @@ export function TripQuestions({
   error,
   planning = false,
   suggestedNights = null,
+  money = moneyIn("CAD", null).cad,
+  finish,
+  agreement,
   children,
 }: {
   step: number;
@@ -433,6 +437,12 @@ export function TripQuestions({
   planning?: boolean;
   /** How long the link the trip started from says it is, for the dates filled in as a guess. */
   suggestedNights?: number | null;
+  /** Writes an estimate, in the currency of whoever is signed in; Canadian dollars signed out. */
+  money?: (cad: number) => string;
+  /** The way on without an account, at the last step; the account (`children`) is then the second choice. */
+  finish?: ReactNode;
+  /** What the last question's button agrees to, shown beside it. */
+  agreement?: ReactNode;
   children?: ReactNode;
 }) {
   const home = draft.home;
@@ -522,7 +532,7 @@ export function TripQuestions({
                 ) : null}
                 {step === 2 ? <WhenFields id="signup-when" startDate={draft.startDate} latestReturn={draft.latestReturn} suggestedNights={suggestedNights} onChange={update} /> : null}
                 {step === 3 ? <GroupField id="signup-group" value={draft.travellers} onChange={(travellers) => update({ travellers })} /> : null}
-                {step === 4 ? <ComfortField id="signup-comfort" value={draft.style} places={draft.places} onChange={(style) => update({ style })} /> : null}
+                {step === 4 ? <ComfortField money={money} id="signup-comfort" value={draft.style} places={draft.places} onChange={(style) => update({ style })} /> : null}
               </div>
               <div className="mt-7 flex items-center gap-5">
                 <Button type="submit" variant="primary" className="h-12 px-6 !text-base" disabled={!ready || busy}>
@@ -530,6 +540,7 @@ export function TripQuestions({
                 </Button>
                 {back}
               </div>
+              {step === LAST_QUESTION && agreement ? <div className="mt-4">{agreement}</div> : null}
               {step === 1 && !ready ? <p className="mt-3 text-sm text-[#a3a3a3]">Pick at least one place to go on.</p> : null}
               {error ? (
                 <p className="mt-3 text-sm text-[#ff8a7a]" role="alert">
@@ -539,10 +550,16 @@ export function TripQuestions({
             </form>
           ) : (
             <div>
-              <h1 className="text-5xl leading-[0.96] text-white sm:text-6xl">{q.title}</h1>
+              <h1 className="text-5xl leading-[0.96] text-white sm:text-6xl">{finish ? "Ready to go." : q.title}</h1>
               <p className="mt-3 text-base text-[#d4d4d4]">
                 {planning
-                  ? "Gadaboo is drafting your route now. Create a free account to keep it:"
+                  ? finish
+                    ? "Gadaboo is drafting your route now. You can change all of it:"
+                    : "Gadaboo is drafting your route now. Create a free account to keep it:"
+                  : finish
+                    ? canAutoPlan(draft, localToday())
+                      ? "Gadaboo drafts the route from this, and you can change all of it:"
+                      : "Start your trip now and fill in the rest as you go."
                   : canAutoPlan(draft, localToday())
                     ? "Create a free account and Gadaboo starts drafting the route:"
                     : "Create a free account to start your first trip."}
@@ -552,6 +569,7 @@ export function TripQuestions({
                   {summary.join(" · ")}
                 </p>
               ) : null}
+              {finish ? <div className="mt-6">{finish}</div> : null}
               <div id="sign-in" className="mt-6" data-testid="welcome-sign-in">
                 {children}
               </div>

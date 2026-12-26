@@ -1,4 +1,4 @@
-import { ARRIVE_MODES, INTERESTS, PACES, TRIP_SHAPES, isIsoDate, type ArriveMode, type Interest, type TripPace, type TripShape } from "@gadaboo/rules";
+import { ARRIVE_MODES, DISPLAY_CURRENCIES, INTERESTS, PACES, TRIP_SHAPES, isIsoDate, type ArriveMode, type Interest, type TripPace, type TripShape } from "@gadaboo/rules";
 import { z } from "zod";
 import { usernameSchema } from "./username";
 
@@ -55,7 +55,23 @@ export const updateMeBody = z.object({
   name: shortText(60).min(1).optional(),
   email: z.string().trim().email().max(120).optional(),
   username: usernameSchema.optional(),
+  /** Passport countries for the entry checks, up to two; [] clears them. */
+  passports: z
+    .array(z.string().regex(/^[A-Z]{2}$/))
+    .max(2)
+    .refine((list) => new Set(list).size === list.length, { message: "Pick two different countries" })
+    .optional(),
+  /** null: follow the browser's language. */
+  displayCurrency: z
+    .string()
+    .refine((c) => DISPLAY_CURRENCIES.includes(c), { message: "Pick one of the listed currencies" })
+    .nullable()
+    .optional(),
 });
+
+/** DELETE /me: the word typed to confirm. */
+export const deleteMeBody = z.object({ confirm: z.literal("delete my account") });
+export type DeleteMeBody = z.input<typeof deleteMeBody>;
 
 // --- trips and invites ------------------------------------------------------
 
@@ -267,6 +283,8 @@ export const planBody = z.object({
 export const voteBody = z.object({
   /** +1 or -1; 0 clears your vote. */
   value: z.union([z.literal(1), z.literal(-1), z.literal(0)]),
+  /** With +1 a must do, with -1 a veto; each member has only so many (see votes.ts). */
+  strong: z.boolean().optional(),
 });
 
 export const commentBody = z.object({

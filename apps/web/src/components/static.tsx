@@ -28,6 +28,10 @@ export function Panel({ title, children, action }: { title: string; children: Re
   );
 }
 
+/** A link that looks like the primary button, for pages drawn on the server (ui.tsx's ButtonLink is a client component). */
+export const buttonLinkClass =
+  "inline-flex h-11 items-center justify-center rounded-lg border border-accent bg-accent px-5 text-sm font-semibold text-on-accent hover:border-accent-hover hover:bg-accent-hover";
+
 /**
  * A panel that opens on a tap: a heading and one line that says what is inside, so the page reads without opening it.
  * `open` starts it open, for something that needs looking at.

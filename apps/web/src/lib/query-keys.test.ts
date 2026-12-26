@@ -7,8 +7,8 @@ const T = "t1";
 const R = "r1";
 
 /** What a Route edit reaches when the Route is known, and when it is not (every cached Route is swept). */
-const ROUTE_KNOWN: QueryKey[] = [["route", R], ["library", R], ["trip", T], ["compare"], ["bookings"], ["graph"], ["hotels"]];
-const ROUTE_SWEPT: QueryKey[] = [["route"], ["library"], ["trip", T], ["compare"], ["bookings"], ["graph"], ["hotels"]];
+const ROUTE_KNOWN: QueryKey[] = [["route", R], ["library", R], ["trip", T], ["compare"], ["bookings"], ["graph"], ["hotels"], ["day-draft"], ["rain-swaps"]];
+const ROUTE_SWEPT: QueryKey[] = [["route"], ["library"], ["trip", T], ["compare"], ["bookings"], ["graph"], ["hotels"], ["day-draft"], ["rain-swaps"]];
 /** Everything a Trip holds that the Inbox, the Assistant and Trip setup can write. */
 const CONTENTS: QueryKey[] = [...ROUTE_SWEPT, ["trip-activities"], ["areas"]];
 
@@ -16,14 +16,14 @@ describe("what goes stale after each kind of change", () => {
   const table: [string, Change, QueryKey[]][] = [
     ["the list of my trips", { kind: "tripList" }, [["trips"]]],
     ["the Trip's settings", { kind: "trip", tripId: T }, [["trip", T], ["trips"], ["route"], ["compare"]]],
-    ["the Trip's Members", { kind: "members", tripId: T }, [["trip", T], ["trips"], ["route"], ["trip-tastes", T]]],
+    ["the Trip's Members", { kind: "members", tripId: T }, [["trip", T], ["trips"], ["route"], ["trip-tastes", T], ["votes", T], ["polls", T], ["budget-limit", T]]],
     ["a Route edit on a known Route", { kind: "route", tripId: T, routeId: R }, ROUTE_KNOWN],
     ["a Route edit on some Route", { kind: "route", tripId: T }, ROUTE_SWEPT],
     ["a plan on a known Route", { kind: "plans", tripId: T, routeId: R }, [...ROUTE_KNOWN, ["trip-activities"]]],
     ["a plan on some Route", { kind: "plans", tripId: T }, [...ROUTE_SWEPT, ["trip-activities"]]],
-    ["an Idea on a known Trip", { kind: "idea", tripId: T }, [["library"], ["trip-activities"], ["route"], ["graph"], ["trip", T]]],
-    ["an Idea, Trip unknown", { kind: "idea" }, [["library"], ["trip-activities"], ["route"], ["graph"]]],
-    ["a vote or comment on an Idea", { kind: "ideaTally" }, [["library"], ["trip-activities"], ["graph"]]],
+    ["an Idea on a known Trip", { kind: "idea", tripId: T }, [["library"], ["trip-activities"], ["route"], ["graph"], ["day-draft"], ["rain-swaps"], ["votes"], ["trip", T]]],
+    ["an Idea, Trip unknown", { kind: "idea" }, [["library"], ["trip-activities"], ["route"], ["graph"], ["day-draft"], ["rain-swaps"], ["votes"]]],
+    ["a vote or comment on an Idea", { kind: "ideaTally" }, [["library"], ["trip-activities"], ["graph"], ["day-draft"], ["votes"]]],
     ["an Area or a hotel", { kind: "stayOptions" }, [["hotels"], ["areas"], ["graph"], ["route"]]],
     ["a vote on a hotel", { kind: "stayVote", on: "hotels" }, [["hotels"]]],
     ["a vote on an Area", { kind: "stayVote", on: "areas" }, [["areas"]]],
@@ -33,16 +33,18 @@ describe("what goes stale after each kind of change", () => {
     ["a new entry in the history", { kind: "history", tripId: T }, [["changesets", T]]],
     ["a Setup run finished", { kind: "setup", tripId: T }, [...CONTENTS, ["trips"]]],
     ["a booking settled", { kind: "booking", tripId: T }, [["booking-records", T]]],
-    ["expenses on a Trip", { kind: "expenses", tripId: T }, [["expenses", T]]],
-    ["expenses sent from the outbox", { kind: "expenses" }, [["expenses"]]],
+    ["expenses on a Trip", { kind: "expenses", tripId: T }, [["expenses", T], ["pay-details", T]]],
+    ["expenses sent from the outbox", { kind: "expenses" }, [["expenses"], ["pay-details"]]],
     ["todos", { kind: "todos", tripId: T }, [["todos", T]]],
+    ["who has voted, a poll or a budget limit", { kind: "groupVotes", tripId: T }, [["votes", T], ["polls", T], ["budget-limit", T]]],
     [
       "whatever happened while nobody was listening",
       { kind: "missed", tripId: T, routeIds: [R, "r2"] },
       [
-        ["route", R], ["library", R], ["route", "r2"], ["library", "r2"], ["trip", T], ["compare"], ["bookings"], ["graph"], ["hotels"], ["trips"],
-        ["trip-tastes", T], ["trip-activities"], ["areas"], ["booking-records", T], ["inbox", T], ["instagram", T], ["expenses", T], ["todos", T],
-        ["changesets", T], ["chat", T], ["chat-unread", T],
+        ["route", R], ["library", R], ["route", "r2"], ["library", "r2"], ["trip", T], ["compare"], ["bookings"], ["graph"], ["hotels"], ["day-draft"],
+        ["rain-swaps"], ["trips"], ["trip-tastes", T], ["votes", T], ["polls", T], ["budget-limit", T], ["trip-activities"], ["votes"], ["areas"],
+        ["booking-records", T], ["inbox", T], ["instagram", T], ["expenses", T], ["pay-details", T], ["todos", T], ["changesets", T], ["packing", T],
+        ["documents", T], ["handy", T], ["chat", T], ["chat-unread", T],
       ],
     ],
     ["my taste answers", { kind: "taste" }, [["trip-tastes"]]],

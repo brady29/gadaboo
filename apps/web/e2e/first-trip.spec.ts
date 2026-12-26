@@ -43,7 +43,7 @@ test("the trip is being planned before the account exists, and opens once it doe
   await page.getByTestId("welcome-start").click();
   await answerQuestions(page, { places: ["Tokyo", "Osaka"], start: isoInDays(120), homeBy: isoInDays(134), people: 3, comfort: { Flights: "2" } });
   const setup = page.waitForRequest((r) => r.method() === "POST" && /\/trips\/[^/]+\/setup$/.test(r.url()));
-  await page.getByRole("button", { name: "Last: your account" }).click();
+  await page.getByRole("button", { name: "Last: your trip" }).click();
   // Still signed out, on the account step.
   const early = /\/trips\/([^/]+)\/setup$/.exec((await setup).url())![1]!;
   await expect(page.getByText("Gadaboo is drafting your route now.")).toBeVisible();

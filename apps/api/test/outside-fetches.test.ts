@@ -5,7 +5,7 @@ import { signIn, startHarness, type Harness } from "./harness";
 
 const TRIP = "asia-2027";
 const env = { APP_JWT_SECRET: "test-secret-test-secret-test-secret-123" };
-const none = { fx: null, media: null, climate: null, ideas: null, linkPreviews: null, shortLinks: null, releases: null };
+const none = { fx: null, media: null, climate: null, ideas: null, linkPreviews: null, shortLinks: null, placeRatings: null, releases: null };
 
 describe("chooseFetches", () => {
   it("leaves every outside service off when NODE_ENV=test", () => {
@@ -26,8 +26,10 @@ describe("chooseFetches", () => {
       ideas: fetch,
       linkPreviews: fetch,
       shortLinks: fetch,
+      placeRatings: null,
       releases: fetch,
     });
+    expect(chooseFetches(loadConfig({ ...env, NODE_ENV: "production", GOOGLE_PLACES_API_KEY: "key" })).placeRatings).toBe(fetch);
     const off = loadConfig({ ...env, NODE_ENV: "production", FX_RATES: "off", MEDIA: "off", CLIMATE: "off", IDEAS: "off", DATA_RELEASES: "off", INBOX_LINK_PREVIEWS: "false" });
     expect(chooseFetches(off)).toEqual({ ...none, shortLinks: fetch });
   });

@@ -1,7 +1,9 @@
 import {
   BEST_TIMES,
   GOOD_FOR,
+  MUST_DOS_PER_CITY,
   PRICE_LEVELS,
+  VETOES_PER_TRIP,
   type Activity,
   type ActivityEnrichment,
   type ActivityFacets,
@@ -139,7 +141,10 @@ type Row = {
   votes: number;
   ups: number;
   downs: number;
+  musts: number;
+  vetoes: number;
   myVote: number;
+  myStrong: boolean;
   tags: string[];
   commentCount: number;
   plannedIn: { routeId: string | null; routeName: string | null; stopId: string | null }[];
@@ -169,6 +174,9 @@ export function activitiesRepository(db: GraphClient) {
       ups: num(r.ups),
       downs: num(r.downs),
       myVote: Math.sign(num(r.myVote)) as -1 | 0 | 1,
+      ...(r.myStrong ? { myStrong: true } : {}),
+      ...(num(r.musts) ? { musts: num(r.musts) } : {}),
+      ...(num(r.vetoes) ? { vetoed: true } : {}),
       commentCount: num(r.commentCount),
       plannedIn: (r.plannedIn ?? [])
         .filter((p) => p && p.routeId != null)
@@ -377,9 +385,15 @@ export function activitiesRepository(db: GraphClient) {
       if (hidden.length === 0) await db.query(q("activities/delete"), { activityId });
     },
 
-    async vote(userId: string, activityId: string, value: -1 | 0 | 1) {
-      if (value === 0) await db.query(q("activities/unvote"), { userId, activityId });
-      else await db.query(q("activities/vote"), { userId, activityId, value, now: nowIso() });
+    /** False when `strong` was asked for and the member has used all their must dos in that city, or their veto. */
+    async vote(tripId: string, userId: string, activityId: string, value: -1 | 0 | 1, strong: boolean | null = null): Promise<boolean> {
+      if (value === 0) {
+        await db.query(q("activities/unvote"), { userId, activityId });
+        return true;
+      }
+      const limit = value > 0 ? MUST_DOS_PER_CITY : VETOES_PER_TRIP;
+      const rows = await db.query<{ id: string }>(q("activities/vote"), { tripId, userId, activityId, value, strong, limit, now: nowIso() });
+      return rows.length > 0;
     },
 
     async addComment(userId: string, activityId: string, text: string) {

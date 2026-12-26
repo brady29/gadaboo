@@ -24,7 +24,7 @@ function Pack({ tripId }: { tripId: string }) {
   const route = useRoute(current?.id ?? "");
   const bookings = useBookings(tripId, null);
   const refs = useMemo(() => new Map((bookings.data?.booked ?? []).flatMap((b) => (b.kind === "leg" ? [[b.id, b] as const] : []))), [bookings.data]);
-  const itinerary = useMemo(() => (route.data ? buildItinerary(route.data.stops) : null), [route.data]);
+  const itinerary = useMemo(() => (route.data ? buildItinerary(route.data.stops, route.data.homeLegs) : null), [route.data]);
   const stopById = useMemo(() => new Map((route.data?.stops ?? []).map((s) => [s.id, s])), [route.data]);
   // Also the name a browser suggests when saving the page as a PDF.
   usePageTitle(trip.data ? `${trip.data.trip.name} on paper` : "Trip on paper");

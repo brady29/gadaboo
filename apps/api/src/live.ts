@@ -11,6 +11,11 @@ export type LiveChange =
   | { kind: "inbox" }
   | { kind: "expenses" }
   | { kind: "todos" }
+  /** Who has finished voting, the voting deadline, a poll, or how many gave a budget limit. */
+  | { kind: "votes" }
+  | { kind: "packing" }
+  | { kind: "documents" }
+  | { kind: "handy" }
   /** The agent changed a route for someone (or it was undone): pages show who and offer Undo. */
   | ChangeSetLive
   /** A trip chat message was posted or changed (feature 7); it carries the message, so pages add it without asking. */
@@ -175,7 +180,10 @@ export class LiveHub {
     for (const c of this.trips.get(tripId) ?? []) {
       // The public demo's visitors never get the group's chat.
       if (c.silent && change.kind === "chat") continue;
-      c.send("change", { ...change, by });
+      // A vote is counted, never named: the name next to a count that just moved would say who voted what. Only the
+      // person who made the change is told it was them, so their page doesn't fetch again.
+      const counted = change.kind === "activities" || change.kind === "votes";
+      c.send("change", { ...change, by: counted && c.user.id !== by ? "system" : by });
     }
   }
 

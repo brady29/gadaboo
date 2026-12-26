@@ -306,7 +306,9 @@ export function createMemberActions(ctx: MemberActionsContext) {
 
   /** The answers a Member gets when the work isn't theirs to do, or no longer is. */
   const turnedAway = (status: number) => [401, 403, 404].includes(status);
-  const editorOf = (member: Member): Editor => ({ id: member.id, isDemo: member.isDemo || member.id === DEMO_USER_ID });
+  // `inProcess`, as for a request the API sends itself: what the Member's own passport says stays out of what the
+  // assistant and the inbox read and save, which the whole group can see (services/entry-rules).
+  const editorOf = (member: Member): Editor => ({ id: member.id, isDemo: member.isDemo || member.id === DEMO_USER_ID, inProcess: true });
 
   /**
    * `successor` is for work that can outlive its Member: a guest who signs up part way through is deleted, and their
@@ -315,7 +317,7 @@ export function createMemberActions(ctx: MemberActionsContext) {
    */
   async function as(first: Member, options: { successor?: () => Promise<string | null> } = {}): Promise<MemberSession> {
     let member = first;
-    const issue = (to: Member) => ctx.auth.issue({ ...editorOf(to), name: to.name }, "10m");
+    const issue = (to: Member) => ctx.auth.issue({ id: to.id, isDemo: editorOf(to).isDemo, name: to.name }, "10m");
     let token = await issue(member);
     let handover: Promise<boolean> | null = null;
     /** Whether someone else has taken over from the Member the work was refused for; the session is theirs from then on. */
@@ -649,7 +651,7 @@ export function createMemberActions(ctx: MemberActionsContext) {
           for (const [i, stop] of layout.stops.entries()) {
             const stopId = laid.stopIds[i]!;
             for (const mustDo of stop.mustDos ?? []) {
-              const day = mustDoDay(arrive, stop.nights, mustDo.from);
+              const day = mustDoDay(arrive, stop.nights, mustDo.from, i === layout.stops.length - 1);
               try {
                 const when = mustDo.from === mustDo.to ? { on: mustDo.from } : { from: mustDo.from, to: mustDo.to };
                 const idea = await addIdea(view.route.tripId, { cityCode: mustDo.cityCode, title: mustDo.title, tags: ["must-do"], when });

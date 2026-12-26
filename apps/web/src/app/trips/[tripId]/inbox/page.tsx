@@ -16,6 +16,7 @@ import { call, callUpload } from "@/lib/call";
 import { useAuth } from "@/lib/auth";
 import { useChatUnread } from "@/lib/chat";
 import { prepareUploads } from "@/lib/image-resize";
+import { useMoney } from "@/lib/money";
 import { inboxGroups, itemNote, sentBy, suggestionFacts, uploadProblem } from "@/lib/inbox";
 import { keys, useInbox, useRoute, useTrip } from "@/lib/queries";
 import { routeHref } from "@/lib/routes";
@@ -92,7 +93,8 @@ function LookupState({ item, tripId, canEdit }: { item: InboxItem; tripId: strin
 }
 
 function Details({ s, canSeePrivate, cities }: { s: InboxSuggestion; canSeePrivate: boolean; cities: Map<string, City> }) {
-  const shown = suggestionFacts(s, canSeePrivate);
+  const { real } = useMoney();
+  const shown = suggestionFacts(s, canSeePrivate, real);
   return (
     <>
       {shown.length ? <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-ink-soft">{shown.map((b, i) => <span key={i}>{b}</span>)}</div> : null}
@@ -570,7 +572,7 @@ function TelegramPanel({ tripId }: { tripId: string }) {
         <>
           <p className="text-sm text-ink-soft">
             Add the bot to your group chat, or message it, and share reels, TikToks and links from any app. In a group it only reads messages with a link,
-            a command, or a mention, and it replies with what it added.
+            a command, or a mention, and it replies with what it added. Send <code className="font-mono">/vote</code> to vote on the trip&apos;s ideas right in the chat.
           </p>
           {t.code ? (
             <div className="flex flex-wrap items-center gap-2">

@@ -151,6 +151,12 @@ export function tripsRepository(db: GraphClient) {
     /** The people on the trip. The demo account can open the demo trip but is a visitor, never one of the group. */
     members: async (tripId: string) => (await db.query<Member>(q("trips/members"), { tripId }, read)).filter((m) => m.id !== DEMO_USER_ID),
 
+    /** The trip's home city, with its country and time zone when it is a city Gadaboo knows. */
+    async home(tripId: string): Promise<{ name: string | null; iso: string | null; tz: string | null } | null> {
+      const [row] = await db.query<{ name: string | null; iso: string | null; tz: string | null }>(q("trips/home"), { tripId }, read);
+      return row ? { name: row.name ?? null, iso: row.iso ?? null, tz: row.tz ?? null } : null;
+    },
+
     async routeIds(tripId: string): Promise<string[]> {
       const rows = await db.query<{ id: string }>(q("trips/route-ids"), { tripId }, read);
       return rows.map((r) => r.id);

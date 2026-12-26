@@ -2,9 +2,10 @@
 
 import { acceptAttribute, MB, type SeedResult } from "@gadaboo/contracts";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { readSeed, saveSeed, seedBodyFor, type SeedSource } from "@/lib/seed";
+import { GuestAgreement } from "./agreement";
 import { useStartGuest } from "./guest";
 import { Button, ButtonLink } from "./ui";
 
@@ -31,7 +32,7 @@ export function StartFromLinkButton({ className = "" }: { className?: string }) 
 /** A seed with something to start from goes to the questions; one without says why and stays here. */
 export const seedUsable = (seed: SeedResult) => seed.cities.length > 0 || seed.places.length > 0;
 
-export function SeedStartForm({ initial, onCancel, onRead }: { initial?: SeedSource; onCancel?: () => void; onRead?: () => void }) {
+export function SeedStartForm({ initial, auto = false, onCancel, onRead }: { initial?: SeedSource; /** Read `initial` straight away: they already pressed the button on the homepage. */ auto?: boolean; onCancel?: () => void; onRead?: () => void }) {
   const router = useRouter();
   const { status, me } = useAuth();
   const guest = useStartGuest();
@@ -68,6 +69,22 @@ export function SeedStartForm({ initial, onCancel, onRead }: { initial?: SeedSou
       setBusy(false);
     }
   }
+
+  // Starting as a guest changes the frame around the page, which draws it again from scratch. So a guest starts here
+  // first, and the page that comes back signed in does the reading: its answer has somewhere to be shown.
+  const started = useRef<string | null>(null);
+  useEffect(() => {
+    if (!auto || started.current === status || empty || status === "loading") return;
+    started.current = status;
+    if (status === "signedIn") return void go();
+    setBusy(true);
+    guest.start().catch((e: unknown) => {
+      setBusy(false);
+      setError(e instanceof Error ? e.message : "That didn't work. Try again.");
+    });
+    // Once, when the page knows who is here; later edits wait for the button.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [auto, status, empty]);
 
   return (
     <form
@@ -141,8 +158,9 @@ export function SeedStartForm({ initial, onCancel, onRead }: { initial?: SeedSou
       </div>
       <p className="text-xs text-ink-faint">
         Gadaboo picks out the cities and places, then you check the trip before it&apos;s planned. Up to 10 places become ideas.
-        {status !== "signedIn" ? " No account needed." : ""}
+        {status !== "signedIn" ? " No account needed." : ""} Gadaboo&apos;s AI provider reads what you send.
       </p>
+      {status === "signedOut" ? <GuestAgreement /> : null}
     </form>
   );
 }

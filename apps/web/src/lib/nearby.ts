@@ -61,15 +61,18 @@ export const distanceText = (p: Pick<NearbyPlace, "distanceM" | "walkMin">) => `
  * a trip day shown as today, for editors, and for a place in that stop's city (the plan route takes no other).
  */
 export function planNowTarget(
-  plan: Pick<TodayPlan, "phase" | "date" | "tonight">,
+  plan: Pick<TodayPlan, "phase" | "date" | "tonight" | "day" | "checkOut">,
   place: { cityCode: string },
   options: { today: string; canEdit: boolean; now: Date },
 ): { stopId: string; body: PlanBody } | null {
-  if (!options.canEdit || plan.phase !== "during" || plan.date !== options.today || !plan.tonight) return null;
-  if (plan.tonight.stop.city.code !== place.cityCode) return null;
+  if (!options.canEdit || plan.phase !== "during" || plan.date !== options.today) return null;
+  // The day the trip ends has no night, but there may be hours left in the last city.
+  const leaving = plan.day?.leaving && plan.checkOut?.stop.id === plan.day.leaving.stopId ? { stop: plan.checkOut.stop, day: plan.day.leaving.stopDay } : null;
+  const at = plan.tonight ? { stop: plan.tonight.stop, day: plan.tonight.night } : leaving;
+  if (!at || at.stop.city.code !== place.cityCode) return null;
   const minutes = Math.floor((options.now.getHours() * 60 + options.now.getMinutes()) / 5) * 5;
   const startTime = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-  return { stopId: plan.tonight.stop.id, body: { day: plan.tonight.night, startTime } };
+  return { stopId: at.stop.id, body: { day: at.day, startTime } };
 }
 
 /** The question "Ask Gadaboo" fills in, with the location attached so the member sees what they would send. */

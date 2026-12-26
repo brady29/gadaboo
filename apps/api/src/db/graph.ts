@@ -25,7 +25,7 @@ export interface GraphClient {
 export interface SchemaAdmin {
   /** Run one statement from db/schema/<dialect>.cypher. */
   applySchemaStatement(statement: string): Promise<void>;
-  /** Delete every node and relationship (tests and `db:reset` only). */
+  /** Delete every node and relationship, and the vector index (tests and `db:reset` only). */
   dropAll(): Promise<void>;
 }
 

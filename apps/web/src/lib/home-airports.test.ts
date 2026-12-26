@@ -73,7 +73,7 @@ describe("home from the airport", () => {
     expect(airportForTimeZone(book, null)).toBeNull();
   });
 
-  it("gives the city the new-trip form flies from", () => {
+  it("gives the city the trip flies from", () => {
     const yyz = book.byCode.get("YYZ")!;
     expect(cityOf(yyz)).toMatchObject({ code: "YTO", name: "Toronto", countryIso: "CA", countryName: "Canada" });
     expect(airportLabel(yyz)).toBe("Toronto Pearson (YYZ)");

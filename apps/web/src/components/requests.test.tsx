@@ -40,7 +40,6 @@ const { FirstTripAutoPlan } = await import("./first-trip");
 const { DetailsPanel } = await import("./graph/DetailsPanel");
 const { GroupTaste } = await import("./group-taste");
 const { GuideEditor } = await import("./guide-editor");
-const { NewTripWizard } = await import("./new-trip");
 const { BetterOrder } = await import("./route-views");
 const { HomeLegs } = await import("./stop-legs");
 const { ToastProvider } = await import("./toast");
@@ -233,24 +232,6 @@ describe("a new Trip", () => {
     answer({ "/trips": made });
     window.localStorage.setItem("trippr.signup-draft", JSON.stringify(answers));
     show(<FirstTripAutoPlan draft={signup()} onFailed={() => undefined} onTaken={() => undefined} />);
-    await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(writes()).toEqual([{ method: "POST", path: "/trips", query: [], body: { ...trip, requestId: answersRequestId(signup()) } }]);
-  });
-
-  it("is sent by the form, which searches countries and cities as someone types", async () => {
-    answer({ "/trips": made, "/countries": [], "/cities": [] });
-    show(<NewTripWizard startOpen draft={signup()} launcher={false} />);
-    await press(screen.getByRole("button", { name: "Next: Where" }));
-    api.mockClear();
-    const where = screen.getByLabelText("Places you want to go");
-    fireEvent.change(where, { target: { value: " S" } });
-    await waitFor(() => expect(requests()).toEqual([get("/cities", ["q", "S"], ["limit", "8"])]));
-    fireEvent.change(where, { target: { value: " São P" } });
-    await waitFor(() => expect(requests()).toHaveLength(3));
-    expect(requests().slice(1)).toEqual([get("/countries", ["q", "São P"]), get("/cities", ["q", "São P"], ["limit", "8"])]);
-
-    await press(screen.getByRole("button", { name: "Skip to review" }));
-    await press(screen.getByRole("button", { name: /^Create/ }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()).toEqual([{ method: "POST", path: "/trips", query: [], body: { ...trip, requestId: answersRequestId(signup()) } }]);
   });

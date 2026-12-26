@@ -1,7 +1,9 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { completionOf, suggestedDates } from "./signup-steps";
-import { flightPlan, placeStops, planRoute, rebase, stepProgress, Welcome } from "./welcome";
+import { loadDraft, type SignupDraft } from "@/lib/signup-draft";
+import { flightPlan, placeStops, planRoute, rebase, stepProgress } from "./trip-questions";
+import { Welcome } from "./welcome";
 
 afterEach(() => {
   cleanup();
@@ -57,9 +59,9 @@ describe("the welcome globe's route", () => {
 describe("the welcome page's steps", () => {
   it("never flies backwards from one question to the next", () => {
     for (const plan of [flightPlan(null, []), flightPlan(toronto, []), flightPlan(toronto, [kyoto]), flightPlan(toronto, [kyoto, hanoi]), flightPlan(null, [kyoto, hanoi])]) {
-      const at = [0, 1, 2, 3, 4].map((step) => stepProgress(step, plan));
+      const at = [0, 1, 2, 3, 4, 5].map((step) => stepProgress(step, plan));
       expect(at[0]).toBe(0);
-      expect(at[4]).toBe(1);
+      expect(at[5]).toBe(1);
       for (let i = 1; i < at.length; i++) expect(at[i]!).toBeGreaterThanOrEqual(at[i - 1]!);
     }
   });
@@ -78,11 +80,11 @@ describe("the welcome page's steps", () => {
 });
 
 describe("the welcome page", () => {
-  const page = () => {
+  const page = (onAnswered?: (draft: SignupDraft) => Promise<boolean>) => {
     // jsdom has no 2D canvas, so the globe can't start; its getContext only complains on the console.
     vi.spyOn(console, "error").mockImplementation(() => {});
     return render(
-      <Welcome>
+      <Welcome onAnswered={onAnswered}>
         <p>Account card</p>
       </Welcome>,
     );
@@ -100,7 +102,7 @@ describe("the welcome page", () => {
     expect(hero.getAllByRole("img")).toHaveLength(1);
     // The photo's licence asks for its author by name.
     expect(hero.getByRole("link", { name: "Daniel Kraft" })).toBeTruthy();
-    expect(screen.queryByTestId("welcome-sign-up")).toBeNull();
+    expect(screen.queryByTestId("trip-questions")).toBeNull();
   });
 
   it("starts the questions from either button, and goes back to the pitch", () => {
@@ -120,17 +122,61 @@ describe("the welcome page", () => {
     next();
     expect(screen.getByRole("combobox", { name: "Places the group wants to go" })).toBeTruthy();
     expect(screen.queryByRole("combobox", { name: "Based out of" })).toBeNull();
+    // Somewhere to go is the one answer it can't do without.
+    next();
+    expect(screen.getByRole("combobox", { name: "Places the group wants to go" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Japan" }));
     next();
     // The dates fill themselves in with a guess.
     expect((screen.getByLabelText("Leaving on") as HTMLInputElement).value).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect((screen.getByLabelText("Home by") as HTMLInputElement).value).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(screen.getByTestId("when-note").textContent).toMatch(/guess/);
+    // Leaving after the guessed return moves the guess along, so it never stands in the way.
+    fireEvent.change(screen.getByLabelText("Leaving on"), { target: { value: "2099-05-01" } });
+    expect((screen.getByLabelText("Home by") as HTMLInputElement).value).toBe("2099-05-15");
+    // Home the same day is a day trip, not a mistake; home before leaving is one.
+    fireEvent.change(screen.getByLabelText("Home by"), { target: { value: "2099-05-01" } });
+    expect(screen.getByTestId("when-note").textContent).toMatch(/^A day trip/);
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Home by"), { target: { value: "2099-04-30" } });
+    expect(screen.getByRole("alert").textContent).toMatch(/can't be before/);
+    fireEvent.change(screen.getByLabelText("Home by"), { target: { value: "2099-05-15" } });
     next();
     expect(screen.getByTestId("group-size").textContent).toBe("2");
     next();
+    // Comfort opens in the middle, priced for the place picked.
+    expect(screen.getByRole("heading", { name: "How comfortable?" })).toBeTruthy();
+    expect(screen.getAllByRole("slider")).toHaveLength(4);
+    const daily = screen.getByTestId("comfort-daily").textContent;
+    expect(daily).toMatch(/a day each in Japan/);
+    fireEvent.change(screen.getByLabelText("Where you sleep"), { target: { value: "5" } });
+    expect(screen.getByTestId("comfort-daily").textContent).not.toBe(daily);
+    next();
     expect(screen.getByTestId("welcome-sign-in").textContent).toBe("Account card");
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(screen.getByTestId("group-size")).toBeTruthy();
+    expect((screen.getByLabelText("Where you sleep") as HTMLInputElement).value).toBe("5");
+  });
+
+  it("starts the trip when the last question is answered, and says so only when it did", async () => {
+    const onAnswered = vi.fn(async (_: SignupDraft) => true);
+    page(onAnswered);
+    start();
+    next();
+    fireEvent.click(screen.getByRole("button", { name: "Japan" }));
+    for (let i = 0; i < 3; i++) next();
+    expect(onAnswered).not.toHaveBeenCalled();
+    // Looking at the last question doesn't ask for the trip; its button does.
+    expect(loadDraft()).toMatchObject({ style: { stay: 3 }, finished: false });
+    next();
+    expect(loadDraft()?.finished).toBe(true);
+    expect(onAnswered).toHaveBeenCalledOnce();
+    expect(onAnswered.mock.calls[0]![0]).toMatchObject({ places: [{ kind: "country", country: { iso: "JP" } }], travellers: 2, style: { stay: 3, food: 3, activities: 3, flight: 1 } });
+    expect(await screen.findByText(/drafting your route now/)).toBeTruthy();
+    // It couldn't be started this time: the promise is for after the account.
+    onAnswered.mockResolvedValueOnce(false);
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    next();
+    expect(await screen.findByText(/Create a free account and Gadaboo starts drafting/)).toBeTruthy();
   });
 
   it("switches between one stop and multi-city", () => {
@@ -183,5 +229,8 @@ describe("autofill", () => {
     expect(new Date(`${startDate}T12:00:00`).getDay()).toBe(6);
     expect(startDate >= "2027-02-16" && startDate <= "2027-02-22").toBe(true);
     expect(Math.round((Date.parse(latestReturn) - Date.parse(startDate)) / 864e5)).toBe(14);
+    // From a link that says how long the trip is, it is that long.
+    const linked = suggestedDates("2026-12-18", 4);
+    expect(Math.round((Date.parse(linked.latestReturn) - Date.parse(linked.startDate)) / 864e5)).toBe(4);
   });
 });

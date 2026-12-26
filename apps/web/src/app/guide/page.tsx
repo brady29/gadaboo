@@ -17,7 +17,7 @@ const SECTIONS: Section[] = [
       <>
         <ul className="list-disc space-y-1 pl-5">
           <li>
-            <b>New here</b>: on the welcome page, press <K>Draft our route</K>. Four questions, then a free account. Been here before? <K>Sign in</K> is in the menu at the top.
+            <b>New here</b>: on the welcome page, press <K>Draft our route</K>. Five questions, then a free account, and I start on the route while you make it. Been here before? <K>Sign in</K> is in the menu at the top.
           </li>
           <li>
             <b>Just looking</b>: <K>Sample trip</K>, in the same menu, opens a made-up sample trip, read-only, with no account. When you&apos;re ready, press{" "}
@@ -38,29 +38,29 @@ const SECTIONS: Section[] = [
     body: (
       <>
         <p>
-          On <K>My trips</K>, press <K>Plan a new trip</K> and I&apos;ll ask about the trip in five steps:
+          On <K>My trips</K>, press <K>Plan a new trip</K>. I&apos;ll ask five things, over a globe that flies your route as you pick it:
         </p>
         <ol className="list-decimal space-y-1 pl-5">
           <li>
-            <b>The trip</b>: a name, the start date, the latest you can be home, and where you fly from (for flight estimates).
+            <b>Based out of</b>: the airport you fly from, for flight estimates.
           </li>
           <li>
-            <b>Where</b>: cities you have in mind, or just a country and I&apos;ll choose the cities. Add what you&apos;re into, the pace, and any
-            must-dos on fixed dates (a festival, a match, a wedding).
+            <b>Where to</b>: one stop or several. Cities you have in mind, or just a country and I&apos;ll choose the cities.
           </li>
           <li>
-            <b>Group and budget</b>: slide to the group size; give a budget per person or for the group, or say it&apos;s flexible or you&apos;re
-            not sure yet.
+            <b>When</b>: the day you leave and the latest you can be home. Leave either empty and I&apos;ll pencil it in.
           </li>
           <li>
-            <b>Comfort</b>: flight cabin, where you sleep, what you eat and what you do. The box underneath shows what a day costs at those
-            levels.
+            <b>Who&apos;s coming</b>: how many of you there are.
           </li>
           <li>
-            <b>Review</b>: check it, then <K>Create trip and set it up</K>.
+            <b>Comfort</b>: flight cabin, where you sleep, what you eat and what you do, with what a day costs at those levels.
           </li>
         </ol>
-        <p>Only the first step is required: press <K>Skip to review</K> whenever you&apos;ve said enough.</p>
+        <p>
+          Only the place is required. Press <K>Draft our route</K> and I start planning. What you&apos;re into and your pace come from the taste quiz
+          on your own page, and a budget goes on the route&apos;s cost panel.
+        </p>
       </>
     ),
   },

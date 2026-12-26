@@ -151,7 +151,7 @@ export const endpoints = {
     createRoute: endpoint<{ body: CreateRouteBody; answer: RouteView }>()("POST", "/trips/:id/routes"),
     compare: endpoint<{ query: { a: string; b: string }; answer: CompareResult }>()("GET", "/compare"),
     setup: endpoint<{ answer: TripSetupStatus }>()("GET", "/trips/:id/setup"),
-    runSetup: endpoint<{ body: { answers?: TripSetupInput }; answer: TripSetupResult }>()("POST", "/trips/:id/setup"),
+    runSetup: endpoint<{ body: { answers?: TripSetupInput; modelOnly?: boolean }; answer: TripSetupResult }>()("POST", "/trips/:id/setup"),
     countries: endpoint<{ query: { q: string }; answer: { iso: string; name: string; cities: number }[] }>()("GET", "/countries"),
   },
   routes: {

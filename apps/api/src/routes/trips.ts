@@ -19,7 +19,7 @@ import { z } from "zod";
 import type { AppContext } from "../app";
 import type { AuthUser } from "../auth";
 import { namesFor } from "../demo";
-import { badRequest, inviteExpired, notFound, tripChanged } from "../errors";
+import { AppError, badRequest, inviteExpired, notFound, tripChanged } from "../errors";
 import { budgetPerPerson, draftRoute, tripShape } from "@gadaboo/rules";
 import { arriveModes } from "../services/leg-evidence";
 import { AiLimitError } from "../services/ai-budget";
@@ -150,12 +150,16 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
   /**
    * Plans the trip from its quiz: a route with nights, neighbourhoods to stay in, ideas to swipe on, flight
    * estimates and a budget check. The owner can send new answers to plan again (a second plan goes on a new route).
-   * 409 while another run is going.
+   * 409 while another run is going. `modelOnly` refuses (429) where it would fall back to the rules because the
+   * allowance is used: the web starts a trip that way before its maker has an account, whose own allowance is larger.
    */
   app.post("/trips/:id/setup", { config: { access: { trip: "owner" } } }, async (req) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const body = ctx.parse(z.object({ answers: tripSetupBody.optional() }), req.body);
+    const body = ctx.parse(z.object({ answers: tripSetupBody.optional(), modelOnly: z.boolean().optional() }), req.body);
+    // Turned away before anything is taken from the allowance: the setup page asks too when a plan started before
+    // sign-up is only just under way.
+    if ((await ctx.setup.status(id)).state === "running") throw new AppError(409, "conflict", "Trip setup is already running");
     // A plan by the Model is one setup from today's allowance (taken before the claim); the rules planner is free, so
     // once the allowance is used (or guests are paused) the trip is planned by the rules rather than not at all.
     let rulesBecause: string | null = null;
@@ -163,7 +167,7 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
       try {
         await ctx.ai.charge(user, "setup");
       } catch (error) {
-        if (!(error instanceof AiLimitError)) throw error;
+        if (!(error instanceof AiLimitError) || body.modelOnly) throw error;
         rulesBecause = error.message;
       }
     }

@@ -1,12 +1,13 @@
 import type { City } from "@gadaboo/contracts";
-import { addDays, type TripShape } from "@gadaboo/rules";
+import { addDays, normalizeStyle, type BudgetStyle, type TripShape } from "@gadaboo/rules";
 import { storage } from "./api";
 import type { HomePlace } from "./home-airports";
 
 /*
  * What someone told the welcome page on the way to an account: where they are based, where the group wants to go (and
- * whether that is one stop or several), when, and how many are going. It is kept on this device while they sign up (making an account can leave the page
- * and come back), and the new-trip form opens with it filled in. Nothing is sent anywhere until the trip is made.
+ * whether that is one stop or several), when, how many are going and how comfortably. It is kept on this device while
+ * they sign up (making an account can leave the page and come back). Nothing is sent anywhere until the trip is made,
+ * which is when they answer the last question (lib/early-trip), or once they have an account.
  */
 
 export interface DraftHome {
@@ -29,15 +30,22 @@ export interface SignupDraft {
   latestReturn: string;
   /** How many people are going; null when not answered. */
   travellers: number | null;
+  /** How comfortably they travel; null until the comfort step, the last question, has been opened. */
+  style: BudgetStyle | null;
+  /**
+   * Whether they pressed the last question's button, which asks for the trip. Opening the comfort step isn't enough,
+   * and changing an answer afterwards doesn't take it back.
+   */
+  finished: boolean;
   /** When it was last changed, in milliseconds. */
   savedAt: number;
 }
 
-export const EMPTY_DRAFT: SignupDraft = { home: null, places: [], shape: null, startDate: "", latestReturn: "", travellers: null, savedAt: 0 };
+export const EMPTY_DRAFT: SignupDraft = { home: null, places: [], shape: null, startDate: "", latestReturn: "", travellers: null, style: null, finished: false, savedAt: 0 };
 
 // Storage keys keep the app's first name on purpose (see the rename notes): the data on people's devices stays put.
 const KEY = "trippr.signup-draft";
-/** A draft older than this is someone else's afternoon: the form opens empty. */
+/** A draft older than this is someone else's afternoon: the questions open empty. */
 const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 export const MAX_PLACES = 8;
 export const MAX_TRAVELLERS = 20;
@@ -74,7 +82,8 @@ export function parseDraft(raw: string | null, now = Date.now()): SignupDraft | 
   const travellers = typeof v.travellers === "number" && Number.isInteger(v.travellers) && v.travellers >= 1 && v.travellers <= MAX_TRAVELLERS ? v.travellers : null;
   const shape = v.shape === "stay" || v.shape === "tour" ? v.shape : null;
   const places = Array.isArray(v.places) ? v.places.filter(isPlace).slice(0, shape === "stay" ? 1 : MAX_PLACES) : [];
-  const draft: SignupDraft = { home, places, shape, startDate, latestReturn, travellers, savedAt };
+  const style = v.style && typeof v.style === "object" ? normalizeStyle(v.style) : null;
+  const draft: SignupDraft = { home, places, shape, startDate, latestReturn, travellers, style, finished: v.finished === true, savedAt };
   return hasAnswers(draft) ? draft : null;
 }
 
@@ -112,10 +121,9 @@ export function autoPlanDates(draft: Pick<SignupDraft, "startDate" | "latestRetu
 }
 
 /**
- * Whether the welcome page's answers are enough for Gadaboo to make the first trip and start planning it straight
- * after sign-up, without the new-trip form: somewhere to go, and a start date that hasn't passed (with "home by", if
+ * Whether the answers are enough for Gadaboo to make the trip and plan it: somewhere to go, and a start date that hasn't passed (with "home by", if
  * given, on or after it). Dates left empty are pencilled in (autoPlanDates). `today` is the person's own date as an
- * ISO string. Anything less opens the form instead.
+ * ISO string.
  */
 export function canAutoPlan(draft: SignupDraft | null, today: string): draft is SignupDraft {
   if (!draft || !draft.places.length) return false;
@@ -124,7 +132,7 @@ export function canAutoPlan(draft: SignupDraft | null, today: string): draft is 
   return !latestReturn || latestReturn >= startDate;
 }
 
-/** "Japan and Lisbon trip": a name for the trip from where it goes, for the new-trip form to start with. */
+/** "Japan and Lisbon trip": a name for the trip from where it goes, so nobody has to name it. */
 export function draftTripName(draft: Pick<SignupDraft, "places">): string {
   const names = draft.places.map((p) => (p.kind === "city" ? p.city.name : p.country.name));
   if (!names.length) return "";

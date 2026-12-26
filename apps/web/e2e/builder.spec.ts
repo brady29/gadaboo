@@ -1,6 +1,7 @@
 import type { Area, Hotel, RouteView } from "@gadaboo/contracts";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { E2E_API_URL, E2E_OWNER_INVITE } from "../playwright.config";
+import { answerQuestions } from "./plan";
 
 /**
  * Slices 2 and 3 of the route builder, on a copy of Main: fixes on the stop
@@ -144,24 +145,15 @@ test("pace and the compact view", async ({ page }) => {
   await expect(card(page, "BJS")).not.toHaveAttribute("data-compact", "true");
 });
 
-test("trip setup drafts a route around the must-dos and checks the home-by date", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Plan a new trip" }).click();
-  await page.getByLabel("Trip name").fill("Kansai long weekend");
-  await page.getByLabel("Starts").fill("2027-04-01");
-  await page.getByLabel("Home by (optional)").fill("2027-04-08");
-  await page.getByRole("button", { name: "Next: Where" }).click();
-  await page.getByRole("button", { name: "Add a must-do" }).click();
-  const row = page.getByTestId("must-dos").locator("li").first();
-  await row.getByRole("combobox", { name: "City" }).fill("Kyoto");
-  await page.getByRole("option", { name: /Kyoto/ }).click();
-  await row.getByLabel("What").fill("Cherry blossoms at Maruyama");
-  await row.getByLabel("On", { exact: true }).fill("2027-04-03");
-  await page.getByRole("button", { name: "Skip to review" }).click();
-  // Without the planner, the must-dos alone draft the route.
-  await page.getByRole("checkbox", { name: /Let Gadaboo set it up/ }).uncheck();
-  await page.getByRole("button", { name: /^Create trip and draft a route/ }).click();
-  await expect(page).toHaveURL(/\/routes\//);
+test("a trip made with must-dos drafts a route around them and checks the home-by date", async ({ page, request }) => {
+  // Must-dos have no screen of their own when a trip is made; the API takes them (and an AI app can send them).
+  const made = await api<{ id: string; routeId: string }>(request, "post", "/trips", {
+    name: "Kansai long weekend",
+    startDate: "2027-04-01",
+    latestReturn: "2027-04-08",
+    mustDos: [{ cityCode: "UKY", title: "Cherry blossoms at Maruyama", from: "2027-04-03", to: "2027-04-03" }],
+  });
+  await page.goto(`/trips/${made.id}/routes/${made.routeId}`);
   const kyoto = page.locator('[data-testid="stop-card"][data-city="UKY"]');
   await expect(kyoto).toContainText("Cherry blossoms at Maruyama");
   await expect(kyoto.getByTestId("stop-nights")).toHaveText("7 nights");
@@ -173,43 +165,14 @@ test("trip setup drafts a route around the must-dos and checks the home-by date"
   await expect(issue).toHaveCount(0);
 });
 
-test("the new-trip quiz sets a trip up: route, stays, flights and a budget check", async ({ page }) => {
+test("a new trip is made on the globe and set up: route, stays, flights and an estimate", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Plan a new trip" }).click();
-  await page.getByLabel("Trip name").fill("Japan in spring");
-  await page.getByLabel("Starts").fill("2027-04-01");
-  await page.getByLabel("Home by (optional)").fill("2027-04-13");
-  await page.getByRole("combobox", { name: "Home city (optional)" }).fill("Hong Kong");
-  await page.getByRole("option", { name: /Hong Kong/ }).first().click();
-  await page.getByRole("button", { name: "Next: Where" }).click();
-
-  const where = page.getByRole("combobox", { name: "Places you want to go" });
-  // Enter picks the highlighted match once the list is there.
-  await where.fill("Tokyo");
-  await expect(page.getByRole("option", { name: /Tokyo/ }).first()).toBeVisible();
-  await where.press("Enter");
-  await where.fill("Kyoto");
-  await expect(page.getByRole("option", { name: /Kyoto/ }).first()).toBeVisible();
-  await where.press("Enter");
-  await expect(page.getByRole("list", { name: "Places picked" }).getByRole("listitem")).toHaveCount(2);
-  await page.getByRole("button", { name: "Food", exact: true }).click();
-  await page.getByRole("radio", { name: /Slow/ }).click();
-  await page.getByRole("button", { name: "Next: Group and budget" }).click();
-
-  await page.getByLabel("Group size").fill("3");
-  await expect(page.getByTestId("quiz-travellers-value")).toHaveText("3 people");
-  await page.getByRole("radio", { name: /We have a number/ }).click();
-  await page.getByRole("button", { name: "for the whole group" }).click();
-  await page.getByLabel("Or type it (CAD)").fill("9000");
-  await expect(page.getByText("$3,000 each")).toBeVisible();
-  await page.getByRole("button", { name: "Next: Comfort" }).click();
-
-  await page.getByLabel("Flights").fill("2");
-  await expect(page.getByTestId("quiz-flight-value")).toHaveText("Premium economy");
-  await expect(page.getByTestId("quiz-daily")).toContainText("a day per person");
-  await page.getByRole("button", { name: "Next: Review" }).click();
-  await expect(page.getByTestId("quiz-review")).toContainText("$9,000 for the group");
-  await page.getByRole("button", { name: "Create trip and set it up" }).click();
+  await page.getByRole("link", { name: "Plan a new trip" }).first().click();
+  await expect(page).toHaveURL(/\/new$/);
+  await answerQuestions(page, { home: "Hong Kong", places: ["Tokyo", "Kyoto"], start: "2027-04-01", homeBy: "2027-04-13", people: 3, comfort: { Flights: "2" } });
+  await expect(page.getByTestId("signup-comfort-flight-value")).toHaveText("Premium economy");
+  await expect(page.getByTestId("comfort-daily")).toContainText("a day each in Japan");
+  await page.getByRole("button", { name: "Draft our route" }).click();
 
   await expect(page).toHaveURL(/\/setup$/);
   const result = page.getByTestId("setup-result");

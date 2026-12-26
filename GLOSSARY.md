@@ -150,10 +150,10 @@ Writing a planned list of **Stops**, with their **Must-dos** planned on the righ
 ## Trip setup
 
 **Trip setup**:
-Turning the group's quiz answers into a first **Route**, plus **Areas** and **Ideas**.
+Turning the **Setup answers** into a first **Route**, plus **Areas** and **Ideas**.
 
 **Setup answers**:
-The five-step quiz plus the **Must-dos**, saved on the Trip.
+What the new trip's questions were answered with, the interests and pace from the maker's taste quiz, and any **Must-dos**, saved on the Trip.
 
 **Setup run**:
 One attempt at **Trip setup**, with one deadline. At most one runs per Trip.

@@ -13,7 +13,7 @@ const SEED_FILE = { accept: ["jpeg", "png", "webp", "heic", "pdf"] as const, max
 
 /**
  * Start a trip from a link or a screenshot (spec feature 5): a TikTok, an Instagram post, a screenshot of a list or a
- * PDF itinerary. Gadaboo reads it, then the new-trip wizard opens with the cities and places filled in. Someone who
+ * PDF itinerary. Gadaboo reads it, then the new trip's questions open with the cities filled in. Someone who
  * isn't signed in starts as a guest first.
  */
 
@@ -28,7 +28,7 @@ export function StartFromLinkButton({ className = "" }: { className?: string }) 
   );
 }
 
-/** A seed with something to start from goes to the wizard; one without says why and stays here. */
+/** A seed with something to start from goes to the questions; one without says why and stays here. */
 export const seedUsable = (seed: SeedResult) => seed.cities.length > 0 || seed.places.length > 0;
 
 export function SeedStartForm({ initial, onCancel, onRead }: { initial?: SeedSource; onCancel?: () => void; onRead?: () => void }) {
@@ -61,7 +61,7 @@ export function SeedStartForm({ initial, onCancel, onRead }: { initial?: SeedSou
       }
       saveSeed(seed);
       onRead?.();
-      router.push("/?seed=1");
+      router.push("/new?seed=1");
     } catch (e) {
       setError(e instanceof Error ? e.message : "That didn't work. Try again.");
     } finally {

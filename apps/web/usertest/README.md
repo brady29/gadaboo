@@ -52,7 +52,7 @@ In GitHub, **Actions → User test → Run workflow** runs it on any URL (or, wi
 | --- | --- | --- |
 | First visit, signed out: is there a way in on the first screen, the guide, the data page | `journeys/first-visit.journey.ts` | Anywhere |
 | Demo visitor: My trips, the route, a stop's activities, the map, booked, to book, activities, itinerary, today, back home | `journeys/demo-tour.journey.ts` | Anywhere |
-| First-time planner: sign in, the new-trip form, create, trip setup, the route and its cost, add a stop | `journeys/new-planner.journey.ts` | Local |
+| First-time planner: sign in, the new trip's questions, trip setup, the route and its cost, add a stop | `journeys/new-planner.journey.ts` | Local |
 | A friend opens an invite link on a phone, signed out, and joins | `journeys/invite-on-phone.journey.ts` | Local, phone only |
 
 ## What each step checks

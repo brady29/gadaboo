@@ -304,12 +304,41 @@ export function createMemberActions(ctx: MemberActionsContext) {
     return new MemberActionError(kindOf(e.status), oneSentence(e.message, e.details), e.details);
   }
 
-  async function as(member: Member): Promise<MemberSession> {
-    const editor: Editor = { id: member.id, isDemo: member.isDemo || member.id === DEMO_USER_ID };
-    const token = await ctx.auth.issue({ ...editor, name: member.name }, "10m");
+  /** The answers a Member gets when the work isn't theirs to do, or no longer is. */
+  const turnedAway = (status: number) => [401, 403, 404].includes(status);
+  const editorOf = (member: Member): Editor => ({ id: member.id, isDemo: member.isDemo || member.id === DEMO_USER_ID });
+
+  /**
+   * `successor` is for work that can outlive its Member: a guest who signs up part way through is deleted, and their
+   * trips go to the account. It is asked when the work is refused; given an account, the work is tried again as that
+   * account and so is everything after it. A refusal comes before anything is written, so nothing happens twice.
+   */
+  async function as(first: Member, options: { successor?: () => Promise<string | null> } = {}): Promise<MemberSession> {
+    let member = first;
+    const issue = (to: Member) => ctx.auth.issue({ ...editorOf(to), name: to.name }, "10m");
+    let token = await issue(member);
+    let handover: Promise<boolean> | null = null;
+    /** Whether someone else has taken over from the Member the work was refused for; the session is theirs from then on. */
+    async function succeeded(refused: string): Promise<boolean> {
+      // Another request of this session may have found out already.
+      if (member.id !== refused) return true;
+      // Requests refused together wait for one handover. The Member and their token change in the same step, so none
+      // of them is sent again as the account with the guest's token.
+      handover ??= (async () => {
+        const id = await options.successor?.();
+        if (!id || id === refused) return false;
+        const next: Member = { id, name: null };
+        const nextToken = await issue(next);
+        member = next;
+        token = nextToken;
+        return true;
+      })().finally(() => (handover = null));
+      return handover;
+    }
 
     /** One request to this API as the Member. A refusal becomes a MemberActionError with the route's message. */
     async function request<T>(method: Endpoint["method"], url: string, payload?: object): Promise<T> {
+      const as = member.id;
       const res = await ctx.inject({ method, url, ...(payload !== undefined ? { payload } : {}), headers: { authorization: `Bearer ${token}` } });
       let body: { error?: { code?: ErrorCode; message?: string; details?: unknown } } | undefined;
       try {
@@ -320,18 +349,25 @@ export function createMemberActions(ctx: MemberActionsContext) {
       if (res.statusCode < 400) return body as T;
       const error = body?.error ?? {};
       const message = error.message ?? `Request failed (${res.statusCode})`;
+      if (turnedAway(res.statusCode) && (await succeeded(as))) return request<T>(method, url, payload);
       if (res.statusCode >= 500) throw new AppError(res.statusCode, error.code ?? "internal", message, error.details);
       throw new MemberActionError(kindOf(res.statusCode), oneSentence(message, error.details), error.details);
     }
 
-    /** One Route write as the Member. A refusal becomes a MemberActionError with the module's message. */
-    async function apply(write: RouteWrite, version?: number): Promise<Applied> {
+    /** Work in `routeEdits` as the Member. A refusal becomes a MemberActionError with the module's message. */
+    async function direct<T>(route: string, work: (editor: Editor) => Promise<T>): Promise<T> {
+      const as = member.id;
       try {
-        return await ctx.routeEdits.apply(editor, write, version);
+        return await work(editorOf(member));
       } catch (e) {
-        throw failure(e, `route-write:${write.kind}`);
+        if (e instanceof AppError && turnedAway(e.status) && (await succeeded(as))) return direct(route, work);
+        throw failure(e, route);
       }
     }
+
+    /** One Route write as the Member. */
+    const apply = (write: RouteWrite, version?: number): Promise<Applied> =>
+      direct(`route-write:${write.kind}`, (editor) => ctx.routeEdits.apply(editor, write, version));
 
     /** One request to an endpoint from the table in contracts. The parameters and the query are encoded here. */
     async function send<E extends Endpoint>(endpoint: E & AnswersJson<E>, ...[args]: MayLeaveOut<JsonArgs<E>>): Promise<AnswerOf<E>> {
@@ -354,9 +390,8 @@ export function createMemberActions(ctx: MemberActionsContext) {
 
     async function route(routeId: string): Promise<RouteView> {
       try {
-        return await ctx.routeEdits.view(editor, routeId);
-      } catch (error) {
-        const e = failure(error, "route-view");
+        return await direct("route-view", (editor) => ctx.routeEdits.view(editor, routeId));
+      } catch (e) {
         if (e instanceof MemberActionError && e.kind === "not_found" && !(await repos.access.routeRole(routeId, member.id))) {
           throw new MemberActionError("gone", "That route was deleted.");
         }
@@ -366,8 +401,10 @@ export function createMemberActions(ctx: MemberActionsContext) {
 
     /** The route a stop is on. */
     async function routeOfStop(stopId: string): Promise<string> {
-      const row = await repos.access.stopRole(stopId, member.id);
+      const as = member.id;
+      const row = await repos.access.stopRole(stopId, as);
       if (!row?.routeId) throw stopGone();
+      if (!row.role && (await succeeded(as))) return routeOfStop(stopId);
       if (!row.role) throw new MemberActionError("not_found", "Stop not found");
       return row.routeId;
     }
@@ -406,7 +443,9 @@ export function createMemberActions(ctx: MemberActionsContext) {
     async function routeOfWrite(write: RouteWrite): Promise<string> {
       if ("routeId" in write) return write.routeId;
       if ("stopId" in write) return routeOfStop(write.stopId);
-      const row = await repos.explorer.legRole(write.legId, member.id);
+      const as = member.id;
+      const row = await repos.explorer.legRole(write.legId, as);
+      if (row?.routeId && !row.role && (await succeeded(as))) return routeOfWrite(write);
       if (!row?.routeId || !row.role) throw new MemberActionError("not_found", "Leg not found");
       return row.routeId;
     }
@@ -556,7 +595,9 @@ export function createMemberActions(ctx: MemberActionsContext) {
       });
 
     return {
-      member,
+      get member() {
+        return member;
+      },
       read,
       route,
       trip: (tripId) => send(endpoints.trips.get, { params: { id: tripId } }),

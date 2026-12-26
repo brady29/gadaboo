@@ -40,7 +40,8 @@ export function dbConfigFromEnv(env: NodeJS.ProcessEnv = process.env): DbConfig 
   return {
     DB_DIALECT: env.DB_DIALECT === "neo4j" ? "neo4j" : "falkordb",
     FALKORDB_URL: env.FALKORDB_URL ?? "redis://localhost:6379",
-    FALKORDB_GRAPH: env.FALKORDB_GRAPH ?? "trippr",
+    // Empty is the default too, as in config.ts. A graph named "" would be a new, empty one.
+    FALKORDB_GRAPH: env.FALKORDB_GRAPH || "trippr",
     NEO4J_URI: env.NEO4J_URI ?? "neo4j://localhost:7687",
     NEO4J_USER: env.NEO4J_USER ?? "neo4j",
     NEO4J_PASSWORD: env.NEO4J_PASSWORD ?? "",

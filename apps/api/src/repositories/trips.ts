@@ -38,6 +38,8 @@ export function tripsRepository(db: GraphClient) {
         budgetMode?: "set" | "flexible" | "unknown" | null;
         /** The quiz answers as JSON, when the trip was made with them. */
         setupAnswers?: string | null;
+        /** Set (to now) when a first route is laid out next: the trip isn't finished until moveDrafting clears it. */
+        draftingAt?: string | null;
       },
       /** Worked out from the request, when it says which one it is; the unique constraints then stop a second trip. */
       ids?: { id: string; routeId: string },
@@ -63,9 +65,20 @@ export function tripsRepository(db: GraphClient) {
         budgetPerPerson: input.budgetPerPerson ?? null,
         budgetMode: input.budgetMode ?? null,
         setupAnswers: input.setupAnswers ?? null,
+        draftingAt: input.draftingAt ?? null,
         now: nowIso(),
       });
       return { id, routeId };
+    },
+
+    /** When the trip's first route began being laid out; null when it is finished (or the trip is gone). */
+    async drafting(tripId: string): Promise<string | null> {
+      return (await db.query<{ at: string | null }>(q("trips/drafting"), { tripId }, read))[0]?.at ?? null;
+    },
+
+    /** Moves that mark from `was` to `next` (null: done). False when it is no longer `was`: the work is someone else's. */
+    async moveDrafting(tripId: string, was: string, next: string | null): Promise<boolean> {
+      return (await db.query(q("trips/drafting-move"), { tripId, was, next })).length > 0;
     },
 
     async get(tripId: string): Promise<TripRef | null> {

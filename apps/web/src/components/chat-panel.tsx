@@ -107,9 +107,11 @@ function Cards({ message, canApply, onMessage }: { message: ChatMessage; canAppl
                   ? "The plan changed since. Apply checks it again."
                   : p.status === "failed"
                     ? (p.note ?? "Couldn't apply it.")
-                    : asker
-                      ? `Suggested for ${asker}.`
-                      : "Suggested."}
+                    : p.note
+                      ? `Not yet: ${p.note}`
+                      : asker
+                        ? `Suggested for ${asker}.`
+                        : "Suggested."}
           </div>
           {(p.status === "open" || p.status === "stale") && canApply ? (
             <div className="mt-1.5 flex gap-2">

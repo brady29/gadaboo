@@ -879,12 +879,13 @@ export function markStale(turns: AssistantTurn[], versions: Map<string, number |
  * After the member applies a suggestion, other open suggestions made against
  * the same version of that route move to the new version: the only change in
  * between is the one they just applied, and the API still checks each one.
+ * Why one of them couldn't be applied before may no longer hold, so that goes.
  */
 export function advanceVersions(turns: AssistantTurn[], routeId: string, from: number, to: number): AssistantTurn[] {
   if (from === to) return turns;
   return turns.map((t) =>
     t.proposals?.some((p) => p.status === "open" && p.routeId === routeId && p.version === from)
-      ? { ...t, proposals: t.proposals.map((p) => (p.status === "open" && p.routeId === routeId && p.version === from ? { ...p, version: to } : p)) }
+      ? { ...t, proposals: t.proposals.map((p) => (p.status === "open" && p.routeId === routeId && p.version === from ? { ...p, version: to, note: null } : p)) }
       : t,
   );
 }

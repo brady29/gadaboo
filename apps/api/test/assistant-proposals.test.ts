@@ -174,7 +174,7 @@ describe("assistant suggested changes", () => {
     const history = memberAndModelText(lastRequest());
     expect(history).toContain(`[Suggested changes: "${p!.summary}" (open)]`);
 
-    // Applying it goes through PATCH /stops/:id as the editor.
+    // Applying it makes a Route write as the editor.
     const res = await apply(editor.api, p!.id);
     expect(res.status).toBe(200);
     expect(res.body.proposal).toMatchObject({ id: p!.id, status: "applied", target: { kind: "route", routeId: MAIN } });

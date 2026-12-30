@@ -69,6 +69,8 @@ export default tseslint.config(
       "no-restricted-syntax": [
         "error",
         { selector: `ImportExpression[source.value=/${WEB_API.replaceAll("/", "\\u002F")}/]`, message: USE_CALL },
+        // The same path written in backticks.
+        { selector: `ImportExpression[source.quasis.0.value.raw=/${WEB_API.replaceAll("/", "\\u002F")}/]`, message: USE_CALL },
       ],
     },
   },

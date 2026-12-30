@@ -412,7 +412,7 @@ export function createChat(ctx: ChatContext, deps: ChatDeps) {
         ...card,
         proposals: (card.proposals ?? []).map((p) => {
           if (p.id === proposalId) return p.status === "open" || p.status === "stale" ? next : p;
-          if (version !== null && p.status === "open" && p.routeId === proposal.routeId && p.version === proposal.version) return { ...p, version };
+          if (version !== null && p.status === "open" && p.routeId === proposal.routeId && p.version === proposal.version) return { ...p, version, note: null };
           return p;
         }),
       }));

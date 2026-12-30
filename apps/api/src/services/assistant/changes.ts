@@ -211,7 +211,7 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
     const fits = found.cards;
     const dropped = [...unread, ...found.dropped].sort((a, b) => a.n - b.n);
     const places = await lookUp(fits, facts.view, pc.question);
-    const made = fits.map(({ checked, needs, facts: from }): AssistantProposal => {
+    const made = fits.map(({ checked, needs, waits, facts: from }): AssistantProposal => {
       const place = places.get(checked);
       const change = checked.change.kind === "add_activity" && place ? { ...checked.change, place } : checked.change;
       return {
@@ -224,6 +224,7 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
         diff: diffFor(change, from),
         status: "open",
         note: null,
+        ...(waits ? { waits } : {}),
         change,
         ...(ask ? { ask } : {}),
       };
@@ -433,7 +434,8 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
 
   /**
    * Makes one open suggestion's change as `user`, recorded as a change set. A version conflict (the route changed
-   * since) gives it back stale; any other refusal gives it back failed with the API's message.
+   * since) gives it back stale; any other refusal gives it back failed with the API's message, or still open with it
+   * when the suggestion waits for another one: it works once that is applied.
    */
   async function applyOne(user: AuthUser, tripId: string, proposal: AssistantProposal, via: ChangeSetVia): Promise<{ result: AssistantProposal; outcome: Outcome | null }> {
     let result: AssistantProposal;
@@ -455,7 +457,7 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
       result =
         e.status === 409
           ? { ...proposal, status: "stale", note: e.message === "That route was deleted." ? e.message : PROPOSAL_STALE_MESSAGE }
-          : { ...proposal, status: "failed", note: e.message };
+          : { ...proposal, status: proposal.waits ? "open" : "failed", note: e.message };
     }
     return { result, outcome };
   }
@@ -472,7 +474,7 @@ export function createProposals(ctx: ProposalsContext, repo: AssistantRepository
     /**
      * Applies one of the member's open suggestions as them. A version conflict
      * (the route changed since) marks it stale; any other refusal marks it
-     * failed with the API's message.
+     * failed with the API's message (or leaves it open with that, see applyOne).
      */
     async apply(user: AuthUser, tripId: string, proposalId: string): Promise<AssistantProposal> {
       const proposal = findProposal(await repo.turns(user.id, tripId), proposalId);

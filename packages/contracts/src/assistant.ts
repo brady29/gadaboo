@@ -176,7 +176,7 @@ export const ASSISTANT_PROPOSAL_KINDS = [
 export type AssistantProposalKind = (typeof ASSISTANT_PROPOSAL_KINDS)[number];
 
 /**
- * open: waiting for Apply or Dismiss; applied / dismissed: done; stale: the
+ * open: waiting for Apply or Dismiss (with a note when Apply was too early: see `waits`); applied / dismissed: done; stale: the
  * route changed after it was suggested, so it must be asked for again;
  * failed: Apply ran and the API refused it (the note says why).
  */
@@ -274,8 +274,10 @@ export interface AssistantProposal {
    */
   diff?: AssistantDiff | null;
   status: AssistantProposalStatus;
-  /** Why it failed or went stale, or what applying did. */
+  /** Why it failed or went stale, what applying did, or why an open one can't be applied yet. */
   note?: string | null;
+  /** It can only be made once another card here is applied (`detail` says which). Applied too early, it stays open. */
+  waits?: boolean;
   change: AssistantChange;
   /** Set once applied: where the change can be seen. */
   target?: AssistantProposalTarget | null;

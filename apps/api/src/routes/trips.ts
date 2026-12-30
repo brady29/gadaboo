@@ -23,11 +23,15 @@ import { AppError, badRequest, inviteExpired, notFound, tripChanged } from "../e
 import { budgetPerPerson, draftRoute, tripShape } from "@gadaboo/rules";
 import { arriveModes } from "../services/leg-evidence";
 import { AiLimitError } from "../services/ai-budget";
-import { idFrom, newToken } from "../ids";
+import { idFrom, newToken, nowIso } from "../ids";
 import { buildRouteView, summarize } from "../services/route-view";
 import { checkGuestTripLimit } from "../services/guests/access";
 
 const idParams = z.object({ id: z.string().min(1) });
+
+/** A first route still being laid out after this long was left behind: the API instance doing it went away. */
+const DRAFTING_MS = 60_000;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
   const { repos, guards, config } = ctx;
@@ -51,8 +55,8 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
    * included.
    *
    * With a `requestId` it can be sent again without making a second trip: the trip's id is worked out from who asks,
-   * the request id and the trip asked for, so the same request finds the trip it made. One still being made here is
-   * waited for, so both hear the same answer.
+   * the request id and the trip asked for, so the same request finds the trip it made. One still being made, here or
+   * by another instance of the API, is waited for; one whose first route was left half laid out is finished.
    */
   app.post("/trips", { config: { access: "user" } }, async (req, reply) => {
     const user = ctx.user(req);
@@ -76,20 +80,74 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
 
   async function makeTripOnce(user: AuthUser, body: NewTrip, ids: { id: string; routeId: string }): Promise<MadeTrip> {
     const before = async (): Promise<MadeTrip | null> => {
-      if (!(await repos.trips.get(ids.id))) return null;
-      if (body.setup?.plan) return { ...ids, missed: [], setup: "ready" };
-      return { ...ids, missed: firstDraft(body).missed };
+      for (;;) {
+        if (!(await repos.trips.get(ids.id))) return null;
+        if (body.setup?.plan) return { ...ids, missed: [], setup: "ready" };
+        const since = await repos.trips.drafting(ids.id);
+        if (!since) return { ...ids, missed: firstDraft(body).missed };
+        if (Date.now() - Date.parse(since) < DRAFTING_MS) {
+          // Another instance is laying it out. If that fails, the trip goes and this request makes it.
+          await sleep(300);
+          continue;
+        }
+        const now = nowIso();
+        if (await repos.trips.moveDrafting(ids.id, since, now)) return finishTrip(user, body, ids, now);
+      }
     };
-    const made = await before();
-    if (made) return made;
-    try {
-      return await makeTrip(user, body, ids);
-    } catch (error) {
-      // Another instance of the API made it in between: the unique constraint stopped this one.
-      const other = error instanceof Error && /unique|constraint|already exists/i.test(error.message) ? await before() : null;
-      if (other) return other;
-      throw error;
+    for (let attempt = 0; ; attempt++) {
+      const made = await before();
+      if (made) return made;
+      try {
+        return await makeTrip(user, body, ids);
+      } catch (error) {
+        // Another instance of the API made it in between: the unique constraint stopped this one, so look again.
+        if (attempt === 0 && error instanceof Error && /unique|constraint|already exists/i.test(error.message)) continue;
+        throw error;
+      }
     }
+  }
+
+  /** Lays a new trip's first route out, as the owner through the app's own routes. */
+  async function layFirstRoute(user: AuthUser, body: NewTrip, routeId: string) {
+    const draft = firstDraft(body);
+    const modes = await arriveModes(
+      repos.travel,
+      draft.stops.map((s) => s.cityCode),
+      { date: body.startDate, travellers: body.travellers ?? 1, cabin: body.styleFlight ?? 1 },
+    );
+    const owner = await ctx.members.as({ id: user.id, name: user.name ?? null, isDemo: user.isDemo });
+    // A conflict is an error, not a half-drafted route.
+    const laid = await owner.layOut(
+      routeId,
+      { startDate: body.startDate, stops: draft.stops.map((s, i) => ({ cityCode: s.cityCode, nights: s.nights, arriveMode: modes[i], mustDos: s.mustDos })) },
+      "latest",
+    );
+    const failed = laid.mustDos.failed[0];
+    if (failed) throw failed.error;
+  }
+
+  /**
+   * Finishes a trip whose first route was left behind part way (the mark at `since` is ours now). The stops already in
+   * go back out first, so every stop and must-do is laid out from the start; ideas already added are found again. A
+   * route that is anything more than a beginning of that draft is one its owner has changed since: it stays as it is.
+   */
+  async function finishTrip(user: AuthUser, body: NewTrip, ids: { id: string; routeId: string }, since: string): Promise<MadeTrip> {
+    const draft = firstDraft(body);
+    const owner = await ctx.members.as({ id: user.id, name: user.name ?? null, isDemo: user.isDemo });
+    const { trip, stops } = await owner.route(ids.routeId);
+    const ours =
+      trip.startDate === body.startDate &&
+      stops.every((s, i) => {
+        const was = draft.stops[i];
+        if (s.city.code !== was?.cityCode || s.nights !== was.nights || s.legs.length || s.stays.length || s.notes) return false;
+        return s.planned.every((p) => was.mustDos.some((m) => m.title === p.title));
+      });
+    if (ours) {
+      for (const stop of [...stops].reverse()) await owner.removeStop(stop.id, "latest");
+      await layFirstRoute(user, body, ids.routeId);
+    }
+    await repos.trips.moveDrafting(ids.id, since, null);
+    return { ...ids, missed: draft.missed };
   }
 
   // A day trip is home the same day unless the group said otherwise.
@@ -105,6 +163,9 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
     if (body.homeCityCode && !homeCity) throw badRequest(`Unknown city ${body.homeCityCode}`);
     const setup = body.setup ?? null;
     const travellers = body.travellers ?? 1;
+    const draft = setup?.plan ? null : firstDraft(body);
+    // Only a request that can be sent again has anyone to read the mark.
+    const draftingAt = ids && draft?.stops.length ? nowIso() : null;
     const { id, routeId } = await repos.trips.create(user.id, {
       ...body,
       latestReturn: latestReturnOf(body),
@@ -113,26 +174,16 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
       budgetPerPerson: setup ? budgetPerPerson(setup.budget, travellers) : null,
       budgetMode: setup ? setup.budget.mode : null,
       setupAnswers: setup ? JSON.stringify({ ...setup, mustDos }) : null,
+      draftingAt,
     }, ids);
-    if (setup?.plan) return { id, routeId, missed: [], setup: "ready" };
-    const draft = firstDraft(body);
+    if (!draft) return { id, routeId, missed: [], setup: "ready" };
     if (draft.stops.length) {
       try {
-        const modes = await arriveModes(
-          repos.travel,
-          draft.stops.map((s) => s.cityCode),
-          { date: body.startDate, travellers, cabin: body.styleFlight ?? 1 },
-        );
-        // Laid out as the owner through Member actions; a conflict is an error, not a half-drafted route.
-        const owner = await ctx.members.as({ id: user.id, name: user.name ?? null, isDemo: user.isDemo });
-        const laid = await owner.layOut(
-          routeId,
-          { startDate: body.startDate, stops: draft.stops.map((s, i) => ({ cityCode: s.cityCode, nights: s.nights, arriveMode: modes[i], mustDos: s.mustDos })) },
-          "latest",
-        );
-        const failed = laid.mustDos.failed[0];
-        if (failed) throw failed.error;
+        await layFirstRoute(user, body, routeId);
+        if (draftingAt) await repos.trips.moveDrafting(id, draftingAt, null);
       } catch (error) {
+        // Another instance took it over, thinking this one gone: the trip is theirs to finish.
+        if (draftingAt && !(await repos.trips.moveDrafting(id, draftingAt, draftingAt).catch(() => true))) throw error;
         // The caller never hears of a trip whose first route failed, so nothing of it is kept.
         await repos.trips.remove(id).catch((err: unknown) => ctx.log.warn({ err, tripId: id }, "couldn't remove a new trip whose route failed"));
         throw error;

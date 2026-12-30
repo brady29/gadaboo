@@ -144,6 +144,8 @@ export interface CardCheck {
   facts: ProposalFacts;
   /** What else has to be applied for this one to work out as meant; null when it stands on its own. */
   needs: string | null;
+  /** It can't be made at all until that is applied. */
+  waits: boolean;
 }
 
 /**
@@ -162,7 +164,7 @@ export function checkCards(items: ChangeItem[], facts: ProposalFacts): { cards: 
     const own = alone.refused[0] ?? fault;
     const step = whole.faults.length ? undefined : whole.steps.find((s) => s.n === item.n);
     if (!own) {
-      cards.push({ n: item.n, checked: alone.steps[0]!.checked, facts, needs: null });
+      cards.push({ n: item.n, checked: alone.steps[0]!.checked, facts, needs: null, waits: false });
     } else if (!step) {
       dropped.push({ n: item.n, kind: item.proposal.kind, reason: own.reason });
     } else {
@@ -180,6 +182,7 @@ export function checkCards(items: ChangeItem[], facts: ProposalFacts): { cards: 
         needs: fault
           ? `On its own this moves ${offDates(fault.moved)}. Apply it together with ${what ?? "the other changes here"}.`
           : `Apply ${what ?? "the changes above it"} first.`,
+        waits: !fault,
       });
     }
   }

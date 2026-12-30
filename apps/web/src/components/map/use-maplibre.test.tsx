@@ -5,22 +5,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let webgl = true;
 vi.mock("./base", () => ({ webglAvailable: () => webgl }));
-const { useMapLibre } = await import("./use-maplibre");
+const { COME_BACK_MS, useMapLibre } = await import("./use-maplibre");
 
 /** A map that only remembers what was done to it, and fires what the test tells it to. */
 class FakeMap {
-  handlers = new Map<string, () => void>();
+  handlers = new Map<string, (() => void)[]>();
   removed = false;
   on(event: string, fn: () => void) {
-    this.handlers.set(event, fn);
+    this.handlers.set(event, [...(this.handlers.get(event) ?? []), fn]);
   }
   fire(event: string) {
-    act(() => this.handlers.get(event)?.());
+    act(() => this.handlers.get(event)?.forEach((fn) => fn()));
   }
   remove() {
     this.removed = true;
     // The real one gives its context up as it goes.
-    this.handlers.get("webglcontextlost")?.();
+    this.handlers.get("webglcontextlost")?.forEach((fn) => fn());
   }
 }
 
@@ -30,7 +30,7 @@ const draw = vi.fn();
 const unavailable = vi.fn();
 const pins: { on: FakeMap; removed: boolean }[] = [];
 
-function Host({ night = false, stops = 1, drawOn }: { night?: boolean; stops?: number; drawOn?: "load" }) {
+function Host({ night = false, stops = 1, drawOn }: { night?: boolean; stops?: number; drawOn?: "load" | "style.load" }) {
   const { container, map, drawn, setMarkers } = useMapLibre({
     night,
     make: () => {
@@ -55,6 +55,12 @@ function Host({ night = false, stops = 1, drawOn }: { night?: boolean; stops?: n
   }, [stops, map, drawn, setMarkers]);
   return <div ref={container} data-drawn={drawn} />;
 }
+/** Puts the page in the background, or back on screen. */
+function hide(hidden: boolean) {
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+}
+const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
 const showing = () => pins.filter((p) => !p.removed);
 
 beforeEach(() => {
@@ -65,7 +71,11 @@ beforeEach(() => {
   draw.mockReset();
   unavailable.mockReset();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  hide(false);
+});
 
 describe("a MapLibre map's life", () => {
   it("draws once the map has loaded, or at once when it needn't wait", () => {
@@ -90,10 +100,52 @@ describe("a MapLibre map's life", () => {
     expect(draw).not.toHaveBeenCalled();
   });
 
-  it("says when a map stops drawing", () => {
+  it("says when a map stops drawing and doesn't come back", () => {
+    vi.useFakeTimers();
     render(<Host />);
     maps[0]!.fire("webglcontextlost");
+    wait(COME_BACK_MS - 1);
+    expect(unavailable).not.toHaveBeenCalled();
+    wait(1);
     expect(unavailable.mock.calls).toEqual([["stopped"]]);
+  });
+
+  it("keeps a map that comes back, brings it up to date, and draws its layers only once", () => {
+    vi.useFakeTimers();
+    const view = render(<Host drawOn="style.load" />);
+    maps[0]!.fire("style.load");
+    expect(showing()).toHaveLength(1);
+    maps[0]!.fire("webglcontextlost");
+    // Nothing touches the map while it has no style; what changed meanwhile is put on it afterwards.
+    view.rerender(<Host drawOn="style.load" stops={3} />);
+    expect(showing()).toHaveLength(1);
+    maps[0]!.fire("style.load");
+    expect(showing()).toHaveLength(3);
+    wait(COME_BACK_MS * 2);
+    expect(unavailable).not.toHaveBeenCalled();
+    expect(draw).toHaveBeenCalledTimes(1);
+    expect(maps).toHaveLength(1);
+  });
+
+  it("gives a map in the background as long as it takes, and starts counting when the page is back", () => {
+    vi.useFakeTimers();
+    render(<Host />);
+    hide(true);
+    maps[0]!.fire("webglcontextlost");
+    wait(COME_BACK_MS * 10);
+    expect(unavailable).not.toHaveBeenCalled();
+    hide(false);
+    wait(COME_BACK_MS);
+    expect(unavailable.mock.calls).toEqual([["stopped"]]);
+  });
+
+  it("says nothing more about a map that was taken away while it was lost", () => {
+    vi.useFakeTimers();
+    const view = render(<Host />);
+    maps[0]!.fire("webglcontextlost");
+    view.unmount();
+    wait(COME_BACK_MS * 2);
+    expect(unavailable).not.toHaveBeenCalled();
   });
 
   it("starts again for a change of theme, with its markers, and doesn't call that a map that stopped", () => {

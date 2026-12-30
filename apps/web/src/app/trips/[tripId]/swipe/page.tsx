@@ -650,12 +650,14 @@ function Feed({ tripId, route }: { tripId: string; route: RouteView | undefined 
     vote.mutateAsync({ activityId: send.id, value: voteWay(send.value), strong: Math.abs(send.value) === 2 }).then(
       () => {
         onVotes({ type: "settled", id: send.id });
+        // A plain yes that was still on its way when must do was pressed isn't the vote the plan waits for.
+        if (send.value !== 2) return;
         afterVote.current.get(send.id)?.();
         afterVote.current.delete(send.id);
       },
       () => {
         // Refused (their must dos in this city, or their veto, are used up): nothing is planned either.
-        afterVote.current.delete(send.id);
+        if (send.value === 2) afterVote.current.delete(send.id);
         onVotes({ type: "failed", id: send.id });
       },
     );
@@ -663,6 +665,7 @@ function Feed({ tripId, route }: { tripId: string; route: RouteView | undefined 
   const castVote = (a: LibraryActivity, value: Vote) => onVotes({ type: "voted", id: a.id, value, saved: savedVote(a), send: !demo });
   const onVote = (a: LibraryActivity, pressed: 1 | -1) => {
     const value = toggleVote(myVote(a), pressed);
+    afterVote.current.delete(a.id);
     castVote(a, value);
     const { ups, downs } = tally(a, value);
     setSaid(value === 0 ? `Took back your vote on ${a.title}` : `Voted ${value === 1 ? "up" : "down"} ${a.title}. ${ups} up, ${downs} down`);

@@ -478,7 +478,7 @@ export function draftStop(stop: DayDraftStop, options: DraftOptions = {}, served
   // 3. Day trips the group said yes to, each on a full day with nothing on it yet.
   const freeDay = (i: DraftIdea) =>
     days.find((d) => d.frame.kind === "full" && !d.dayTrip && !d.slots.length && !d.loose.length && visitWindows(i, d.frame.date, d.frame.sun).intervals.length > 0);
-  const trips = stop.ideas.filter((i) => !placed.has(i.id) && !i.vetoed && !isFood(i) && isDayTrip(i) && net(i) >= 0);
+  const trips = stop.ideas.filter((i) => !placed.has(i.id) && !i.vetoed && !isFood(i) && isDayTrip(i) && (planned(i) || net(i) >= 0));
   for (const i of trips.filter((x) => yes.has(x.id) || planned(x)).sort((a, b) => worth(b) - worth(a))) {
     const d = freeDay(i);
     if (!d) {

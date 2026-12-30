@@ -227,6 +227,12 @@ describe("the day draft", () => {
     expect(no.leftOut).toMatchObject([{ activityId: "sintra", message: "You said no to this day trip." }]);
   });
 
+  it("gives a day trip someone planned its day whatever the votes, and says why when none is free", () => {
+    const sintra = idea("sintra", { ...at(28, 0), durationMin: 300, category: "castle_palace", ups: 1, downs: 2, fans: ["a"], plan: { day: null, startTime: null, durationMin: null, drafted: null } });
+    expect(ids(draftStop(stop({ ideas: [sintra] }), { fill: false }))).toContain("sintra");
+    expect(draftStop(stop({ nights: 1, ideas: [sintra] }), { fill: false }).leftOut).toMatchObject([{ activityId: "sintra", reason: "day_trip" }]);
+  });
+
   it("stays quick with a full city of ideas", () => {
     const ideas = Array.from({ length: 160 }, (_, i) =>
       i < 60 ? liked(`v${i}`, [`m${i % 6}`, `m${(i + 1) % 6}`], { ...at(Math.sin(i) * 3, Math.cos(i * 2) * 3), category: i % 5 ? "museum" : "restaurant" })

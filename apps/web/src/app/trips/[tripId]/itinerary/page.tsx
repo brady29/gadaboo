@@ -87,7 +87,11 @@ function DayHelp({ day, canEdit, plan, routeId, swap }: { day: ItineraryDay; can
             type="button"
             className="tap font-medium text-sky hover:underline"
             onClick={() => {
-              for (const t of shorter.times) plan.mutate({ stopId: stopId!, activityId: t.id, body: { startTime: t.startTime } });
+              // A day can hold plans of two stops (a few hours somewhere on the way), so each time goes to its own.
+              for (const t of shorter.times) {
+                const item = day.items.find((i) => i.activityId === t.id);
+                if (item) plan.mutate({ stopId: item.stopId, activityId: t.id, body: { startTime: t.startTime } });
+              }
             }}
           >
             Use the shortest way round

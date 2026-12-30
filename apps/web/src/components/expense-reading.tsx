@@ -133,22 +133,25 @@ export function StatementImport({ tripId, view, me, write, onClose }: { tripId: 
     setAdding(true);
     setError(null);
     let added = 0;
+    let queued = 0;
     for (const r of picked) {
       const { body } = check(r);
       if (!body) continue;
       try {
-        await write.create.mutateAsync(body);
-        added++;
+        if ((await write.create.mutateAsync(body)) === "queued") queued++;
+        else added++;
         // Gone from the list once it is in, so trying the rest again can't add it twice.
         setRows((list) => list?.filter((x) => x.ref !== r.ref) ?? null);
       } catch (e) {
-        setError(`${added ? `${added} added. ` : ""}"${r.title}" wasn't: ${errorText(e)}`);
+        setError(`${added ? `${added} added. ` : ""}${queued ? `${queued} saved on this device. ` : ""}"${r.title}" wasn't: ${errorText(e)}`);
         setAdding(false);
         return;
       }
     }
     setAdding(false);
-    toast(`${added} expense${added === 1 ? "" : "s"} added`, "ok");
+    const count = (n: number) => `${n} expense${n === 1 ? "" : "s"}`;
+    const waiting = `${count(queued)} saved on this device. I'll send ${queued === 1 ? "it" : "them"} when you're back online.`;
+    toast(queued ? `${added ? `${count(added)} added. ` : ""}${waiting}` : `${count(added)} added`, "ok");
     onClose();
   };
 

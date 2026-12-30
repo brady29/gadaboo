@@ -83,7 +83,11 @@ export function votesRepository(db: GraphClient) {
     },
     /** True for the one caller that ends this deadline. */
     async claimRound(tripId: string, endsAt: string, early: boolean): Promise<boolean> {
-      return (await db.query(q("votes/round-claim"), { tripId, endsAt, early, demoId: DEMO_USER_ID, now: nowIso() })).length > 0;
+      return (await db.query(q("votes/round-claim"), { tripId, endsAt, early, demoId: DEMO_USER_ID })).length > 0;
+    },
+    /** Remembers that the votes became days just now. */
+    async roundPlanned(tripId: string) {
+      await db.query(q("votes/round-planned"), { tripId, now: nowIso() });
     },
     async roundsDue(now: string): Promise<string[]> {
       return (await db.query<{ id: string }>(q("votes/rounds-due"), { now }, read)).map((r) => r.id);

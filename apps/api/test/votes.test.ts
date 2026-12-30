@@ -278,6 +278,15 @@ describe("voting deadlines", () => {
     await owner.api.del(`/routes/${MAIN}/day-draft`);
   });
 
+  it("doesn't say days were planned when nobody voted", async () => {
+    const trip = (await owner.api.post<{ id: string }>("/trips", { name: "No votes", startDate: "2027-09-01" })).body.id;
+    await owner.api.post(`/trips/${trip}/votes/round`, {});
+    const view = (await owner.api.put<VotesView>(`/trips/${trip}/votes/done`, { done: true })).body;
+    expect(view.round).toBeNull();
+    expect(view.plannedAt).toBeNull();
+    await owner.api.del(`/trips/${trip}`);
+  });
+
   it("ends a passed deadline from the daily job", async () => {
     await owner.api.post(`/trips/${TRIP}/votes/round`, { hours: 1 });
     await h.db.query("MATCH (t:Trip {id: $id}) SET t.voteEndsAt = '2020-01-01T00:00:00.000Z'", { id: TRIP });

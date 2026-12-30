@@ -46,6 +46,7 @@ export function createVoteRounds({ repos, drafts, notices, notify, log }: VoteRo
         }
       }
     }
+    if (drafted) await repos.votes.roundPlanned(tripId).catch((err: unknown) => log.warn({ err, tripId }, "vote round: couldn't note that the days are planned"));
     notify?.(tripId, drafted ? routeId : null);
     await Promise.all(
       progress.map((m) =>

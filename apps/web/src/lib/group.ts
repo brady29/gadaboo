@@ -38,9 +38,9 @@ export function useVoteDone(tripId: string) {
     onSuccess: (view) => {
       const before = qc.getQueryData<VotesView>(keys.votes(tripId));
       qc.setQueryData(keys.votes(tripId), view);
-      // The last one done ends the vote, and the days are in the plan already.
+      // The last one done ends the vote, and the days are in the plan already, unless there were no votes to plan from.
       if (before?.round && !view.round) {
-        toast("Everyone has voted. I turned the votes into days.", "ok");
+        toast(view.plannedAt !== before.plannedAt ? "Everyone has voted. I turned the votes into days." : "Voting is over, and no days were planned from it.", "ok");
         refreshAfter(qc, { kind: "plans", tripId });
       }
     },

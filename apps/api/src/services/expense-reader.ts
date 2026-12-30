@@ -1,6 +1,6 @@
 import type { ReceiptReading, StatementReading, StatementRow } from "@gadaboo/contracts";
 import { MAX_STATEMENT_ROWS } from "@gadaboo/contracts";
-import { CURRENCIES, decimalsOf, EXPENSE_CATEGORIES, isIsoDate, withoutCardNumbers, type ExpenseCategory } from "@gadaboo/rules";
+import { addDays, CURRENCIES, decimalsOf, EXPENSE_CATEGORIES, isIsoDate, withoutCardNumbers, type ExpenseCategory } from "@gadaboo/rules";
 import { z } from "zod/v4";
 import { ModelError, type Attachment, type Model } from "../ai";
 
@@ -70,7 +70,7 @@ const knownCurrency = (code: string | null | undefined) => {
   return c && c in CURRENCIES ? c : null;
 };
 /** A real date no later than tomorrow (time zones); a misread year is worse than none. */
-const knownDate = (date: string | null, today: string) => (date && isIsoDate(date) && date <= today.slice(0, 4) + "-12-31" ? date : null);
+const knownDate = (date: string | null, today: string) => (date && isIsoDate(date) && date <= addDays(today, 1) ? date : null);
 const clean = (text: string | null | undefined, max: number) => withoutCardNumbers(text ?? "").slice(0, max).trim();
 
 export function checkStatement(raw: z.infer<typeof statementSchema>, ctx: { today: string; currency: string }) {

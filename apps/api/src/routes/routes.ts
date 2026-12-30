@@ -122,10 +122,11 @@ export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
   const filename = (v: RouteView, ext: string) =>
     `${`${v.trip.name}-${v.route.name}`.replace(/[^\w-]+/g, "-").toLowerCase()}.${ext}`;
 
+  // An export is passed on to others, so it carries the plain entry rules and not those for one person's passport.
   app.get("/routes/:id/export.txt", { config: { access: { own: "route view" } } }, async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const v = await ctx.routeEdits.view(user, id);
+    const v = await ctx.routeEdits.view({ ...user, inProcess: true }, id);
     reply
       .header("content-type", "text/plain; charset=utf-8")
       .header("content-disposition", `attachment; filename="${filename(v, "txt")}"`);
@@ -135,7 +136,7 @@ export function routeRoutes(app: FastifyInstance, ctx: AppContext) {
   app.get("/routes/:id/export.ics", { config: { access: { own: "route view" } } }, async (req, reply) => {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
-    const v = await ctx.routeEdits.view(user, id);
+    const v = await ctx.routeEdits.view({ ...user, inProcess: true }, id);
     reply
       .header("content-type", "text/calendar; charset=utf-8")
       .header("content-disposition", `attachment; filename="${filename(v, "ics")}"`);

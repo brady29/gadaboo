@@ -11,5 +11,4 @@ WHERE m.votesDoneAt IS NULL AND u.id <> $demoId
 WITH t, count(m) AS waiting
 WHERE $early = false OR waiting = 0
 REMOVE t.voteEndsAt
-SET t.votePlannedAt = $now
 RETURN t.id AS id

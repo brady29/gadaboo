@@ -418,11 +418,13 @@ model request is counted for spend.
 | Member | 60 agent turns, 6 setups, 40 inbox or seed reads, 40 camera reads | `AI_MEMBER_AGENT_TURNS` (or the old `ASSISTANT_DAILY_LIMIT`), `AI_MEMBER_SETUPS`, `AI_MEMBER_READS`, `AI_MEMBER_CAMERA` |
 | Guest | 15 agent turns, 2 setups, 5 reads, 10 camera reads | `AI_GUEST_*` |
 | Each address | 3 new guest accounts | `AI_GUESTS_PER_IP` |
-| Everyone | `AI_DAILY_BUDGET_USD` (15) | Past 80%, guests are paused. Past 100%, senders who aren't members are paused too. Members are never stopped by it |
+| Everyone | `AI_DAILY_BUDGET_USD` (15) | Past 80%, guests are paused. Past 100%, senders who aren't members are paused too. Members keep their allowances, and only the taste quiz's persona line falls back to the plain one |
 
 The day's budget is not a hard cap. Members keep their daily allowances past 100%, so a day can cost more than
-`AI_DAILY_BUDGET_USD`. The deploy passes `AI_DAILY_BUDGET_USD` and `ASSISTANT_DAILY_LIMIT`. It doesn't pass the
-`AI_MEMBER_*` settings, the `AI_GUEST_*` settings or `AI_GUESTS_PER_IP`, so in production those stay at their defaults.
+`AI_DAILY_BUDGET_USD`. The one thing members lose past 100% is the taste quiz's written persona line, which falls back
+to the plain one. The deploy passes `AI_DAILY_BUDGET_USD` and `ASSISTANT_DAILY_LIMIT`, which sets members' agent turns
+in production because `AI_MEMBER_AGENT_TURNS` isn't passed. It doesn't pass `AI_MEMBER_SETUPS`, `AI_MEMBER_READS`,
+`AI_MEMBER_CAMERA`, the `AI_GUEST_*` settings or `AI_GUESTS_PER_IP` either, so those stay at their defaults.
 
 - **What people see.** Over an allowance the API answers 429 with `code: "ai_limit"` (details: kind, limit,
   seconds until midnight UTC) and a `retry-after` header. A paused guest or outside sender gets `code: "ai_busy"`.
@@ -948,7 +950,7 @@ lists every variable.
 | `AI_PROVIDER` | `AI_PROVIDER` | `gemini` or `anthropic` (section 9) |
 | `ANTHROPIC_API_KEY` (a secret) | `ANTHROPIC_API_KEY_SECRET_NAME` | The key for Claude (section 9) |
 | `CLAUDE_MODEL` | `CLAUDE_MODEL` | The Claude model (section 9) |
-| `AI_DAILY_BUDGET_USD` | `AI_DAILY_BUDGET_USD` | US dollars a day, 15 by default. Guests are paused past 80%, and members are never stopped by it (section 9) |
+| `AI_DAILY_BUDGET_USD` | `AI_DAILY_BUDGET_USD` | US dollars a day, 15 by default. Guests are paused past 80%, and members keep their allowances past 100% (section 9) |
 | `AGENT_DIRECT_CHANGES` | `AGENT_DIRECT_CHANGES` | `off` makes every change by the agent a card to apply |
 | `SEED` | `SEED` | `off` stops starting a trip from a link or a screenshot (section 17) |
 | `INBOX_LOOKUP` | `INBOX_LOOKUP` | `off` stops looking up the place behind each inbox link |

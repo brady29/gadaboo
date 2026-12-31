@@ -630,7 +630,9 @@ To turn it off, clear the variable and deploy again.
   two trips. On every start with `DB_AUTO_MIGRATE`, `services/shares/split.ts` gives each such trip its own copy:
   the trip made first keeps the place, and the others' plans, guide mentions, bookings and their own members'
   votes, saves and comments move to their copies. It logs "places two trips held were split" with the counts, and
-  does nothing once there are none.
+  does nothing once there are none. Until a place is split (with `DB_AUTO_MIGRATE` off it never is), it belongs
+  to the trip made first: that trip's members reach it, and the other trip's members get 404 on it, as they
+  always did on FalkorDB.
 - **The demo share.** With `SHARES=on`, `DB_AUTO_SEED` (on start) or `pnpm db:seed` copies the demo trip's
   current route into a trip owned by a "Gadaboo" account and shares it, listed, names hidden. It is made once
   (`Share {demo: true}`): delete that node to make it again. The demo login is unchanged.

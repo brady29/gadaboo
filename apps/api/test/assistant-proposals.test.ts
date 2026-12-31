@@ -174,7 +174,7 @@ describe("assistant suggested changes", () => {
     const history = memberAndModelText(lastRequest());
     expect(history).toContain(`[Suggested changes: "${p!.summary}" (open)]`);
 
-    // Applying it goes through PATCH /stops/:id as the editor.
+    // Applying it makes a Route write as the editor.
     const res = await apply(editor.api, p!.id);
     expect(res.status).toBe(200);
     expect(res.body.proposal).toMatchObject({ id: p!.id, status: "applied", target: { kind: "route", routeId: MAIN } });
@@ -186,7 +186,7 @@ describe("assistant suggested changes", () => {
     expect(stopIn(await route(), "SEL").nights).toBe(seoul.nights + 1);
   });
 
-  it("applies each kind through the normal API, and applying one keeps its siblings open", async () => {
+  it("applies each kind as a Route write, and applying one keeps its siblings open", async () => {
     const before = await route();
     const seoul = stopIn(before, "SEL");
     const wuhan = stopIn(before, "WUH");

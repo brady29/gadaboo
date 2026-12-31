@@ -114,15 +114,11 @@ export function sharesRepository(db: GraphClient) {
 
     // --- copying a shared route into a new trip ---
 
-    async catalogueIds(ids: string[]): Promise<Set<string>> {
-      if (!ids.length) return new Set();
-      const rows = await db.query<{ id: string; catalogue: boolean }>(q("shares/activity-kinds"), { ids }, read);
-      return new Set(rows.filter((r) => r.catalogue === true).map((r) => String(r.id)));
-    },
     async copyStops(routeId: string, name: string, stops: { id: string; order: number; cityCode: string; nights: number; arriveMode: string }[]) {
       await db.query(q("shares/copy-stops"), { routeId, name, stops });
     },
-    async copyIdeas(tripId: string, userId: string, ideas: { id: string; fromId: string; when: string | null }[]) {
+    /** Copies ideas into a trip as its own. Without a `userId`, each copy keeps who added the idea it was copied from. */
+    async copyIdeas(tripId: string, userId: string | null, ideas: { id: string; fromId: string; when: string | null }[]) {
       if (ideas.length) await db.query(q("shares/copy-ideas"), { tripId, userId, ideas, now: nowIso() });
     },
     async copyPlans(tripId: string, plans: { stopId: string; activityId: string; day: number | null; startTime: string | null; durationMin: number | null }[]) {
@@ -135,6 +131,43 @@ export function sharesRepository(db: GraphClient) {
     },
     async copyAreas(tripId: string, userId: string, areas: { id: string; fromId: string }[]) {
       if (areas.length) await db.query(q("shares/copy-areas"), { tripId, userId, areas, now: nowIso() });
+    },
+
+    // --- giving each trip its own copy of a place two trips held (services/shares/split.ts) ---
+
+    /** Places more than one trip holds, each with its trips: the trip made first leads, and keeps the place. */
+    async heldTwice(): Promise<{ id: string; when: string | null; hidden: boolean; tripIds: string[] }[]> {
+      const rows = await db.query<{ id: string; when: string | null; hidden: boolean; tripId: string; createdAt: string | null }>(q("shares/held-twice"), {}, read);
+      const places = new Map<string, { id: string; when: string | null; hidden: boolean; trips: { id: string; createdAt: string }[] }>();
+      for (const r of rows) {
+        const id = String(r.id);
+        const place = places.get(id) ?? { id, when: str(r.when), hidden: r.hidden === true, trips: [] };
+        place.trips.push({ id: String(r.tripId), createdAt: str(r.createdAt) ?? "" });
+        places.set(id, place);
+      }
+      // The same order on both databases: by when the trip was made (a trip with no date is from before dates), then id.
+      const byAge = (a: { id: string; createdAt: string }, b: { id: string; createdAt: string }) =>
+        a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+      return [...places.values()]
+        .sort((a, b) => (a.id < b.id ? -1 : 1))
+        .map((p) => ({ id: p.id, when: p.when, hidden: p.hidden, tripIds: p.trips.sort(byAge).map((t) => t.id) }));
+    },
+    /**
+     * Moves what one trip hung on a place it shared to the trip's own copy: its plans, guide mentions and bookings, and
+     * the votes, saves and comments of its people who are not also in `homeId`, the trip that keeps the place.
+     */
+    async moveToCopy(move: { fromId: string; toId: string; tripId: string; homeId: string }) {
+      const theTrips = { fromId: move.fromId, toId: move.toId, tripId: move.tripId };
+      await db.query(q("shares/split-plans"), theTrips);
+      await db.query(q("shares/split-mentions"), theTrips);
+      await db.query(q("shares/split-bookings"), theTrips);
+      await db.query(q("shares/split-votes"), move);
+      await db.query(q("shares/split-saves"), move);
+      await db.query(q("shares/split-comments"), move);
+    },
+    /** Takes a place out of a trip that shared it. The place itself, and every other trip's hold on it, stays. */
+    async letGo(fromId: string, tripId: string) {
+      await db.query(q("shares/split-unlink"), { fromId, tripId });
     },
   };
 }

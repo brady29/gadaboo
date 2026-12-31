@@ -14,9 +14,10 @@ export function shiftWhen(when: When | null | undefined, days: number): When | n
 
 /**
  * Copy a shared route into a new trip owned by `userId`, starting on `startDate` (feature 13). It takes the stops,
- * nights and arrive modes, the planned activities (planned on the same day of each stop, with fixed dates moved to
- * fit) and the areas to stay in. It never takes tickets, hotels or bookings, votes, comments, members, expenses,
- * notes or prices: the copy starts as an unbooked plan, and its checks and estimate are worked out as for any trip.
+ * nights and arrive modes, the planned activities (each copied as the new trip's own idea, planned on the same day of
+ * each stop, with fixed dates moved to fit) and the areas to stay in. It never takes tickets, hotels or bookings,
+ * votes, comments, members, expenses, notes or prices: the copy starts as an unbooked plan, and its checks and
+ * estimate are worked out as for any trip.
  */
 export async function copyRouteToNewTrip(
   repos: Repositories,
@@ -44,21 +45,20 @@ export async function copyRouteToNewTrip(
     stops.map((s) => ({ id: s.id, order: s.order, cityCode: s.from.city.code, nights: s.from.nights, arriveMode: s.from.arriveMode })),
   );
 
-  // Catalogue places are shared by every trip and simply join this one; the group's own ideas are copied, once each.
+  // Every planned idea is copied, once each, catalogue places too: the new trip gets its own, so nothing one group
+  // does to an idea (a vote, a comment, an edit, a delete) reaches another trip.
   const shift = daysBetween(t.startDate, input.startDate);
   const planned = stops.flatMap((s) => s.from.planned.map((p) => ({ stopId: s.id, p })));
-  const catalogue = await repos.shares.catalogueIds([...new Set(planned.map((x) => x.p.id))]);
   const copies = new Map<string, { id: string; fromId: string; when: string | null }>();
   for (const { p } of planned) {
-    if (catalogue.has(p.id) || copies.has(p.id)) continue;
-    copies.set(p.id, { id: newId("act"), fromId: p.id, when: toJson(shiftWhen(p.when, shift)) });
+    if (!copies.has(p.id)) copies.set(p.id, { id: newId("act"), fromId: p.id, when: toJson(shiftWhen(p.when, shift)) });
   }
   await repos.shares.copyIdeas(tripId, input.userId, [...copies.values()]);
   await repos.shares.copyPlans(
     tripId,
     planned.map(({ stopId, p }) => ({
       stopId,
-      activityId: copies.get(p.id)?.id ?? p.id,
+      activityId: copies.get(p.id)!.id,
       day: p.day ?? null,
       startTime: p.startTime ?? null,
       durationMin: p.durationMin ?? null,

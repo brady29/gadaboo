@@ -138,7 +138,7 @@ beforeAll(async () => {
   await owner.api.put(`/activities/${skyId}/vote`, { value: 1 });
   await editor.api.post(`/activities/${skyId}/comments`, { text: SECRETS.comment });
 
-  // A catalogue place planned in Chiang Mai: catalogue places are shared between trips, so a copy plans the same one.
+  // A catalogue place planned in Chiang Mai: a copy gets its own copy of it, with the catalogue's listed price.
   await h.db.query("MATCH (a:Activity {id: 'act-cnx-doi-suthep'}) SET a.catalogue = true, a.listed = true");
   // A cover photo on Seoul, with a field that isn't part of a cover.
   const cover = {
@@ -331,9 +331,9 @@ describe("copy to my trips", () => {
     // The seeded ideas come along too, each planned at its stop.
     const main = (await owner.api.get<RouteView>(`/routes/${MAIN}`)).body;
     expect(view.stops.map((s) => s.planned.map((p) => p.title).sort())).toEqual(main.stops.map((s) => s.planned.map((p) => p.title).sort()));
-    // The catalogue place is the same place, now in the copier's library too; the original's ideas are untouched.
+    // The catalogue place is copied too, under an id of its own (test/shared-place.test.ts); the original's ideas are untouched.
     const chiangMai = view.stops.find((s) => s.city.code === "CNX")!;
-    expect(chiangMai.planned.map((p) => p.id)).toContain("act-cnx-doi-suthep");
+    expect(chiangMai.planned.map((p) => p.id)).not.toContain("act-cnx-doi-suthep");
     const original = (await owner.api.get<LibraryActivity[]>(`/trips/${TRIP}/activities`)).body.find((a) => a.id === skyId);
     expect(original).toMatchObject({ costCad: 4321, url: SECRETS.url, votes: 1, commentCount: 1 });
   });

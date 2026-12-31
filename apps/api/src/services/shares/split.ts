@@ -15,7 +15,7 @@ import { createRepositories } from "../../repositories";
  * other trips.
  *
  * Safe to run on every start, and again after a start that stopped half way: the copy's id comes from the place and
- * the trip, every move is harmless to repeat, and the place leaves the trip last.
+ * the trip, every move is harmless to repeat, and the place leaves the trip only once its things have moved.
  */
 export async function splitSharedPlaces(db: GraphClient): Promise<{ places: number; copies: number }> {
   const repos = createRepositories(db);
@@ -27,10 +27,14 @@ export async function splitSharedPlaces(db: GraphClient): Promise<{ places: numb
       if (!place.hidden) {
         const toId = idFrom("act", "split", place.id, tripId);
         if (!(await repos.ideas.existing([toId])).has(toId)) await repos.shares.copyIdeas(tripId, null, [{ id: toId, fromId: place.id, when: place.when }]);
-        await repos.shares.moveToCopy({ fromId: place.id, toId, tripId, homeId: homeId! });
+        const move = { fromId: place.id, toId, tripId, homeId: homeId! };
+        await repos.shares.moveToCopy(move);
+        await repos.shares.letGo(place.id, tripId);
+        // Once more: the API this one replaces still serves while this runs, and a request can hang something on the
+        // place between a move and the moment it leaves the trip.
+        await repos.shares.moveToCopy(move);
         copies++;
-      }
-      await repos.shares.letGo(place.id, tripId);
+      } else await repos.shares.letGo(place.id, tripId);
     }
   }
   return { places: held.length, copies };

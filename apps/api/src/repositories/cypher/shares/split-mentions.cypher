@@ -7,6 +7,10 @@ REMOVE src._lock
 WITH src
 MATCH (g:Guide)-[:FOR]->(:Trip {id: $tripId})
 MATCH (g)-[old:MENTIONS]->(src)
+// The guide's text is read and written back: lock the guide too, so its author's save at the same moment is not lost.
+SET g._lock = true
+REMOVE g._lock
+WITH g, old
 MATCH (a:Activity {id: $toId})
 MERGE (g)-[:MENTIONS]->(a)
 SET g.bodyMd = replace(g.bodyMd, '(idea:' + $fromId + ')', '(idea:' + $toId + ')')

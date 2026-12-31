@@ -4,4 +4,4 @@ MATCH (a:Activity)-[:FOR]->(t:Trip)
 WITH a, count(DISTINCT t) AS trips
 WHERE trips > 1
 MATCH (a)-[:FOR]->(t:Trip)
-RETURN a.id AS id, a.when AS when, coalesce(a.hidden, false) AS hidden, t.id AS tripId, t.createdAt AS createdAt
+RETURN DISTINCT a.id AS id, a.when AS when, coalesce(a.hidden, false) AS hidden, t.id AS tripId, t.createdAt AS createdAt

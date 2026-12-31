@@ -383,3 +383,18 @@ describe("a model or size change", () => {
     expect(log.join("\n")).toMatch(/skipped embeddings 2026-11-26/);
   });
 });
+
+describe("dropping everything", () => {
+  // Last in the file: it empties the database. A local Neo4j is one database for every run, so an index left behind
+  // would keep its size and refuse the next run's vectors.
+  it("takes the vector index too, so a new one can have another size", async () => {
+    const repos = createRepositories(h.db);
+    await repos.search.dropVectorIndex();
+    await repos.search.ensureVectorIndex(16);
+    await repos.search.awaitVectorIndex();
+    await h.db.dropAll();
+    await repos.search.ensureVectorIndex(DIMS);
+    await repos.search.awaitVectorIndex();
+    expect(await repos.search.nearest(fakeVector("garden", DIMS), 1)).toEqual([]);
+  });
+});

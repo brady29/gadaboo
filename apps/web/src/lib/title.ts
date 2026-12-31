@@ -3,9 +3,10 @@
 import { useEffect } from "react";
 
 /**
- * The words in the browser tab: "Main route · Sample trip · Gadaboo". Every screen is drawn in the browser, so the
- * server can only ever say "Gadaboo"; without this, each tab, bookmark and history entry reads the same, and a
- * screen reader announces nothing new when the page changes.
+ * The words in the browser tab: "Main route · Sample trip · Gadaboo". Screens of a trip are drawn in the browser, so
+ * the server can only say "Gadaboo" for them; without this, each tab, bookmark and history entry reads the same, and a
+ * screen reader announces nothing new when the page changes. Public pages also have a title from the server
+ * (lib/public/metadata.ts), in the same words.
  */
 export function pageTitle(...parts: (string | null | undefined | false)[]): string {
   const said = parts.filter((p): p is string => Boolean(p && p.trim()));
@@ -19,12 +20,10 @@ export function usePageTitle(...parts: (string | null | undefined | false)[]) {
       if (document.title !== title) document.title = title;
     };
     apply();
-    // Belt and braces: if anything rewrites the <title> (a re-render of the page's head), put ours back for as
-    // long as this screen is the one showing.
-    const element = document.querySelector("title");
-    if (!element) return;
+    // The framework renders the server's title into the head when a page opens, sometimes after this runs and
+    // sometimes as a new <title> element, so watch the whole head and put ours back while this screen is showing.
     const watch = new MutationObserver(apply);
-    watch.observe(element, { childList: true, characterData: true, subtree: true });
+    watch.observe(document.head, { childList: true, characterData: true, subtree: true });
     return () => watch.disconnect();
   }, [title]);
 }

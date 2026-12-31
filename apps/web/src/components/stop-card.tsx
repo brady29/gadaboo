@@ -15,6 +15,7 @@ import { Flaps } from "./shell";
 import { DownIcon, GripIcon, LockIcon, MinusIcon, ModeIcon, PlusIcon, StarIcon, ThumbUpIcon, UpIcon, XIcon } from "./icons";
 import type { LikedIdea } from "@/lib/liked";
 import { CityGuideBadge } from "./city-guide";
+import { useMoney } from "@/lib/money";
 
 export const MODE_LABEL: Record<ArriveMode, string> = {
   flight: "Flight",
@@ -136,8 +137,6 @@ function BlurMoney({
   );
 }
 
-const cadShort = (n: number) => `$${Math.round(n).toLocaleString("en-CA")}`;
-
 const PACE_STYLE: Record<Pace["level"], string> = {
   empty: "text-ink-faint",
   light: "bg-paper-2 text-ink-soft",
@@ -231,6 +230,7 @@ export function StopCard({
   /** Dragged to reorder in the list; the carousel moves stops with the earlier/later buttons only. */
   sortable?: boolean;
 }) {
+  const { cad } = useMoney();
   const broken = pins.some((p) => p.strength === "booked" && !p.holds);
   const [expanded, setExpanded] = useState(false);
   const folded = compact && !expanded && !trade;
@@ -247,8 +247,8 @@ export function StopCard({
 
   const costSummary = hasCosts
     ? [
-        stop.stayCadPerNight != null ? `${cadShort(stop.stayCadPerNight)}/night` : null,
-        stop.arriveCostCad != null ? `${cadShort(stop.arriveCostCad)} to get here` : null,
+        stop.stayCadPerNight != null ? `${cad(stop.stayCadPerNight)}/night` : null,
+        stop.arriveCostCad != null ? `${cad(stop.arriveCostCad)} to get here` : null,
       ]
         .filter(Boolean)
         .join(" · ")

@@ -101,13 +101,57 @@ An **Idea** in the same city with the same link, or the same title once accents,
 **Must-do**:
 A dated **Idea** the plan has to keep.
 
+**Must do vote**:
+A yes that counts double when the days are drafted. Each **Member** has three in a city. It says how much a Member wants an **Idea**; a **Must-do** is a dated Idea the plan has to keep.
+
+**Veto**:
+A **Member**'s one no per **Trip** that keeps an **Idea** out of the **Day draft**. The group sees that it was used, never by whom.
+
+**Voting deadline**:
+24 hours for the group to vote. When it passes, or every Member has finished voting, the **Day draft** is put on the **Current route**.
+
+**Day draft**:
+The group's votes worked into days and times at each **Stop**, around opening hours, daylight, meals and what is close together. What a person planned or changed by hand is never moved.
+_Avoid_: Route draft (that is a Route before its dates are worked out)
+
+**Left out**:
+An **Idea** the group liked that the **Day draft** has no place for, always with its reason.
+
+**Group poll**:
+Dates or places the group is choosing between, each answered yes, maybe or no.
+
+**Budget limit**:
+The most a **Member** can spend on the **Trip**, which only they see. The group sees the lowest one, once enough have answered. The **Budget** is the target everyone sees.
+
 **Missed must-do**:
 A **Must-do** that can't go on the Route, because it falls outside the dates or its city is unknown.
 
 **Found place**:
 The real place behind a link, with its website, ticket links and map pin. It fills gaps and never moves a pin a person placed.
 
+## Getting ready
+
+**Packing list**:
+What to bring: one shared list for the **Trip**, and one for each **Member** that only they can see.
+
+**Document**:
+A ticket, confirmation, visa or passport kept with the **Trip**, seen by everyone on it or only by the Members named.
+_Avoid_: File, attachment
+
+**Keep at hand**:
+The door codes, wifi, phone numbers and notes the group needs quickly. Members only.
+
+**Good to know**:
+Facts about each country on the **Route**, always from a cited dataset.
+
 ## Checks and money
+
+**Passport rule**:
+What a country asks of the holder of one passport. Hand-checked for Canadian passports; from a dataset, and shown as less certain, for the rest.
+
+**Pay detail**:
+How a **Member** likes to be paid back, shown only to the Members who owe them.
+_Avoid_: Bank details
 
 **Check**:
 A rule's verdict on a **Route**, such as visa days, a booking off its dates or missing the home-by date, with a level.

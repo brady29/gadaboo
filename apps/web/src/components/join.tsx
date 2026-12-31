@@ -8,6 +8,7 @@ import { ClerkSignIn, ClerkSignUp } from "@/lib/clerk";
 import { tripContext } from "@/lib/routes";
 import { usePageTitle } from "@/lib/title";
 import { Wordmark } from "./brand";
+import { SignUpNotice } from "./agreement";
 import { PlanATripButton } from "./guest";
 import { StartFromLinkButton } from "./seed-start";
 import { InfoIcon } from "./icons";
@@ -98,6 +99,7 @@ export function JoinCard({
             <p className="text-xs text-ink-faint">Local sign-in, no password. Use the same name next time to get back to your trips.</p>
           </form>
         ) : null}
+        {canJoin ? <SignUpNotice /> : null}
         {/* The ways in without an account, after the account itself: plan as a guest, or start from a TikTok, an
             Instagram post, a screenshot or a PDF (feature 5). Where no account can be made, the guest's is the way in. */}
         {starts && config?.guests ? (

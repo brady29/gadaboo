@@ -1,11 +1,12 @@
 "use client";
 
-import { endpoints, PLACEHOLDER_NAME, type AuthConfig, type AuthToken, type Me } from "@gadaboo/contracts";
+import { endpoints, PLACEHOLDER_NAME, TERMS_VERSION, type AuthConfig, type AuthToken, type Me } from "@gadaboo/contracts";
 import { keys } from "./query-keys";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, setTokenGetter, storage } from "./api";
 import { call } from "./call";
+import { countStep } from "./funnel";
 import { forgetDevice } from "./persist";
 import { unsubscribe as unsubscribePush } from "./push";
 import { clerkSessionHint, TOKEN_KEY } from "./session-hint";
@@ -25,12 +26,17 @@ function cachedMe(): Me | null {
   }
 }
 
+/** What this device keeps of the account: not which passports someone holds. */
+const savedMe = (user: Me) => JSON.stringify({ ...user, passports: undefined });
+
 export interface ClerkState {
   loaded: boolean;
   signedIn: boolean;
   getToken?: () => Promise<string | null>;
   profile?: { name?: string; email?: string };
   signOut?: () => Promise<void>;
+  /** Deletes the sign-in itself at Clerk; false when it couldn't be. */
+  deleteSignIn?: () => Promise<boolean>;
 }
 
 interface AuthContextValue {
@@ -47,7 +53,9 @@ interface AuthContextValue {
   canCreateAccount: boolean;
   signInDev(name: string, email?: string): Promise<void>;
   signInDemo(): Promise<void>;
-  /** Start as a guest on this device (with Turnstile's token when the API asks for one). */
+  /** Records that they agree to the terms and are old enough. */
+  agree(): Promise<void>;
+  /** Start as a guest on this device; the button that calls this says that starting is agreeing (with Turnstile's token when the API asks for one). */
   startAsGuest(turnstileToken?: string): Promise<void>;
   /** Go on as a guest this device already holds the token of (lib/early-trip). */
   resumeGuest(token: string): void;
@@ -57,6 +65,8 @@ interface AuthContextValue {
   claimError: string | null;
   retryClaim(): void;
   signOut(): Promise<void>;
+  /** After the account's data is deleted: deletes the Clerk sign-in too, and says whether it's gone. */
+  deleteSignIn(): Promise<boolean>;
   /** Takes the account as the API just returned it (after choosing a username, say). */
   updateMe(user: Me): void;
   /** Used by the Clerk bridge to report its state. */
@@ -89,6 +99,7 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
   const [claimError, setClaimError] = useState<string | null>(null);
   const [claimAttempt, setClaimAttempt] = useState(0);
   const claiming = useRef(false);
+  const wasSignedIn = useRef(false);
 
   // Register the token getter during the first render: child components'
   // effects (and their queries) run before this provider's effects.
@@ -113,9 +124,21 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
     setClerkHint(clerkEnabled && clerkSessionHint(document.cookie));
     setLocalToken(storage.get(TOKEN_KEY));
     const onOnline = () => setAttempt((n) => n + 1);
+    // Signed out, or in as someone else, in another tab: this one lets go of the account too, so it can't save that
+    // account's answers on the device again.
+    const onStorage = (e: StorageEvent) => {
+      if ((e.key !== TOKEN_KEY && e.key !== null) || e.newValue === (localRef.current ?? null)) return;
+      queryClient.clear();
+      localRef.current = e.newValue;
+      setLocalToken(e.newValue);
+    };
     window.addEventListener("online", onOnline);
-    return () => window.removeEventListener("online", onOnline);
-  }, [clerkEnabled]);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [clerkEnabled, queryClient]);
 
   // Opened from the saved copy: as soon as any request gets an answer again (the network came back, or a VPN was
   // turned on without the browser noticing a change), check the account again so the app leaves offline mode.
@@ -149,14 +172,19 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
     // Wait for Clerk only when it may have a session to report, or to keep the token-first order below.
     if (!clerk.loaded && (clerkHint || localToken)) return;
     if (!localToken && !clerk.signedIn) {
+      // A session that ended by itself: what it had read isn't for whoever signs in next.
+      if (wasSignedIn.current) queryClient.clear();
+      wasSignedIn.current = false;
       setMe(null);
       setOffline(false);
       setStatus("signedOut");
+      countStep("visit");
       return;
     }
     let cancelled = false;
     const signedIn = (user: Me) => {
-      storage.set(ME_KEY, JSON.stringify(user));
+      storage.set(ME_KEY, savedMe(user));
+      wasSignedIn.current = true;
       setMe(user);
       setOffline(false);
       setStatus("signedIn");
@@ -261,8 +289,13 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
         if (me?.guest && localToken) await call(endpoints.auth.claim, { token: next.token, body: { guestToken: localToken } });
         adoptToken(next);
       },
+      async agree() {
+        const user = await call(endpoints.auth.agree, { body: { version: TERMS_VERSION, oldEnough: true } });
+        storage.set(ME_KEY, savedMe(user));
+        setMe(user);
+      },
       async startAsGuest(turnstileToken) {
-        adoptToken(await call(endpoints.auth.guest, { body: turnstileToken ? { turnstileToken } : {} }));
+        adoptToken(await call(endpoints.auth.guest, { body: { agreed: TERMS_VERSION, ...(turnstileToken ? { turnstileToken } : {}) } }));
       },
       resumeGuest: (token) => adoptToken({ token }),
       isGuest,
@@ -270,6 +303,7 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
       retryClaim: () => setClaimAttempt((n) => n + 1),
       async signInDemo() {
         adoptToken(await call(endpoints.auth.demo));
+        countStep("demo_started");
       },
       async signOut() {
         queryClient.clear();
@@ -281,9 +315,10 @@ export function AuthProvider({ children, clerkEnabled }: { children: ReactNode; 
         setLocalToken(null);
         if (!localToken && clerk.signOut) await clerk.signOut();
       },
+      deleteSignIn: async () => (localToken || !clerk.signedIn ? true : ((await clerk.deleteSignIn?.()) ?? false)),
       updateMe(user) {
         const next = { ...user, isDemo: me?.isDemo };
-        storage.set(ME_KEY, JSON.stringify(next));
+        storage.set(ME_KEY, savedMe(next));
         setMe(next);
       },
       setClerkState: setClerk,

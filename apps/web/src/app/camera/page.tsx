@@ -113,7 +113,7 @@ function Camera() {
   const current = trip.data?.routes.find((r) => r.isCurrent) ?? trip.data?.routes[0];
   const route = useRoute(current?.id ?? "");
   const edit = useRouteEdit(current?.id ?? "");
-  const plan = useMemo(() => (route.data ? todayPlan(route.data, buildItinerary(route.data.stops), localToday()) : null), [route.data]);
+  const plan = useMemo(() => (route.data ? todayPlan(route.data, buildItinerary(route.data.stops, route.data.homeLegs), localToday()) : null), [route.data]);
   const stop = plan?.tonight?.stop ?? null;
   const canEdit = route.data?.role === "owner" || route.data?.role === "editor";
   const languages = useMemo(() => browserLanguages(), []);

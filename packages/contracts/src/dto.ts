@@ -1,4 +1,4 @@
-import type { ArriveMode, Budget, TripShape, TripEstimate, Check, CheckLevel, EventCheck, PlaceStatus, VisaRule, VisaSummary, When } from "@gadaboo/rules";
+import type { ArriveMode, Budget, DraftMark, TripShape, TripEstimate, Check, CheckLevel, EventCheck, PlaceStatus, VisaRule, VisaSummary, When } from "@gadaboo/rules";
 import type { BestTime, GoodFor, PriceLevel } from "./catalogue";
 import type { BookingProviderInfo } from "./checkout";
 import type { Leg, StopStay } from "./explorer";
@@ -50,6 +50,15 @@ export interface Me {
   guest?: boolean;
   /** When the guest account was made, for the banner's "deleted after 30 days" note. */
   guestSince?: string | null;
+  /** The version of the terms and privacy pages they agreed to (TERMS_VERSION); null when they haven't yet. */
+  agreedVersion?: string | null;
+  /**
+   * Whose passports the entry checks run for (ISO country codes, up to two); empty until they say. Only ever sent to
+   * the person themselves.
+   */
+  passports?: string[];
+  /** The currency they want estimates shown in; null follows the browser's language. */
+  displayCurrency?: string | null;
 }
 
 /** GET /auth/config: the ways to sign in here, and which optional parts are on. */
@@ -65,6 +74,8 @@ export interface AuthConfig {
   turnstileSiteKey?: string | null;
   /** "Start from a link or a screenshot" (spec feature 5). */
   seed?: boolean;
+  /** Google's rating can be looked up when a place is opened (GOOGLE_PLACES_API_KEY). */
+  ratings?: boolean;
   /** The booking provider (feature 3, step 2): Book buttons show only when there is one. */
   booking?: BookingProviderInfo | null;
   /** Where people's own email addresses live (username@this); null or missing when this deployment gives none. */
@@ -214,6 +225,17 @@ export interface ActivityRef {
   durationMin?: number | null;
   /** The place's cover photo (the catalogue's Wikidata P18); absent when there is none yet. */
   cover?: Cover | null;
+  /** For walking times and the opening hours and daylight warnings; left out when not known. */
+  lat?: number | null;
+  lon?: number | null;
+  category?: string | null;
+  openingHours?: string | null;
+  bestTime?: string | null;
+  indoor?: boolean | null;
+  /** The day draft put it here (or gave it its day or time) and nobody has changed it since. */
+  drafted?: DraftMark | null;
+  /** With drafted "scheduled" or "timed": what the person had set, which comes back when the draft is taken off. */
+  own?: { day: number | null; startTime: string | null; durationMin: number | null };
 }
 
 export interface Activity extends ActivityRef {
@@ -241,6 +263,11 @@ export interface Activity extends ActivityRef {
   ups?: number;
   downs?: number;
   myVote: -1 | 0 | 1;
+  /** With myVote 1 my must do, with -1 my veto. */
+  myStrong?: boolean;
+  /** How many members made it a must do, and whether anyone vetoed it (never who). */
+  musts?: number;
+  vetoed?: boolean;
   commentCount: number;
   /** True for places loaded from the data pipeline's catalogue rather than written by the group. */
   catalogue?: boolean;

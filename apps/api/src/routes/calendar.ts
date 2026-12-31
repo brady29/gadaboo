@@ -123,7 +123,7 @@ export function calendarRoutes(app: FastifyInstance, ctx: AppContext) {
       .header("content-type", "text/calendar; charset=utf-8")
       .header("cache-control", "private, max-age=900")
       .header("content-disposition", 'inline; filename="gadaboo.ics"');
-    return itineraryToIcs(view, buildItinerary(view.stops), {
+    return itineraryToIcs(view, buildItinerary(view.stops, view.homeLegs), {
       webUrl: config.PUBLIC_WEB_URL,
       places,
       includePrivate,

@@ -21,7 +21,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   api: (path: string, options?: Options) => api(path, options),
   upload: (path: string, form: FormData) => upload(path, form),
 }));
-vi.mock("@/lib/auth", () => ({ useAuth: () => ({ status: "signedIn", me: { id: "ana", name: "Ana" }, config: null, offline: false }) }));
+vi.mock("@/lib/auth", () => ({ useAuth: () => ({ status: "signedIn", me: { id: "ana", name: "Ana", displayCurrency: "CAD" }, config: null, offline: false }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => undefined, replace: () => undefined }), useSearchParams: () => new URLSearchParams(), usePathname: () => "/" }));
 vi.mock("@/lib/route-save", async (importOriginal) => ({ ...(await importOriginal<object>()), useRouteEdit: () => ({ mutate: () => undefined, isPending: false }) }));
 vi.mock("@/lib/image-resize", () => ({ prepareUploads: async (files: File[]) => files }));

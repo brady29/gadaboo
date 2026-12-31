@@ -1,6 +1,7 @@
 import { endpoints } from "@gadaboo/contracts";
 import { ApiError, storage } from "./api";
 import { call } from "./call";
+import { countStep } from "./funnel";
 import { localToday } from "./local-date";
 import { signupTripDraft, tripBody } from "./new-trip";
 import { loadDraft, parseDraft, type SignupDraft } from "./signup-draft";
@@ -30,8 +31,11 @@ const SETTLE_MS = 8_000;
 /** How long planning has to be refused in: a refusal is quick, and a plan that was taken on answers in a minute. */
 const REFUSED_MS = 1_500;
 
-/** The answers alone, as this device would read them back, so the ones on screen and the ones saved compare as equal. */
-const answersOf = (draft: SignupDraft) => JSON.stringify({ ...parseDraft(JSON.stringify({ ...draft, savedAt: Date.now() })), finished: false, savedAt: 0 });
+/**
+ * The answers alone, as this device would read them back, so the ones on screen and the ones saved compare as equal.
+ * Ideas liked in the demo aren't part of the trip as it is made (they become votes later), so liking one more keeps it.
+ */
+const answersOf = (draft: SignupDraft) => JSON.stringify({ ...parseDraft(JSON.stringify({ ...draft, ideas: undefined, savedAt: Date.now() })), finished: false, savedAt: 0 });
 
 /** The trip this device started early, if there is one. */
 export function heldEarlyTrip(now = Date.now()): EarlyTrip | null {
@@ -74,6 +78,7 @@ export function startEarlyTrip(draft: SignupDraft, newGuest: () => Promise<strin
         return false;
       }
       holdEarlyTrip({ token, tripId: id, answers, savedAt: Date.now() });
+      countStep("draft_made");
       // Planning takes a minute and goes on without this page; the trip's own page shows how it is going.
       // Only by the AI planner (`modelOnly`): a guest over the limit would get the rules' plan, and the account wouldn't.
       return await planning(call(endpoints.trips.runSetup, { params: { id }, token, body: { modelOnly: true } }));

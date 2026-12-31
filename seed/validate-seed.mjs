@@ -174,6 +174,23 @@ for (const file of existsSync(picksDir) ? readdirSync(picksDir).filter((f) => f.
   pickCities++;
 }
 
+// "Good to know" facts and other passports' entry rules, both built by build-country-data.mjs.
+const facts = read("country-facts.json");
+const dated = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d ?? "");
+if (!dated(facts.checkedOn) || !facts.sources?.length || facts.sources.some((s) => !s.name || !s.licence || !s.url)) fail("country-facts.json: every source needs a name, licence and url, and the file a checkedOn date");
+for (const c of [...countries, ...world.countries]) {
+  const f = facts.countries[c.iso];
+  if (!f) fail(`country-facts.json: no entry for ${c.iso}; run build-country-data.mjs`);
+  else if (f.emergency.some((n) => !/^\d{2,6}$/.test(n))) fail(`country-facts.json ${c.iso}: bad emergency number`);
+}
+const passportFile = read("passports.json");
+if (!dated(passportFile.updatedOn) || !passportFile.licence || !passportFile.url) fail("passports.json: needs its licence, url and updatedOn date");
+const destinationCount = passportFile.destinations.split(",").length;
+for (const [iso, row] of Object.entries(passportFile.passports)) {
+  const codes = row.split(",");
+  if (codes.length !== destinationCount || codes.some((c) => c && !/^(\d+|[fatevn-])$/.test(c))) fail(`passports.json ${iso}: bad row`);
+}
+
 const routeIds = new Set();
 const summary = [];
 for (const file of trip.routes) {

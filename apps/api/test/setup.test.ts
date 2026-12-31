@@ -310,7 +310,7 @@ describe("trip setup with the Gemini planner", () => {
     const pal = await signIn(h.app, "Setup Pal");
     const invite = await owner.api.post(`/trips/${tripId}/invites`, { role: "viewer" });
     await pal.api.post(`/invites/${invite.body.token}/accept`);
-    await owner.api.put("/me/taste", { pace: "packed", tags: ["nightlife"], diet: ["vegetarian"], allergies: "peanuts", persona: "Night owl with a sweet tooth" });
+    await owner.api.put("/me/taste", { pace: "packed", tags: ["nightlife"], diet: ["vegetarian"], allergies: "peanuts", foodConsent: true, persona: "Night owl with a sweet tooth" });
     await pal.api.put("/me/taste", { tags: ["art", "nightlife"] });
     fake.script("planner", [{ fail: "unavailable", message: "Vertex AI is unavailable" }]);
     const res = await owner.api.post<TripSetupResult>(`/trips/${tripId}/setup`, { answers: { ...quiz.setup, interests: [] } });

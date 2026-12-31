@@ -6,11 +6,12 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { BoardHeader, RequireAuth } from "@/components/shell";
-import { cad } from "@/components/budget-panel";
+import { MoneyNote } from "@/components/budget-panel";
 import { ChecksBadge, ErrorNote, Panel, Select, Spinner } from "@/components/ui";
 import { LineMap } from "@/components/line-map";
 import { useCompare, useRoute, useTrip } from "@/lib/queries";
 import { routeHref } from "@/lib/routes";
+import { useMoney } from "@/lib/money";
 
 /**
  * One colour per route on the whole page, the same as on the line map: A is ink (dark by day, light at night),
@@ -47,14 +48,15 @@ function CityList({ title, cities, tone }: { title: string; cities: string[]; to
 }
 
 /** B against A: "+$120", "−3", or nothing when they match. */
-function delta(a: number, b: number, money = false) {
+function delta(a: number, b: number, show: (n: number) => string = String) {
   const d = Math.round(b - a);
   if (d === 0) return null;
-  const abs = money ? cad(Math.abs(d)) : String(Math.abs(d));
-  return `${d > 0 ? "+" : "−"}${abs}`;
+  return `${d > 0 ? "+" : "−"}${show(Math.abs(d))}`;
 }
 
 function CompareView({ data }: { data: CompareResult }) {
+  const money = useMoney();
+  const { cad } = money;
   const max = Math.max(1, ...data.nightsByCountry.flatMap((n) => [n.a, n.b]));
   const rows: { label: string; a: string; b: string; diff: string | null; total?: boolean }[] = [
     { label: "Nights", a: String(data.a.totalNights), b: String(data.b.totalNights), diff: delta(data.a.totalNights, data.b.totalNights) },
@@ -65,7 +67,7 @@ function CompareView({ data }: { data: CompareResult }) {
       label: key === "total" ? "Total per person, about" : ESTIMATE_LABEL[key],
       a: cad(data.estimate.a.perPerson[key]),
       b: cad(data.estimate.b.perPerson[key]),
-      diff: delta(Math.round(data.estimate.a.perPerson[key]), Math.round(data.estimate.b.perPerson[key]), true),
+      diff: delta(Math.round(data.estimate.a.perPerson[key]), Math.round(data.estimate.b.perPerson[key]), cad),
       total: key === "total",
     })),
   ];
@@ -113,8 +115,9 @@ function CompareView({ data }: { data: CompareResult }) {
           </tbody>
         </table>
         <p className="border-t border-line px-4 py-2 text-xs text-ink-faint">
-          Costs are in CAD per person: what you&apos;ve booked or entered, plus my estimate for the rest at the trip&apos;s saved style. You can change the style on a route&apos;s page.
+          Costs are {money.converted ? "" : "in CAD "}per person: what you&apos;ve booked or entered, plus my estimate for the rest at the trip&apos;s saved style. You can change the style on a route&apos;s page.
         </p>
+        <MoneyNote money={money} className="px-4 pb-2 text-xs text-ink-faint" />
       </section>
 
       <Panel title="Stops">

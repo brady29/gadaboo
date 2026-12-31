@@ -73,7 +73,7 @@ export function mapRoutes(app: FastifyInstance, ctx: AppContext) {
     const { role } = ctx.granted(req);
     if (!(await map.saveRole(activityId, user.id))) throw notFound("Activity");
     if (await map.inTrip(activityId, id)) {
-      await repos.activities.vote(user.id, activityId, 1);
+      await repos.activities.vote(id, user.id, activityId, 1);
       ctx.notify(id, { kind: "activities" }, user.id);
       return { activity: (await repos.activities.get(id, user.id, activityId))!, outcome: "voted" };
     }

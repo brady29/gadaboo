@@ -5,15 +5,17 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { BookingLinks } from "@/components/booking-links";
-import { BookingsRoutePicker, SectionHeading, money, thingsToBook, useBookings } from "@/components/bookings-shared";
+import { BookingsRoutePicker, SectionHeading, thingsToBook, useBookings } from "@/components/bookings-shared";
 import { BoardHeader, BoardStat, RequireAuth } from "@/components/shell";
 import { ErrorNote, Spinner } from "@/components/ui";
-import { cad, nearbyFareNote, useTripFlightPrices } from "@/lib/flights";
+import { nearbyFareNote, useTripFlightPrices } from "@/lib/flights";
 import { useTrip } from "@/lib/queries";
 import { routeHref } from "@/lib/routes";
+import { useMoney } from "@/lib/money";
 
 /** What is still to book on a route: each stop missing its transport or hotel, with search links filled in. */
 function ToBook({ tripId }: { tripId: string }) {
+  const money = useMoney().real;
   const routeId = useSearchParams().get("route");
   const q = useBookings(tripId, routeId);
   const b = q.data;
@@ -152,7 +154,7 @@ function ToBook({ tripId }: { tripId: string }) {
                               </div>
                               {fare ? (
                                 <p className="mt-1 text-[11px] text-ink-soft" data-testid="to-book-fare">
-                                  Latest fare {cad(fare.latestCad)} per person ({fares!.sample ? "sample data, " : ""}
+                                  Latest fare {money(fare.latestCad, "no price")} per person ({fares!.sample ? "sample data, " : ""}
                                   {fare.origin} to {fare.destination}, as of {shortDate(fare.asOf!)}). {nearbyFareNote(fare)} An estimate; check the airline.
                                 </p>
                               ) : null}

@@ -9,6 +9,7 @@ import { ModeIcon } from "@/components/icons";
 import { BoardHeader, RequireAuth } from "@/components/shell";
 import { Button, ErrorNote, Label, Select, Spinner } from "@/components/ui";
 import { usePath, useRoute, useTrip } from "@/lib/queries";
+import { useMoney } from "@/lib/money";
 
 const fmt = (minutes: number | null | undefined) =>
   minutes == null ? "time unknown" : minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60 ? `${minutes % 60} min` : ""}`.trim() : `${minutes} min`;
@@ -31,6 +32,7 @@ type Query = { from: City; to: City; by: string; railOnly: boolean };
  * links Gadaboo has on file. The cities are searched by name; nobody has to know that Xi'an is SIA.
  */
 function Paths({ tripId }: { tripId: string }) {
+  const { cad, converted } = useMoney();
   const trip = useTrip(tripId);
   const current = trip.data?.routes.find((r) => r.isCurrent) ?? trip.data?.routes[0];
   const route = useRoute(current?.id ?? "");
@@ -156,7 +158,7 @@ function Paths({ tripId }: { tripId: string }) {
                 </div>
                 <div>
                   <dt className="text-xs text-amber-soft/70">Cost</dt>
-                  <dd className="text-amber">{path.data.totalCostCad != null ? `$${path.data.totalCostCad} CAD` : "unknown"}</dd>
+                  <dd className="text-amber">{path.data.totalCostCad != null ? converted ? `≈${cad(path.data.totalCostCad)}` : `$${path.data.totalCostCad} CAD` : "unknown"}</dd>
                 </div>
                 <div>
                   <dt className="text-xs text-amber-soft/70">Changes</dt>
@@ -174,7 +176,7 @@ function Paths({ tripId }: { tripId: string }) {
                     <span>{MODE_WORD[leg.mode] ?? leg.mode}</span>
                     <span className="font-mono text-xs text-ink-soft">
                       {fmt(leg.minutes)}
-                      {leg.costCad != null ? ` · $${leg.costCad}` : ""}
+                      {leg.costCad != null ? ` · ${cad(leg.costCad)}` : ""}
                     </span>
                     {sourceText(leg) ? <span className="ml-auto text-[11px] text-ink-faint">{sourceText(leg)}</span> : null}
                   </li>
@@ -183,7 +185,7 @@ function Paths({ tripId }: { tripId: string }) {
               ))}
             </ol>
             <p className="border-t border-line px-4 py-2.5 text-xs text-ink-faint sm:px-5">
-              Times and prices (CAD per person) come from the links on file. Check them with the operator before booking, estimates most of all.
+              Times and prices ({converted ? "" : "CAD "}per person) come from the links on file. Check them with the operator before booking, estimates most of all.
             </p>
           </section>
         ) : null}

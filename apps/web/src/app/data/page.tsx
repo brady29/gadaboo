@@ -10,6 +10,9 @@ import { DataSources, SourcesLine } from "@/components/data-sources";
 import { DataStay } from "@/components/data-stay";
 import { BoardHeader, BoardStat } from "@/components/shell";
 import { Fold, Panel, Tag } from "@/components/static";
+import { PublicFooter } from "@/components/public/footer";
+import { publicMetadata } from "@/lib/public/metadata";
+import { DATA_PAGE } from "@/lib/public/pages";
 import { ago, dateIn } from "@/lib/data-sources";
 import { fetchPublic } from "@/lib/public-api";
 
@@ -19,6 +22,7 @@ import { fetchPublic } from "@/lib/public-api";
  * comes first; what their publishers have now, and the usage folds below, stream in as their reads finish. Rendered per request, from reads cached for five minutes.
  */
 export const dynamic = "force-dynamic";
+export const metadata = publicMetadata(DATA_PAGE);
 
 /** A fold's place while its read is on the way. */
 function Pending({ title }: { title: string }) {
@@ -269,6 +273,7 @@ export default async function DataPage() {
           </>
         )}
       </main>
+      <PublicFooter width="max-w-6xl" />
     </>
   );
 }

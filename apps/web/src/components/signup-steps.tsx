@@ -492,7 +492,7 @@ const COMFORT: { key: StyleKey; label: string }[] = [
 ];
 
 /** How comfortably the group travels: a slider for each kind of spending, and what a day costs at those levels. */
-export function ComfortField({ id, value, places, onChange }: { id: string; value: BudgetStyle | null; places: HomePlace[]; onChange: (style: BudgetStyle) => void }) {
+export function ComfortField({ id, value, places, money, onChange }: { id: string; value: BudgetStyle | null; places: HomePlace[]; /** Writes an estimate held in Canadian dollars. */ money: (cad: number) => string; onChange: (style: BudgetStyle) => void }) {
   const style = value ?? DEFAULT_BUDGET_STYLE;
   // Autofill: unanswered, it is the middle of each, which the step says and keeps.
   useEffect(() => {
@@ -534,7 +534,7 @@ export function ComfortField({ id, value, places, onChange }: { id: string; valu
       <p className="mt-3 text-sm text-[#a3a3a3]" data-testid="comfort-daily">
         {day ? (
           <>
-            About <b className="font-semibold text-white">{day.total.toLocaleString("en-CA", { style: "currency", currency: "CAD", maximumFractionDigits: 0 })}</b> a day each in {day.countryName}
+            About <b className="font-semibold text-white">{money(day.total)}</b> a day each in {day.countryName}
             {style.flight > 1 ? `, with flights at roughly ${flightClassFactor(style.flight).toFixed(1)}× economy fares` : ", before flights"}. You can change this on the trip.
           </>
         ) : (

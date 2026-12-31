@@ -77,7 +77,8 @@ describe("PriceWatch", () => {
     // The browser's own check stops it first; past that, the component says why.
     fireEvent.submit(screen.getByLabelText("Drop of at least (%)").closest("form")!);
     expect(toast).toHaveBeenCalledWith("Pick a drop between 1% and 90%.", "error");
-    expect(api).toHaveBeenCalledTimes(1);
+    // Nothing was saved.
+    expect(api).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: "PUT" }));
   });
 
   it("shows nothing for what can't be watched", async () => {

@@ -1,10 +1,10 @@
 import type { GraphClient } from "../../db/graph";
 import { newId, newToken } from "../../ids";
 import { createRepositories } from "../../repositories";
+import { DEMO_SHARE_OWNER } from "../../repositories/shares";
 import { copyRouteToNewTrip } from "./copy";
 
-/** The account that owns the demo's shared copy. Nobody signs in as it. */
-export const DEMO_SHARE_OWNER = "gadaboo_demo_share";
+export { DEMO_SHARE_OWNER };
 
 /**
  * The demo as a shared trip (feature 13): a copy of the seeded trip's current route, in a trip of its own, shared as a

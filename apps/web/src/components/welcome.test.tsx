@@ -1,7 +1,9 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ComponentProps } from "react";
+import { HomeContentProvider } from "./public/home-content";
 import { completionOf, suggestedDates } from "./signup-steps";
-import { loadDraft, type SignupDraft } from "@/lib/signup-draft";
+import { EMPTY_DRAFT, loadDraft, saveDraft, type SignupDraft } from "@/lib/signup-draft";
 import { flightPlan, placeStops, planRoute, rebase, stepProgress } from "./trip-questions";
 import { Welcome } from "./welcome";
 
@@ -11,6 +13,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const lisbon = { code: "LIS", name: "Lisbon", country: "Portugal", iso: "PT", slug: "lisbon", lat: 38.72, lon: -9.14 };
 const toronto = { code: "YYZ", name: "Toronto", lat: 43.71, lon: -79.4 };
 
 const stop = (code: string, lat: number, lon: number) => ({ code, name: code, lat, lon });
@@ -80,28 +83,30 @@ describe("the welcome page's steps", () => {
 });
 
 describe("the welcome page", () => {
-  const page = (onAnswered?: (draft: SignupDraft) => Promise<boolean>) => {
+  const page = (props: Partial<ComponentProps<typeof Welcome>> = {}) => {
     // jsdom has no 2D canvas, so the globe can't start; its getContext only complains on the console.
     vi.spyOn(console, "error").mockImplementation(() => {});
     return render(
-      <Welcome onAnswered={onAnswered}>
-        <p>Account card</p>
-      </Welcome>,
+      <HomeContentProvider product={<div role="img" aria-label="Gadaboo showing a sample trip" />} route={<p>A real route</p>} faq={<p>Questions</p>} demo={{ city: lisbon, picks: [] }}>
+        <Welcome {...props}>
+          <p>Account card</p>
+        </Welcome>
+      </HomeContentProvider>,
     );
   };
   const next = () => fireEvent.click(screen.getByRole("button", { name: /^(Next|Last): / }));
 
   const start = () => fireEvent.click(screen.getByTestId("welcome-start"));
 
-  it("opens on what Gadaboo does and what it costs, with one button and one photo", () => {
+  it("opens on what Gadaboo does and what it costs, with one button and the app itself", () => {
     page();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Plan a group trip together");
     expect(screen.getByTestId("welcome-price").textContent).toMatch(/Free for the whole group/);
     const hero = within(screen.getByRole("region", { name: "Gadaboo" }));
     expect(hero.getAllByRole("button")).toHaveLength(1);
     expect(hero.getAllByRole("img")).toHaveLength(1);
-    // The photo's licence asks for its author by name.
-    expect(hero.getByRole("link", { name: "Daniel Kraft" })).toBeTruthy();
+    expect(screen.getByText("A real route")).toBeTruthy();
+    expect(screen.getByText("Questions")).toBeTruthy();
     expect(screen.queryByTestId("trip-questions")).toBeNull();
   });
 
@@ -159,7 +164,7 @@ describe("the welcome page", () => {
 
   it("starts the trip when the last question is answered, and says so only when it did", async () => {
     const onAnswered = vi.fn(async (_: SignupDraft) => true);
-    page(onAnswered);
+    page({ onAnswered });
     start();
     next();
     fireEvent.click(screen.getByRole("button", { name: "Japan" }));
@@ -213,6 +218,66 @@ describe("the welcome page", () => {
       expect(window.location.hash).toBe("");
       fireEvent.click(screen.getByRole("button", { name: "Back" }));
     }
+  });
+});
+
+describe("the welcome page where guests are welcome", () => {
+  const open = (props: Partial<ComponentProps<typeof Welcome>>) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    render(<Welcome {...props}><p>Account card</p></Welcome>);
+  };
+
+  it("promises no account, and ends in a trip with the account second", () => {
+    open({ guests: true, finish: <button type="button">Start planning</button>, agreement: <p>By starting you agree</p> });
+    expect(screen.getByTestId("welcome-price").textContent).toMatch(/no account needed/);
+    fireEvent.click(screen.getByTestId("welcome-start"));
+    const next = () => fireEvent.click(screen.getByRole("button", { name: /^(Next|Last): / }));
+    next();
+    fireEvent.click(screen.getByRole("button", { name: "Japan" }));
+    for (let i = 0; i < 3; i++) {
+      expect(screen.queryByText("By starting you agree")).toBeNull();
+      next();
+    }
+    // The last answer makes the guest, so what that agrees to is beside its button.
+    expect(screen.getByRole("button", { name: "Last: your trip" })).toBeTruthy();
+    expect(screen.getByText("By starting you agree")).toBeTruthy();
+    next();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Ready to go.");
+    const start = screen.getByRole("button", { name: "Start planning" });
+    expect(start.compareDocumentPosition(screen.getByText("Account card")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("asks for an account where they aren't", () => {
+    open({ guests: false, finish: <button type="button">Start planning</button> });
+    expect(screen.getByTestId("welcome-price").textContent).toMatch(/then an account/);
+    window.history.replaceState(null, "", "/#sign-in");
+    fireEvent(window, new HashChangeEvent("hashchange"));
+    expect(screen.queryByRole("button", { name: "Start planning" })).toBeNull();
+  });
+
+  it("opens on the answers the demo on the page left", () => {
+    open({});
+    const draft = { ...EMPTY_DRAFT, places: [{ kind: "country" as const, country: { iso: "JP", name: "Japan", cities: 20 } }] };
+    saveDraft(draft);
+    fireEvent.click(screen.getByTestId("welcome-start"));
+    fireEvent.click(screen.getByRole("button", { name: /^Next: / }));
+    expect(screen.getByRole("button", { name: "Remove Japan" })).toBeTruthy();
+  });
+
+  it("opens the first question for a link to #start", () => {
+    open({});
+    window.history.replaceState(null, "", "/#start");
+    fireEvent(window, new HashChangeEvent("hashchange"));
+    expect(screen.getByRole("combobox", { name: "Based out of" })).toBeTruthy();
+    expect(window.location.hash).toBe("");
+  });
+
+  it("hands a described trip to the reader when there is one", () => {
+    const onRead = vi.fn();
+    open({ guests: true, onRead });
+    fireEvent.change(screen.getByLabelText("Describe your trip"), { target: { value: "A week in Porto" } });
+    fireEvent.click(screen.getByRole("button", { name: "Plan this" }));
+    expect(onRead).toHaveBeenCalledWith("A week in Porto");
   });
 });
 

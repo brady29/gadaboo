@@ -1,8 +1,8 @@
 "use client";
 
-import { GUEST_LIFETIME_DAYS, GUEST_WARN_DAYS, endpoints } from "@gadaboo/contracts";
+import { GUEST_LIFETIME_DAYS, GUEST_WARN_DAYS, TERMS_VERSION, endpoints } from "@gadaboo/contracts";
 import { daysBetween } from "@gadaboo/rules";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SIGN_UP_NEEDED_EVENT } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { call } from "@/lib/call";
@@ -12,6 +12,7 @@ import { useDialogFocus } from "@/lib/focus";
 import { localToday } from "@/lib/local-date";
 import { canAutoPlan, type SignupDraft } from "@/lib/signup-draft";
 import { turnstileToken } from "@/lib/turnstile";
+import { GuestAgreement, SignUpNotice } from "./agreement";
 import { Button, Input } from "./ui";
 
 /**
@@ -39,20 +40,35 @@ export function useStartGuest(): { ready: boolean; start(): Promise<void> } {
   };
 }
 
-/** Starts the trip as soon as the questions are answered, before there is an account to keep it (lib/early-trip). */
+/**
+ * Starts the trip as soon as the questions are answered, before there is an account to keep it (lib/early-trip). That
+ * makes a guest, so the button that does it says that pressing it is agreeing to the terms (GuestAgreement).
+ */
 export function useEarlyStart(): (draft: SignupDraft) => Promise<boolean> {
   const { config } = useAuth();
   return async (draft) => {
     if (!config?.guests || !canAutoPlan(draft, localToday())) return false;
     return startEarlyTrip(draft, async () => {
       const token = config.turnstileSiteKey ? await turnstileToken(config.turnstileSiteKey) : undefined;
-      return (await call(endpoints.auth.guest, { body: token ? { turnstileToken: token } : {} })).token;
+      return (await call(endpoints.auth.guest, { body: { agreed: TERMS_VERSION, ...(token ? { turnstileToken: token } : {}) } })).token;
     });
   };
 }
 
 /** "Plan a trip": starts a guest session on this device, checked by Turnstile when the API asks for it. */
-export function PlanATripButton({ className = "", variant = "primary" }: { className?: string; variant?: "primary" | "secondary" }) {
+export function PlanATripButton({
+  className = "",
+  variant = "primary",
+  label = "Plan a trip",
+  agreementClass = "text-center text-xs text-ink-faint",
+  note = <p className="text-center text-xs text-ink-soft">No account needed. Sign up later to keep it.</p>,
+}: {
+  className?: string;
+  variant?: "primary" | "secondary";
+  label?: string;
+  note?: ReactNode;
+  agreementClass?: string;
+}) {
   const guest = useStartGuest();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,11 +92,28 @@ export function PlanATripButton({ className = "", variant = "primary" }: { class
           }
         }}
       >
-        {busy ? "Starting…" : "Plan a trip"}
+        {busy ? "Starting…" : label}
       </Button>
-      <p className="text-center text-xs text-ink-soft">No account needed. Sign up later to keep it.</p>
+      {note}
+      <GuestAgreement className={agreementClass} />
       {error ? <p className="text-sm text-err">{error}</p> : null}
     </div>
+  );
+}
+
+/** The end of the welcome page's questions where guests are welcome: start now, and what that means. */
+export function GuestFinish() {
+  return (
+    <PlanATripButton
+      label="Start planning"
+      className="[&>button]:h-12 [&>button]:!text-base"
+      agreementClass="text-xs leading-relaxed text-[#d4d4d4]"
+      note={
+        <p className="text-sm leading-relaxed text-[#d4d4d4]">
+          No account needed. The trip stays on this device, and is deleted after {GUEST_LIFETIME_DAYS} days without a visit. Sign up free whenever you like to keep it and invite your group.
+        </p>
+      }
+    />
   );
 }
 
@@ -128,6 +161,7 @@ export function SignUpOptions({ onDone }: { onDone?: () => void }) {
           </div>
         </form>
       ) : null}
+      <SignUpNotice />
       {error ? <p className="text-sm text-err">{error}</p> : null}
     </div>
   );

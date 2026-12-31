@@ -2,13 +2,14 @@ import { GUEST_LIFETIME_DAYS, hasRole, type ClaimResult } from "@gadaboo/contrac
 import type { Repositories } from "../../repositories";
 import type { FileStore } from "../uploads";
 import { movePersonInLedger } from "../../routes/expenses";
+import { deleteTrip, leaveTrip } from "../account";
 
 type Log = { info(obj: unknown, msg?: string): void; warn(obj: unknown, msg?: string): void };
 
 /**
  * Moves a guest's trips and everything they did to a real account (POST /auth/claim), then deletes the guest. It
  * follows the ledger merge (routes/expenses.ts): memberships (the higher role wins when both are on a trip), votes (the
- * account's own vote wins), comments, agent threads, change sets, who made what, to-dos, expenses and the taste quiz.
+ * account's own vote wins), poll answers, budget limits, comments, agent threads, change sets, who made what, to-dos, expenses and the taste quiz.
  * Each step is idempotent, so a claim cut short can simply be sent again.
  *
  * Saved places, price watches, chat (messages and how far they had read), bookings and settings come along too. Where
@@ -27,6 +28,8 @@ export async function claimGuest(repos: Repositories, guestId: string, userId: s
   let expenses = 0;
   for (const trip of trips) expenses += await movePersonInLedger(repos, trip.id, guestId, userId);
   const votes = await repos.guests.moveVotes(guestId, userId);
+  await repos.guests.moveAnswers(guestId, userId);
+  await repos.guests.moveVoting(guestId, userId);
   const comments = await repos.guests.moveWrites(guestId, userId);
   let threads = 0;
   for (const t of await repos.guests.threads(guestId)) {
@@ -50,6 +53,9 @@ export async function claimGuest(repos: Repositories, guestId: string, userId: s
   await repos.guests.moveCreatedBy(guestId, userId);
   await repos.guests.moveTodos(guestId, userId);
   await repos.guests.moveShown(guestId, userId);
+  await repos.guests.movePacking(guestId, userId);
+  await repos.guests.moveCanSee(guestId, userId);
+  await repos.guests.moveProfile(guestId, userId);
   const taste = await repos.guests.moveTaste(guestId, userId);
   await repos.guests.remove(guestId);
   log?.info({ guestId, userId, trips: trips.length, votes, comments, threads, expenses }, "guest claimed");
@@ -64,7 +70,7 @@ export async function deleteStaleGuests(
   repos: Repositories,
   now: Date,
   log: Log,
-  options: { dryRun?: boolean; files?: Pick<FileStore, "removeTrip"> | null } = {},
+  options: { dryRun?: boolean; files?: Pick<FileStore, "removeTrip" | "remove"> | null } = {},
 ): Promise<number> {
   const before = new Date(now.getTime() - GUEST_LIFETIME_DAYS * 86_400_000).toISOString();
   let deleted = 0;
@@ -77,9 +83,8 @@ export async function deleteStaleGuests(
       }
       for (const trip of trips) {
         if (trip.others === 0) {
-          await repos.trips.remove(trip.id);
-          await options.files?.removeTrip(trip.id).catch((err: unknown) => log.warn({ tripId: trip.id, err: String(err) }, "couldn't remove a deleted guest trip's files"));
-        } else await repos.trips.removeMember(trip.id, guestId);
+          await deleteTrip({ repos, files: options.files ?? null }, trip.id, log);
+        } else await leaveTrip({ repos, files: options.files ?? null }, trip.id, guestId, log);
       }
       await repos.guests.remove(guestId);
       deleted++;

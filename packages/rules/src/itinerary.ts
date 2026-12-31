@@ -4,9 +4,13 @@
  *
  * A day belongs to the stop where you sleep that night. A planned activity's
  * day is stored as an offset from its stop's arrival (1 = arrival day), so
- * reordering the route moves activities with their stop.
+ * reordering the route moves activities with their stop. The day the trip ends has no night, so it is the last
+ * stop's one extra day (`leaving`): there may be hours left before the flight home.
  */
 import { addDays, shortDate, weekday, weekdayName } from "./dates";
+import { timeProblem } from "./day-draft";
+import { stopDayCount } from "./draft";
+import { sunTimes } from "./sun";
 import type { When } from "./types";
 
 export interface ItineraryLegInput {
@@ -29,6 +33,13 @@ export interface ItineraryActivityInput {
   day?: number | null;
   startTime?: string | null;
   durationMin?: number | null;
+  /** For the opening hours and daylight warnings; without them nothing is said. */
+  category?: string | null;
+  openingHours?: string | null;
+  bestTime?: string | null;
+  indoor?: boolean | null;
+  lat?: number | null;
+  lon?: number | null;
 }
 
 export interface ItineraryStopInput {
@@ -37,13 +48,13 @@ export interface ItineraryStopInput {
   arrive: string;
   depart: string;
   arriveMode: string;
-  city: { code: string; name: string; tz?: string | null };
+  city: { code: string; name: string; tz?: string | null; lat?: number | null; lon?: number | null };
   planned: ItineraryActivityInput[];
   legs: ItineraryLegInput[];
   stays: { status: string; hotel: { id: string; name: string } }[];
 }
 
-export type ConflictKind = "travel" | "closed" | "wrong_date" | "outside_stop";
+export type ConflictKind = "travel" | "closed" | "dark" | "wrong_date" | "outside_stop";
 
 export interface ItineraryConflict {
   kind: ConflictKind;
@@ -80,6 +91,8 @@ export interface ItineraryDay {
   tz: string | null;
   /** 1-based day within the stop, for planning onto it. */
   stopDay: number | null;
+  /** On the day the trip ends: the last stop, and the day of it to plan onto. Nobody sleeps there that night. */
+  leaving?: { stopId: string; stopDay: number; cityName: string } | null;
   kind: DayKind;
   stay: { name: string; status: string } | null;
   legs: ItineraryLeg[];
@@ -89,7 +102,7 @@ export interface ItineraryDay {
 export interface ItineraryStop {
   stopId: string;
   cityName: string;
-  /** Days of this stop, as 1-based stop days, for pickers. */
+  /** Days of this stop that can hold plans, as 1-based stop days, for pickers. */
   days: { stopDay: number; date: string }[];
   /** Planned here but not on a day yet. */
   unscheduled: ItineraryItem[];
@@ -198,7 +211,8 @@ function travelConflict(item: ItineraryActivityInput, date: string, tz: string |
 const byTime = (a: ItineraryItem, b: ItineraryItem) =>
   (a.startTime ?? "99:99").localeCompare(b.startTime ?? "99:99") || a.title.localeCompare(b.title);
 
-export function buildItinerary(stops: ItineraryStopInput[]): Itinerary {
+/** `homeLegs` are the tickets home: plans on the last day are checked against them. */
+export function buildItinerary(stops: ItineraryStopInput[], homeLegs: readonly ItineraryLegInput[] = []): Itinerary {
   const days = new Map<string, ItineraryDay>();
   const day = (date: string): ItineraryDay => {
     let d = days.get(date);
@@ -236,7 +250,10 @@ export function buildItinerary(stops: ItineraryStopInput[]): Itinerary {
   }
   // The last stop's departure day, so the trip home has somewhere to go.
   const last = stops.at(-1);
-  if (last) day(last.depart);
+  if (last) {
+    const d = day(last.depart);
+    if (!d.stopId && last.nights > 0) d.leaving = { stopId: last.id, stopDay: stopDayCount(last.nights, true), cityName: last.city.name };
+  }
 
   // Travel: legs on their departure day; arrivals without legs still mark the day.
   // Clash checks look at every leg that leaves or lands that day.
@@ -260,13 +277,22 @@ export function buildItinerary(stops: ItineraryStopInput[]): Itinerary {
     }
   }
 
+  if (last) {
+    for (const input of homeLegs) {
+      const leg: ItineraryLeg = { ...input, stopId: last.id };
+      touch(datePart(leg.departAt), leg);
+      touch(datePart(leg.arriveAt), leg);
+    }
+  }
+
   // Planned activities.
   const stopSummaries: ItineraryStop[] = [];
   for (const s of stops) {
+    const dayCount = stopDayCount(s.nights, s === last);
     const summary: ItineraryStop = {
       stopId: s.id,
       cityName: s.city.name,
-      days: Array.from({ length: Math.max(s.nights, 1) }, (_, i) => ({ stopDay: i + 1, date: addDays(s.arrive, i) })),
+      days: Array.from({ length: dayCount }, (_, i) => ({ stopDay: i + 1, date: addDays(s.arrive, i) })),
       unscheduled: [],
       needsNewDay: [],
     };
@@ -280,7 +306,6 @@ export function buildItinerary(stops: ItineraryStopInput[]): Itinerary {
         durationMin: a.durationMin ?? null,
         conflicts: [],
       };
-      const dayCount = Math.max(s.nights, 1);
       let stopDay = a.day ?? null;
       if (stopDay == null) {
         // Nobody put it on a day, but its date may: one possible day of the stop is where it goes.
@@ -304,6 +329,11 @@ export function buildItinerary(stops: ItineraryStopInput[]): Itinerary {
       if (when) item.conflicts.push(when);
       const travel = travelConflict(a, date, s.city.tz, touching.get(date) ?? []);
       if (travel) item.conflicts.push(travel);
+      if (!when && a.startTime) {
+        const sun = s.city.lat != null && s.city.lon != null ? sunTimes(s.city.lat, s.city.lon, date, s.city.tz) : null;
+        const problem = timeProblem(a, date, a.startTime, a.durationMin ?? DEFAULT_DURATION, sun);
+        if (problem) item.conflicts.push(problem);
+      }
       target.items.push(item);
     }
     summary.unscheduled.sort(byTime);

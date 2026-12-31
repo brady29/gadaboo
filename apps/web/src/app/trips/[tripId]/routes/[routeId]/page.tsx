@@ -53,7 +53,7 @@ import { BetterOrder, MapOrLine } from "@/components/route-views";
 import { BookedPrompt, NextToBook, useBookedPrompt } from "@/components/next-to-book";
 import { BudgetFlow } from "@/components/budget-flow";
 import { ChangeHistory, ChangeNotices } from "@/components/change-history";
-import { BudgetPanel, roughCad } from "@/components/budget-panel";
+import { BudgetPanel } from "@/components/budget-panel";
 import { ChecksPanel } from "@/components/checks-panel";
 import { FlightNotices } from "@/components/flight-prices";
 import { ScreenError } from "@/components/screen-error";
@@ -75,6 +75,7 @@ import { useCitySearch, useClimate, useRoute, useRouteLibrary } from "@/lib/quer
 import { usePlanToggle, useRouteEdit, type SavedEdit } from "@/lib/route-save";
 import { changeBar, dragOrder, moveLabel as describeMove, nightsInverse, pushUndo, stepOrder } from "@/lib/route-edits";
 import { refreshAfter } from "@/lib/query-keys";
+import { useMoney } from "@/lib/money";
 
 // The drawers open on demand, so their code loads then rather than with the page.
 const ActivityDrawer = dynamic(() => import("@/components/activity-drawer").then((m) => m.ActivityDrawer), { ssr: false });
@@ -142,6 +143,7 @@ function JumpLinks({ label, lead, className = "", version }: { label: string; le
 }
 
 function Editor({ view }: { view: RouteView }) {
+  const { roughCad } = useMoney();
   const { me } = useAuth();
   const routeId = view.route.id;
   const canEdit = hasRole(view.role, "editor");
@@ -305,6 +307,16 @@ function Editor({ view }: { view: RouteView }) {
     if (inverse) setStack((s) => pushUndo(s, { message, inverse }));
     setNotice(message);
   };
+  /**
+   * Save a change, then record it. mutate()'s own onSuccess runs only for the newest call, so of two quick changes
+   * the first would never reach the undo stack; mutateAsync settles for each. A failure shows its toast from the hook.
+   */
+  const save = (change: SavedEdit, message: string, inverse?: SavedEdit) => {
+    edit.mutateAsync(change).then(
+      () => record(message, inverse),
+      () => {},
+    );
+  };
   const undo = () => {
     const top = stack[stack.length - 1];
     // One undo at a time: a second click before the first is saved would reverse the same change twice.
@@ -320,7 +332,7 @@ function Editor({ view }: { view: RouteView }) {
   const setNights = (next: NightsChange[], impact: EditImpact) => {
     const message = nightsMessage(view.stops, next, impact, hasBookings);
     const inverse: SavedEdit = { kind: "setNights", nights: nightsInverse(view.stops, next) };
-    edit.mutate({ kind: "setNights", nights: next }, { onSuccess: () => record(message, inverse) });
+    save({ kind: "setNights", nights: next }, message, inverse);
     setTrade(null);
   };
 
@@ -340,7 +352,7 @@ function Editor({ view }: { view: RouteView }) {
     const run = () => {
       const inverse: SavedEdit = { kind: "reorder", stopIds: ids };
       const message = [what, ...impactParts(impact, hasBookings)].join(" · ");
-      edit.mutate({ kind: "reorder", stopIds }, { onSuccess: () => record(message, inverse) });
+      save({ kind: "reorder", stopIds }, message, inverse);
     };
     if (!impact.breaks.length) return run();
     setGuard({ title: `${what}?`, body: impactSentences(impact), confirmLabel: "Move it anyway", onConfirm: run });
@@ -366,7 +378,7 @@ function Editor({ view }: { view: RouteView }) {
         <p key="undo">Its tickets and planned activities are removed from this route, and this can&apos;t be undone.</p>,
       ],
       confirmLabel: `Remove ${stop.city.name}`,
-      onConfirm: () => edit.mutate({ kind: "deleteStop", stopId: stop.id }, { onSuccess: () => record(`Removed ${stop.city.name}`) }),
+      onConfirm: () => save({ kind: "deleteStop", stopId: stop.id }, `Removed ${stop.city.name}`),
     });
   };
 
@@ -566,7 +578,7 @@ function Editor({ view }: { view: RouteView }) {
                 }
               />
             ) : null}
-            {china?.entries.length ? (
+            {china?.entries.length && !china.daysUnknown ? (
               <BoardStat
                 label="China days"
                 hint={`Days in China on each visit, of the ${china.limitDays} ${china.kind === "visa-free" ? "you can stay without a visa" : "the visa allows"}`}

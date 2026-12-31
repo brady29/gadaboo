@@ -1,4 +1,5 @@
 import {
+  acceptInviteBody,
   type CreateTripBody,
   compareQuery,
   createInviteBody,
@@ -10,6 +11,7 @@ import {
   roleSchema,
   type CompareResult,
   type Invite,
+  type InviteIdea,
   type InvitePreview,
   type RouteView,
   type TripDetail,
@@ -24,6 +26,7 @@ import { budgetPerPerson, draftRoute, tripShape } from "@gadaboo/rules";
 import { arriveModes } from "../services/leg-evidence";
 import { AiLimitError } from "../services/ai-budget";
 import { idFrom, newToken, nowIso } from "../ids";
+import { deleteTrip, leaveTrip } from "../services/account";
 import { buildRouteView, summarize } from "../services/route-view";
 import { checkGuestTripLimit } from "../services/guests/access";
 
@@ -36,10 +39,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
   const { repos, guards, config } = ctx;
 
-  async function routeView(routeId: string, role: Parameters<typeof buildRouteView>[1]): Promise<RouteView> {
+  async function routeView(routeId: string, role: Parameters<typeof buildRouteView>[1], viewer: AuthUser): Promise<RouteView> {
     const stored = await repos.routes.load(routeId);
     if (!stored) throw notFound("Route");
-    return buildRouteView(stored, role);
+    return buildRouteView(await ctx.countries.forViewer(stored, viewer), role);
   }
 
   app.get("/trips", { config: { access: "user" } }, async (req) => {
@@ -244,7 +247,7 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
       repos.trips.routeIds(id),
     ]);
     if (!trip) throw notFound("Trip");
-    const routes = await Promise.all(routeIds.map(async (rid) => summarize(await routeView(rid, role))));
+    const routes = await Promise.all(routeIds.map(async (rid) => summarize(await routeView(rid, role, user))));
     routes.sort((a, b) => Number(b.isCurrent) - Number(a.isCurrent) || a.createdAt.localeCompare(b.createdAt));
     return { trip, role, members: namesFor(user, members), routes };
   });
@@ -294,9 +297,7 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     if (config.DEMO_TRIP_ID && id === config.DEMO_TRIP_ID) throw badRequest("This is the demo's trip, so it can't be deleted. Archive it instead.");
-    await repos.trips.remove(id);
-    // The bytes of its chat photos go too. The trip is already gone, so a failure here only leaves bytes behind.
-    await ctx.files?.removeTrip(id).catch((err: unknown) => req.log.warn({ err: String(err), tripId: id }, "trip delete: removing its files failed"));
+    await deleteTrip({ repos, files: ctx.files }, id, req.log);
     // Anyone with it open is sent back to their trips.
     ctx.notify(id, { kind: "deleted" }, user.id);
     reply.status(204);
@@ -331,8 +332,7 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
     if (target.role === "owner" && members.filter((m) => m.role === "owner").length === 1) {
       throw badRequest("A trip needs an owner. Make someone else an owner first.");
     }
-    await repos.trips.removeMember(id, userId);
-    await repos.calendar.remove(userId, id);
+    await leaveTrip({ repos, files: ctx.files }, id, userId, req.log);
     ctx.notify(id, { kind: "members" }, user.id);
     return leaving ? [] : repos.trips.members(id);
   });
@@ -358,9 +358,19 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
     return { ...invite, expired: invite.expiresAt < new Date().toISOString() };
   });
 
+  /** A few ideas to vote on before signing up. The votes stay in the browser until the invite is accepted. */
+  app.get("/invites/:token/ideas", { config: { access: "public" } }, async (req): Promise<InviteIdea[]> => {
+    const { token } = ctx.parse(z.object({ token: z.string().min(8) }), req.params);
+    const invite = await repos.trips.getInvite(token);
+    if (!invite) throw notFound("Invite");
+    if (invite.expiresAt < new Date().toISOString()) throw inviteExpired();
+    return repos.votes.inviteIdeas(token);
+  });
+
   app.post("/invites/:token/accept", { config: { needsAccount: true, access: { own: "the invite token" } } }, async (req) => {
     const user = ctx.user(req);
     const { token } = ctx.parse(z.object({ token: z.string().min(8) }), req.params);
+    const { votes } = ctx.parse(acceptInviteBody, req.body);
     const invite = await repos.trips.getInvite(token);
     if (!invite) throw notFound("Invite");
     if (invite.expiresAt < new Date().toISOString()) throw inviteExpired();
@@ -371,6 +381,12 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
     if (invite.role === "owner") await repos.trips.deleteInvite(token);
     const role = hasRole(current?.role, invite.role) ? current!.role! : invite.role;
     ctx.notify(invite.trip.id, { kind: "members" }, user.id);
+    // Votes made on the invite page before signing up. Only for ideas on this trip.
+    if (votes.length) {
+      const onTrip = await repos.votes.ideasOnTrip(invite.trip.id, votes.map((v) => v.activityId));
+      for (const v of votes) if (onTrip.has(v.activityId)) await repos.activities.vote(invite.trip.id, user.id, v.activityId, v.value);
+      ctx.notify(invite.trip.id, { kind: "activities" }, user.id);
+    }
     return { tripId: invite.trip.id, role };
   });
 
@@ -393,7 +409,7 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
     }
     ctx.notify(id, { kind: "trip" }, user.id);
     reply.status(201);
-    return routeView(routeId, role);
+    return routeView(routeId, role, user);
   });
 
   /** Two routes side by side: shared and unique cities, nights per country, activities gained or lost. */
@@ -403,8 +419,8 @@ export function tripRoutes(app: FastifyInstance, ctx: AppContext) {
     const ga = ctx.granted(req);
     const gb = await guards.route(user, b, "viewer");
     const [viewA, viewB, cities, nightsA, nightsB] = await Promise.all([
-      routeView(a, ga.role),
-      routeView(b, gb.role),
+      routeView(a, ga.role, user),
+      routeView(b, gb.role, user),
       repos.routes.compareCities(a, b),
       repos.routes.nightsByCountry(a),
       repos.routes.nightsByCountry(b),

@@ -17,6 +17,7 @@ import { StayCard } from "./stay-card";
 import { STATUS_LABEL, STATUS_STYLE } from "./stay-summary";
 import { Button, ErrorNote, Input, Label, Select, Spinner, Tag } from "./ui";
 import { useSwipeToClose } from "./motion";
+import { useMoney } from "@/lib/money";
 
 /**
  * The dates a hotel was booked for. They become fixed dates the route builder
@@ -240,6 +241,7 @@ export function HotelDrawer({
   canVote: boolean;
   onClose: () => void;
 }) {
+  const { real, typed } = useMoney();
   const areas = useAreas(tripId, stop.city.code);
   const hotels = useHotels(tripId, stop.city.code);
   const write = useRouteEdit(routeId);
@@ -350,8 +352,8 @@ export function HotelDrawer({
                           <MapsLink name={h.name} near={`${h.areaName}, ${h.cityName}`} lat={h.lat} lon={h.lon} />
                           {h.priceCadPerNight != null ? (
                             <span className="font-mono">
-                              ${h.priceCadPerNight}/{h.priceBasis === "room" ? "room" : "person"}
-                              {pp != null && h.priceBasis === "room" ? ` · $${pp} pp` : ""}
+                              {typed(h.priceCadPerNight)}/{h.priceBasis === "room" ? "room" : "person"}
+                              {pp != null && h.priceBasis === "room" ? ` · ${real(pp)} pp` : ""}
                             </span>
                           ) : null}
                           {stay ? (

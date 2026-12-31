@@ -1,7 +1,9 @@
 import type { Area, CopyShareResult, GalleryPage, LibraryActivity, PublicShare, RouteView, ShareState, ShareStatus, StopLibrary, TripDetail } from "@gadaboo/contracts";
 import { addDays, daysBetween } from "@gadaboo/rules";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { resolve } from "node:path";
 import { seedDemoShare } from "../src/services/shares/demo";
+import { seedSampleTrips } from "../src/services/shares/samples";
 import { client, signIn, startHarness, type Harness } from "./harness";
 
 const TRIP = "asia-2027";
@@ -477,6 +479,40 @@ describe("the demo share", () => {
     const trips = (await client(h.app, demo.body.token).get<{ id: string }[]>("/trips")).body;
     expect(trips.map((t) => t.id)).toEqual(["demo-trip"]);
     expect(tripStart).toBe((await owner.api.get<TripDetail>(`/trips/${TRIP}`)).body.trip.startDate);
+  });
+});
+
+describe("Gadaboo's sample trips", () => {
+  const seedDir = resolve(import.meta.dirname, "../../../seed");
+  const listed = async () => (await anon.get<GalleryPage>("/shares/popular?limit=48")).body.items;
+
+  it("are listed and labelled, made once, and copied like any other", async () => {
+    const { made } = await seedSampleTrips(h.db, { seedDir });
+    expect(made.length).toBeGreaterThanOrEqual(5);
+    expect((await seedSampleTrips(h.db, { seedDir })).made).toEqual([]);
+
+    const items = await listed();
+    const samples = items.filter((i) => i.byGadaboo && i.title !== "Sample trip: East Asia");
+    expect(samples).toHaveLength(made.length);
+    expect(samples.every((i) => i.title.startsWith("Sample trip: ") && i.nights > 0)).toBe(true);
+    const portugal = samples.find((i) => i.title === "Sample trip: Portugal by train")!;
+    expect(portugal).toMatchObject({ cities: ["Lisbon", "Porto"], nights: 7, copies: 0 });
+
+    const res = await anon.get<PublicShare>(`/shares/${portugal.slug}`);
+    checkAllowList(res.body);
+    expect(res.body.people).toBeNull();
+    expect(res.body.stops[0]!.planned.length).toBeGreaterThan(2);
+    const copied = await owner.api.post<CopyShareResult>(`/shares/${portugal.slug}/copy`, { startDate: "2028-05-01" });
+    expect(copied.status).toBe(201);
+  });
+
+  it("don't become the demo, and stay down once taken down", async () => {
+    const demo = (await anon.get<{ slug: string }>("/shares/demo")).body;
+    const samples = (await listed()).filter((i) => i.byGadaboo);
+    expect(samples.find((i) => i.slug === demo.slug)?.title).toBe("Sample trip: East Asia");
+    await h.db.query("MATCH (s:Share {id: $id}) SET s.revokedAt = $now", { id: "share-gadaboo-sample-portugal-by-train", now: "2026-12-25T00:00:00.000Z" });
+    expect((await seedSampleTrips(h.db, { seedDir })).made).toEqual([]);
+    expect((await listed()).map((i) => i.title)).not.toContain("Sample trip: Portugal by train");
   });
 });
 

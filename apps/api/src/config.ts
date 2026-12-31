@@ -409,6 +409,13 @@ const envSchema = z.object({
     (v) => (typeof v === "string" ? v.split(",").map((s) => s.trim()).filter(Boolean) : []),
     z.array(z.string().min(1).max(128)),
   ),
+  /**
+   * Google's rating and review summary when a place is opened (Places API, New). Unset: no lookup is ever made.
+   * docs/operations.md, "Place ratings".
+   */
+  GOOGLE_PLACES_API_KEY: optional(z.string()),
+  /** Most lookups a day, across every instance; each one is billed. */
+  GOOGLE_PLACES_DAILY_LIMIT: z.preprocess((v) => (v === "" ? undefined : v), z.coerce.number().int().min(0).max(100_000).default(200)),
   /** The model that puts a finished trip's ideas in order for "Write it up". It only orders; it writes no words. */
   GUIDE_MODEL: text("gemini-4-hydrogen"),
   /**

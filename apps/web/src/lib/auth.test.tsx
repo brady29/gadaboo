@@ -1,4 +1,4 @@
-import { PLACEHOLDER_NAME, type Me } from "@gadaboo/contracts";
+import { PLACEHOLDER_NAME, TERMS_VERSION, type Me } from "@gadaboo/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -100,11 +100,11 @@ it("a guest who signs in by name brings their trips, asked for as the new accoun
   ]);
 });
 
-it("starts as a guest, with Turnstile's token only when there is one", async () => {
+it("starts as a guest who agreed to the terms, with Turnstile's token only when there is one", async () => {
   for (const [token, body] of [
-    [undefined, {}],
-    ["", {}],
-    ["turn", { turnstileToken: "turn" }],
+    [undefined, { agreed: TERMS_VERSION }],
+    ["", { agreed: TERMS_VERSION }],
+    ["turn", { agreed: TERMS_VERSION, turnstileToken: "turn" }],
   ] as const) {
     window.localStorage.clear();
     api.mockClear();

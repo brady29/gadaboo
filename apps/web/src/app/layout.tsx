@@ -5,6 +5,7 @@ import "./globals.css";
 import { AppShell } from "@/components/app-shell";
 import { AUTH_BOOT_SCRIPT } from "@/lib/session-hint";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
+import { SITE_DESCRIPTION, SITE_URL } from "@/lib/public/site";
 import { Providers } from "./providers";
 
 // Overpass, drawn from highway signs, for titles and the logo and the logo, Public Sans for text, Chivo Mono for codes and times; all SIL Open Font License
@@ -14,21 +15,19 @@ const publicSans = localFont({ src: "./fonts/public-sans-latin-wght-normal.woff2
 const chivoMono = localFont({ src: "./fonts/chivo-mono-latin-wght-normal.woff2", weight: "100 900", variable: "--font-chivo-mono", display: "swap", preload: false });
 const FONT_VARS = [overpass, publicSans, chivoMono].map((f) => f.variable).join(" ");
 
-const DESCRIPTION = "Plan the big trip together. Gadaboo drafts a route for your group, checks it for visa days and fixed dates, and keeps ideas, bookings and the budget in one place.";
-/** Where the site lives, so a link pasted into the group chat gets its preview. Vercel names its own production address. */
-const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000");
-
-// No `title` here on purpose. Every screen is drawn in the browser and names itself there (usePageTitle); a title
-// from the framework is re-rendered over it. The <title> below is the one the server sends.
+// Pages the server can name say so in their own metadata, and this template finishes it ("Lisbon · Gadaboo"). Screens
+// drawn in the browser (a trip, My trips) start as "Gadaboo" and name themselves with usePageTitle, which writes the
+// title again whenever the framework re-renders it.
 export const metadata: Metadata = {
-  metadataBase: new URL(SITE),
-  description: DESCRIPTION,
+  metadataBase: new URL(SITE_URL),
+  title: { default: "Gadaboo", template: "%s · Gadaboo" },
+  description: SITE_DESCRIPTION,
   applicationName: "Gadaboo",
   icons: { icon: "/icons/icon.svg", apple: "/icons/apple-touch-icon.png" },
   appleWebApp: { capable: true, title: "Gadaboo", statusBarStyle: "black-translucent" },
   // Invite links get pasted into group chats: say what the link is.
-  openGraph: { type: "website", siteName: "Gadaboo", title: "Gadaboo: plan the big trip together", description: DESCRIPTION },
-  twitter: { card: "summary_large_image", title: "Gadaboo: plan the big trip together", description: DESCRIPTION },
+  openGraph: { type: "website", siteName: "Gadaboo", title: "Gadaboo: plan the big trip together", description: SITE_DESCRIPTION },
+  twitter: { card: "summary_large_image", title: "Gadaboo: plan the big trip together", description: SITE_DESCRIPTION },
 };
 
 export const viewport: Viewport = {
@@ -43,7 +42,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     // data-theme is set before paint by the boot script, so React must not warn about it.
     <html lang="en" className={FONT_VARS} suppressHydrationWarning>
       <head>
-        <title>Gadaboo</title>
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT + AUTH_BOOT_SCRIPT }} />
       </head>
       <body className="min-h-dvh antialiased">

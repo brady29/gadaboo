@@ -74,7 +74,7 @@ export const TOOLS = [
     label: () => "Checking the day-by-day plan…",
     async run(input, ctx) {
       const view = await ctx.read<RouteView>(`/routes/${encodeURIComponent(pickRoute(ctx, input.routeId))}`);
-      return trimItinerary(buildItinerary(view.stops), { from: input.from, to: input.to }, ctx.seen);
+      return trimItinerary(buildItinerary(view.stops, view.homeLegs), { from: input.from, to: input.to }, ctx.seen);
     },
   }),
   define({

@@ -3,10 +3,11 @@
 import { useState } from "react";
 import { SAMPLE_DATA_NOTE, type FlightPriceHistory, type TripFlightItem } from "@gadaboo/contracts";
 import { dayDate, nearbyDayText, NEARBY_FARE_DAYS, shortDate, type SignalConfidence, type SignalVerdict } from "@gadaboo/rules";
-import { cad, nearbyFareDay as nearbyDay, nearbyFareNote, useLegFlightPrices, useTripFlightPrices } from "@/lib/flights";
+import { nearbyFareDay as nearbyDay, nearbyFareNote, useLegFlightPrices, useTripFlightPrices } from "@/lib/flights";
 import { PriceChart } from "./price-chart";
 import { PriceWatch } from "./price-watch";
 import { ErrorNote, Spinner } from "./ui";
+import { useMoney } from "@/lib/money";
 
 const VERDICT: Record<SignalVerdict, { label: string; style: string }> = {
   buy: { label: "Looks like a good time to book", style: "bg-ok/15 text-ok" },
@@ -36,6 +37,7 @@ function SampleBadge() {
 }
 
 function Body({ data }: { data: FlightPriceHistory }) {
+  const cad = useMoney().real;
   const { latest, signal, drop } = data;
   const group = latest?.priceCad != null ? latest.priceCad * data.travellers : null;
   const planned = data.departDate;
@@ -167,6 +169,7 @@ export function FlightPricePanel({ legId }: { legId: string }) {
 
 /** Price-drop notices for the trip's current route, shown at the top of the route page. */
 export function FlightNotices({ tripId }: { tripId: string }) {
+  const cad = useMoney().real;
   const q = useTripFlightPrices(tripId);
   const notices = q.data?.notices ?? [];
   if (!q.data?.enabled || notices.length === 0) return null;
@@ -196,6 +199,7 @@ export function FlightNotices({ tripId }: { tripId: string }) {
  * Watch toggle that opens the watch settings for that flight.
  */
 export function FlightLines({ tripId }: { tripId: string }) {
+  const cad = useMoney().real;
   const q = useTripFlightPrices(tripId);
   const [open, setOpen] = useState<string | null>(null);
   const data = q.data;

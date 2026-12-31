@@ -25,6 +25,9 @@ export interface OutboxItem {
 const EVENT = "gadaboo:outbox";
 const keyFor = (userId: string) => `outbox:${userId}`;
 
+/** The account was deleted: what it hadn't sent goes too. */
+export const forgetOutbox = (userId: string): Promise<void> => offlineStore.remove(keyFor(userId));
+
 export async function listOutbox(userId: string): Promise<OutboxItem[]> {
   return (await offlineStore.get<OutboxItem[]>(keyFor(userId))) ?? [];
 }

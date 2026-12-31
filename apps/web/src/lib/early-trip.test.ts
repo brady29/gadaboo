@@ -33,6 +33,8 @@ describe("starting the trip before there is an account", () => {
   it("leaves it be when the answers are the same, and replaces it, as the same guest, when they change", async () => {
     await startEarlyTrip(draft, guest);
     await startEarlyTrip({ ...draft, savedAt: 99 }, guest);
+    // Liking an idea in the demo isn't a new answer: it becomes a vote later.
+    await startEarlyTrip({ ...draft, ideas: [{ cityCode: "TYO", title: "Senso-ji" }] }, guest);
     expect(made).toBe(1);
     await startEarlyTrip({ ...draft, travellers: 5 }, guest);
     expect(guest).toHaveBeenCalledOnce();

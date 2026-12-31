@@ -26,11 +26,13 @@ export function todoRoutes(app: FastifyInstance, ctx: AppContext) {
   }
 
   /** The current route's facts the suggestions depend on. */
-  async function suggestionsFor(tripId: string, existing: TodoView[]): Promise<TodosView["suggestions"]> {
+  async function suggestionsFor(tripId: string, existing: TodoView[], user: AuthUser): Promise<TodosView["suggestions"]> {
     const routeId = await repos.trips.currentRouteId(tripId);
     const stored = routeId ? await repos.routes.load(routeId) : null;
     if (!stored) return [];
     const view = buildRouteView(stored, "owner");
+    // The entry steps are the Canadian ones; someone who told us they hold another passport gets a plain reminder.
+    const passports = await ctx.countries.passports(user);
     const titles = new Set(existing.map((t) => t.title.toLowerCase()));
     return suggestedTodos({
       countries: [...new Set(view.stops.map((s) => s.country.iso))],
@@ -38,19 +40,20 @@ export function todoRoutes(app: FastifyInstance, ctx: AppContext) {
       returnDate: view.checks.returnDate,
       hasFlights: view.stops.some((s) => s.arriveMode === "flight"),
       japanRail: view.stops.filter((s) => s.country.iso === "JP" && (s.arriveMode === "hsr" || s.arriveMode === "train")).length >= 2,
+      otherPassport: passports.length > 0 && !passports.includes("CA"),
     })
       .filter((s) => !titles.has(s.title.toLowerCase()))
       .map(({ title, scope, due, notes }) => ({ title, scope, due, ...(notes ? { notes } : {}) }));
   }
 
-  async function view(tripId: string, canEdit: boolean): Promise<TodosView> {
+  async function view(tripId: string, canEdit: boolean, user: AuthUser): Promise<TodosView> {
     const [members, todos] = await Promise.all([repos.trips.members(tripId), repos.todos.list(tripId)]);
     return {
       tripId,
       members: members.map((m) => ({ id: m.id, name: m.name })),
       todos: todos.sort((a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999") || a.createdAt.localeCompare(b.createdAt)),
       canEdit,
-      suggestions: canEdit ? await suggestionsFor(tripId, todos) : [],
+      suggestions: canEdit ? await suggestionsFor(tripId, todos, user) : [],
     };
   }
 
@@ -58,7 +61,7 @@ export function todoRoutes(app: FastifyInstance, ctx: AppContext) {
     const user = ctx.user(req);
     const { id } = ctx.parse(idParams, req.params);
     const { role } = ctx.granted(req);
-    const todos = await view(id, hasRole(role, "editor") && !user.isDemo);
+    const todos = await view(id, hasRole(role, "editor") && !user.isDemo, user);
     return { ...todos, members: namesFor(user, todos.members) };
   });
 

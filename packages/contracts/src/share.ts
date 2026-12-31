@@ -135,6 +135,8 @@ export interface PublicShare {
 export interface GalleryItem {
   slug: string;
   title: string;
+  /** One of Gadaboo's own sample trips, not one somebody planned: the page says so. */
+  byGadaboo: boolean;
   days: number;
   nights: number;
   cities: string[];

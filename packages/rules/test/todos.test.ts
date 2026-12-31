@@ -56,4 +56,14 @@ describe("to-dos", () => {
     expect(titles(["KR"])).not.toContain("K-ETA for South Korea (if required)");
     expect(titles(["KR"], "2028-03-01")).toContain("K-ETA for South Korea (if required)");
   });
+
+  it("gives someone on another passport one general reminder in place of the Canadian entry steps", () => {
+    const input = { countries: ["CN", "VN", "ID", "KR"], startDate: "2028-05-09", returnDate: "2028-06-01", hasFlights: true, japanRail: false };
+    const titles = suggestedTodos({ ...input, otherPassport: true }).map((t) => t.title);
+    expect(titles).toContain("Check what your passport needs for each country");
+    for (const canadian of ["Vietnam e-visa", "Indonesia visa on arrival or e-VOA", "K-ETA for South Korea (if required)", "Check China entry: visa-free days or a visa"]) {
+      expect(titles).not.toContain(canadian);
+      expect(suggestedTodos(input).map((t) => t.title)).toContain(canadian);
+    }
+  });
 });

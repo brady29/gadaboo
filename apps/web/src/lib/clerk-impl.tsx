@@ -28,8 +28,16 @@ export function ClerkBridge() {
       getToken: () => getTokenRef.current(),
       profile: name || email ? { name, email } : undefined,
       signOut: () => clerk.signOut(),
+      deleteSignIn: async () => {
+        // Off in Clerk's settings, or Clerk wants a fresh sign-in first: the caller says the sign-in is still there.
+        if (!user?.deleteSelfEnabled) return false;
+        return user.delete().then(
+          () => true,
+          () => false,
+        );
+      },
     });
-  }, [isLoaded, isSignedIn, name, email, clerk, setClerkState]);
+  }, [isLoaded, isSignedIn, name, email, user, clerk, setClerkState]);
 
   return null;
 }

@@ -165,6 +165,8 @@ test.describe("the Stay prices map layer", () => {
 test.describe("the Data page", () => {
   test("shows Inside Airbnb coverage, snapshot dates, the attribution and the stay checks", async ({ page }) => {
     await page.goto("/data");
+    // The page is drawn again when the signed-in layout takes over, which closes a section opened before that.
+    await expect(page.getByTestId("sidebar")).toBeVisible();
     await page.getByTestId("fold-stay").getByRole("heading").click();
     const stay = page.getByTestId("data-stay");
     await expect(stay).toBeVisible();

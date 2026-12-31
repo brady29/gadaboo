@@ -7,6 +7,7 @@ import { angleBetween, clamp, easeInOutCubic, lerp, lonDelta, slerp, toLonLat, t
 import { modeName, tripPath, type PathPoint, type TripPath } from "@/lib/geo/trip-path";
 import { ModeIcon, MinusIcon, PlusIcon, XIcon } from "./icons";
 import { RouteGlobe, type GlobeStop } from "./route-globe";
+import { useMoney } from "@/lib/money";
 
 /**
  * The route page's map, opened out into the welcome page's globe: the trip flies itself leg by leg from home,
@@ -510,6 +511,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function Legs({ legs, fallback }: { legs: Leg[]; fallback: ReactNode }) {
+  const { real } = useMoney();
   if (!legs.length) return <p className="text-sm text-[#5c5c5c]">{fallback}</p>;
   return (
     <ul className="space-y-2">
@@ -526,7 +528,7 @@ function Legs({ legs, fallback }: { legs: Leg[]; fallback: ReactNode }) {
               <span className="block text-xs text-[#5c5c5c]">
                 {[l.operator, l.number].filter(Boolean).join(" ") || modeName(l.mode)}
                 {when ? ` · ${when}` : ""}
-                {l.priceCad != null ? ` · $${Math.round(l.priceCad).toLocaleString("en-CA")}` : ""}
+                {l.priceCad != null ? ` · ${real(l.priceCad)}` : ""}
               </span>
             </span>
             <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${status.cls}`}>{status.text}</span>
@@ -538,6 +540,7 @@ function Legs({ legs, fallback }: { legs: Leg[]; fallback: ReactNode }) {
 }
 
 function Stays({ stays }: { stays: StopStay[] }) {
+  const { real } = useMoney();
   const order = { booked: 0, chosen: 1, shortlist: 2 } as Record<string, number>;
   const shown = [...stays].sort((a, b) => (order[a.status] ?? 3) - (order[b.status] ?? 3)).slice(0, 2);
   if (!shown.length) return <p className="text-sm text-[#5c5c5c]">No hotel picked yet.</p>;
@@ -548,7 +551,7 @@ function Stays({ stays }: { stays: StopStay[] }) {
           <span className="min-w-0 truncate font-semibold">{s.hotel.name}</span>
           <span className="shrink-0 text-xs text-[#5c5c5c]">
             {STAY_STATUS[s.status] ?? s.status}
-            {s.perPersonCadPerNight != null ? ` · $${Math.round(s.perPersonCadPerNight)}/night` : ""}
+            {s.perPersonCadPerNight != null ? ` · ${real(s.perPersonCadPerNight)}/night` : ""}
           </span>
         </li>
       ))}

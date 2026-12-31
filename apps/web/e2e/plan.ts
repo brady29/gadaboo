@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 
 /**
  * Answers the questions a new trip is made from (components/trip-questions), from the first one up to the button on
- * the last, which is left for the test to press: "Last: your account" signed out, "Draft our route" signed in.
+ * the last, which is left for the test to press: "Last: your trip" signed out, "Draft our route" signed in.
  */
 export async function answerQuestions(
   page: Page,

@@ -80,8 +80,11 @@ const ARRIVAL_FORMS: Record<string, string> = {
   MV: "Maldives: IMUGA declaration, within 96 hours before",
 };
 
-/** Things nearly every trip abroad needs, and a few that depend on where the route goes. */
-export function suggestedTodos(input: { countries: readonly string[]; startDate: string; returnDate: string; hasFlights: boolean; japanRail: boolean }): (TodoSuggestion & { due: string })[] {
+/**
+ * Things nearly every trip abroad needs, and a few that depend on where the route goes. The entry ones are for Canadian
+ * passports, so someone travelling on another (`otherPassport`) gets one general reminder in their place.
+ */
+export function suggestedTodos(input: { countries: readonly string[]; startDate: string; returnDate: string; hasFlights: boolean; japanRail: boolean; otherPassport?: boolean }): (TodoSuggestion & { due: string })[] {
   const list: TodoSuggestion[] = [
     { title: "Passport valid for six months after we're home", scope: "each", daysBefore: 90, notes: `Valid until at least ${shortDate(addDays(input.returnDate, 183))}.` },
     { title: "Travel insurance", scope: "each", daysBefore: 30 },
@@ -90,21 +93,25 @@ export function suggestedTodos(input: { countries: readonly string[]; startDate:
     { title: "Save the trip for offline on your phone", scope: "each", daysBefore: 2, notes: "On the trip's Home page, under Offline. Then the itinerary, tickets and expenses open with no signal." },
   ];
   if (input.countries.includes("CN")) {
+    if (!input.otherPassport) list.push({ title: "Check China entry: visa-free days or a visa", scope: "each", daysBefore: 45, notes: "The route editor's checks count the visa-free days for each entry." });
     list.push(
-      { title: "Check China entry: visa-free days or a visa", scope: "each", daysBefore: 45, notes: "The route editor's checks count the visa-free days for each entry." },
       { title: "Set up Alipay or WeChat Pay with a foreign card", scope: "each", daysBefore: 14 },
       { title: "A VPN that works in mainland China", scope: "each", daysBefore: 7, notes: "Google, WhatsApp and many western apps are blocked there." },
     );
   }
-  if (input.countries.includes("VN")) {
+  if (input.otherPassport) {
+    list.push({ title: "Check what your passport needs for each country", scope: "each", daysBefore: 60, notes: "The route's checks list it by country, with where to confirm it." });
+  }
+  const canadian = (iso: string) => !input.otherPassport && input.countries.includes(iso);
+  if (canadian("VN")) {
     list.push({ title: "Vietnam e-visa", scope: "each", daysBefore: 21, notes: "At evisa.gov.vn. It takes about 3 working days and can't be corrected once sent." });
   }
-  if (input.countries.includes("KH")) list.push({ title: "Cambodia e-visa or visa on arrival", scope: "each", daysBefore: 21 });
-  if (input.countries.includes("LA")) list.push({ title: "Laos eVisa or visa on arrival", scope: "each", daysBefore: 21, notes: "On arrival: a passport photo and US dollars in cash." });
-  if (input.countries.includes("ID")) list.push({ title: "Indonesia visa on arrival or e-VOA", scope: "each", daysBefore: 14 });
-  if (input.countries.includes("LK")) list.push({ title: "Sri Lanka ETA", scope: "each", daysBefore: 14, notes: "At eta.gov.lk, before you fly." });
+  if (canadian("KH")) list.push({ title: "Cambodia e-visa or visa on arrival", scope: "each", daysBefore: 21 });
+  if (canadian("LA")) list.push({ title: "Laos eVisa or visa on arrival", scope: "each", daysBefore: 21, notes: "On arrival: a passport photo and US dollars in cash." });
+  if (canadian("ID")) list.push({ title: "Indonesia visa on arrival or e-VOA", scope: "each", daysBefore: 14 });
+  if (canadian("LK")) list.push({ title: "Sri Lanka ETA", scope: "each", daysBefore: 14, notes: "At eta.gov.lk, before you fly." });
   // Canadians don't need a K-ETA until the end of 2027; other passports, and later trips, might.
-  if (input.countries.includes("KR") && input.startDate > K_ETA_WAIVED_UNTIL) list.push({ title: "K-ETA for South Korea (if required)", scope: "each", daysBefore: 21 });
+  if (canadian("KR") && input.startDate > K_ETA_WAIVED_UNTIL) list.push({ title: "K-ETA for South Korea (if required)", scope: "each", daysBefore: 21 });
   const forms = input.countries.filter((iso) => ARRIVAL_FORMS[iso]).map((iso) => ARRIVAL_FORMS[iso]!);
   if (forms.length) {
     list.push({

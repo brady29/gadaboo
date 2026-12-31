@@ -14,6 +14,7 @@ import { NodeGlyph } from "./glyphs";
 import { MapsLink } from "@/components/maps-link";
 import { routeHref } from "@/lib/routes";
 import { refreshAfter } from "@/lib/query-keys";
+import { useMoney } from "@/lib/money";
 
 const MODE: Record<string, string> = { flight: "Flight", hsr: "High-speed train", train: "Train", maglev: "Maglev", boat: "Boat", road: "Road" };
 
@@ -51,6 +52,7 @@ export function DetailsPanel({
   onExpand(id: string): void;
   onCityScope(code: string): void;
 }) {
+  const { cad, converted } = useMoney();
   const qc = useQueryClient();
   const toast = useToast();
   const vote = useMutation({
@@ -94,7 +96,7 @@ export function DetailsPanel({
               </Row>
               <Row label="Status">{node.style.planned ? "Planned" : "Idea"}</Row>
               {isFixedDate(when) ? <Row label="When">{whenLabel(when)}</Row> : null}
-              {a.costCad != null ? <Row label="Cost">${String(a.costCad)} CAD per person</Row> : null}
+              {a.costCad != null ? <Row label="Cost">{converted ? `≈${cad(Number(a.costCad))}` : `$${String(a.costCad)} CAD`} per person</Row> : null}
               <Row label="Votes">
                 <span className="inline-flex items-center gap-2">
                   <button

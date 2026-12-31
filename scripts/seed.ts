@@ -7,6 +7,7 @@
 import { createGraphClient, dbConfigFromEnv } from "@gadaboo/api/db";
 import { migrateGraphExplorer, seedDatabase } from "@gadaboo/api/seed";
 import { seedDemoShare } from "@gadaboo/api/demo-share";
+import { seedSampleTrips } from "@gadaboo/api/sample-trips";
 import { resolve } from "node:path";
 
 const db = await createGraphClient(dbConfigFromEnv());
@@ -35,6 +36,8 @@ try {
     const share = await seedDemoShare(db, { tripId: result.tripId });
     const web = process.env.PUBLIC_WEB_URL ?? "http://localhost:3000";
     console.log(share ? `Demo share${share.created ? " made" : ""}: ${web}/t/${share.slug}` : "Demo share not made: the trip has no route with stops.");
+    const samples = await seedSampleTrips(db, { seedDir: resolve(import.meta.dirname, "../seed") });
+    console.log(`Sample trips for the gallery: ${samples.made.length ? `${samples.made.length} made` : "already there"}.`);
   }
   if (result.ownerInvite) {
     const web = process.env.PUBLIC_WEB_URL ?? "http://localhost:3000";

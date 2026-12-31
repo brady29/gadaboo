@@ -1,6 +1,7 @@
 "use client";
 
 import { OfflineBanner, OfflineManager } from "./offline";
+import { AgreementGate, needsAgreement, readableBeforeAgreeing } from "./agreement";
 import { GuestBanner, SignUpSheet, openSignUp } from "./guest";
 import { useConfirm } from "./confirm";
 import { SignInLink } from "./join";
@@ -398,6 +399,7 @@ function TripLinks({ tripId, routeId, path, open }: { tripId: string; routeId?: 
         ],
   };
   const itinerary: NavEntry = { href: `${base}/itinerary${route ? `?route=${encodeURIComponent(route.id)}` : ""}`, label: "Itinerary", active: at("itinerary") || at("print") };
+  const onTrip = tripIsOn(trip.data?.trip.startDate, route?.returnDate, localToday());
   // The pages for the days themselves. They were only reachable from Home's "More for this trip", so on the road
   // (where Today is the page you want) it took a trip to Home first.
   const days: NavSection = {
@@ -407,7 +409,8 @@ function TripLinks({ tripId, routeId, path, open }: { tripId: string; routeId?: 
     items: [
       // A stay or a day trip has its itinerary up in Overview already.
       ...(tour ? [itinerary] : []),
-      page("today", "Today"),
+      // While the trip is on, Today is pinned at the top of the menu instead.
+      ...(onTrip ? [] : [page("today", "Today")]),
       page("todos", "To-dos"),
     ],
   };
@@ -425,20 +428,26 @@ function TripLinks({ tripId, routeId, path, open }: { tripId: string; routeId?: 
       ? [page("library", "Activities"), page("inbox", "Inbox"), page("compare", "Compare routes"), page("paths", "Find a path"), page("graph", "Graph")]
       : [page("library", "Activities"), page("inbox", "Inbox")],
   };
-  const sections = [overview, days, bookings, explore];
+  const ready: NavSection = {
+    id: "ready",
+    label: "Getting ready",
+    icon: SuitcaseIcon,
+    items: [page("packing", "Packing"), page("documents", "Documents")],
+  };
+  const sections = [overview, days, bookings, ready, explore];
   // The camera (feature 8) sits in the menu while the trip is on: from its start to the current route's return.
-  const today = localToday();
-  const onTrip = tripIsOn(trip.data?.trip.startDate, route?.returnDate, today);
   const { shown, toggle } = useSections(sections.find((s) => s.items.some((i) => i.active))?.id);
   const group = (s: NavSection) => <NavGroup section={s} open={open} shown={Boolean(shown[s.id])} onToggle={() => toggle(s.id)} />;
   return (
     <nav aria-label="Trip" className="grid gap-1">
+      {onTrip ? <NavItem {...page("today", "Today")} icon={SunIcon} open={open} /> : null}
       {group(overview)}
       <NavItem {...page("swipe", "Gadaboo Taste")} icon={CardsIcon} open={open} />
       <ChatLink tripId={tripId} active={at("chat")} open={open} />
       {onTrip ? <NavItem href={cameraHref(tripId)} label="Camera" active={path === "/camera"} icon={CameraIcon} open={open} /> : null}
       {group(days)}
       {group(bookings)}
+      {group(ready)}
       {group(explore)}
     </nav>
   );
@@ -917,7 +926,7 @@ function PublicBar({ guess = false }: { guess?: boolean }) {
  * phones a bar along the bottom has the main pages, and the full menu slides out over the page.
  */
 export function AppShell({ children }: { children: ReactNode }) {
-  const { status } = useAuth();
+  const { status, me, offline } = useAuth();
   const path = usePathname();
   const router = useRouter();
   // In the native app (feature 8): a tapped notification, or something shared into the app, opens its page here.
@@ -943,6 +952,17 @@ export function AppShell({ children }: { children: ReactNode }) {
         <PublicBar guess={status === "loading"} />
         {children}
       </>
+    );
+  }
+  // Signed in but not agreed yet: nothing of the app is drawn, so no trip is made or read behind the question.
+  if (needsAgreement(me, offline)) {
+    return readableBeforeAgreeing(path) ? (
+      <>
+        <PublicBar guess={false} />
+        {children}
+      </>
+    ) : (
+      <AgreementGate />
     );
   }
   return (

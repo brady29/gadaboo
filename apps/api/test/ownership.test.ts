@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { MAY_MENTION_A_CLAIMED_GUEST, MAY_MENTION_A_DELETED_TRIP, NODES, OTHER_LINKS, PERSON_LINKS, PERSON_OWN, PERSON_SETTINGS } from "../src/repositories/ownership";
+import { MAY_MENTION_A_CLAIMED_GUEST, MAY_MENTION_A_DELETED_TRIP, NODES, OTHER_LINKS, PERSON_LINK_IDS, PERSON_LINKS, PERSON_OWN, PERSON_SETTINGS } from "../src/repositories/ownership";
 import { createRepositories } from "../src/repositories";
 import { claimGuest } from "../src/services/guests/service";
 import { signIn, startHarness, type Harness } from "./harness";
@@ -100,7 +100,7 @@ describe("a guest signing up", () => {
     // The fixture writes the guest's id everywhere the list says one can be, and nowhere else.
     const listed = Object.entries(NODES).flatMap(([label, o]) => (o.person ?? []).map((prop) => `${label}.${prop}`));
     const allowed = (where: string) => where.split(".")[0]! in MAY_MENTION_A_CLAIMED_GUEST;
-    expect((await mentions(h, [guestId])).filter((where) => !allowed(where))).toEqual(listed.sort());
+    expect((await mentions(h, [guestId])).filter((where) => !allowed(where))).toEqual([...listed, ...PERSON_LINK_IDS].sort());
     const had = await links(guestId);
     expect(Object.keys(had).sort(), "test/ownership-kit.ts gives the person one of each").toEqual(Object.keys(PERSON_LINKS).sort());
     const [guest] = await rows<{ u: Record<string, unknown> }>("MATCH (u:User {id: $id}) RETURN properties(u) AS u", { id: guestId });
@@ -122,5 +122,22 @@ describe("a guest signing up", () => {
     expect((await repos.reminders.settings(tripId))?.members).toMatchObject([{ id: account.id, digestEmail: true }]);
     expect(await repos.bookingRecords.forTrip(tripId)).toMatchObject([{ userId: account.id }]);
     expect(await repos.telegram.list(tripId)).toHaveLength(1);
+  });
+});
+
+describe("deleting an account", () => {
+  it("leaves nothing that mentions the person on a trip that carries on", async () => {
+    const [leaver, stayer] = [await signIn(h.app, "Everything Leaver"), await signIn(h.app, "Everything Stayer")];
+    const { repos, tripId } = await oneOfEverything(h, leaver.id);
+    await repos.trips.setMemberRole(tripId, stayer.id, "editor");
+    await repos.chat.create({ id: "own-mention.", tripId, kind: "member", text: "Over to you", createdAt: "2027-01-05T11:00:00.000Z", authorId: stayer.id, authorName: "Stayer", mentionsJson: JSON.stringify([leaver.id, stayer.id]) });
+
+    expect((await leaver.api.del("/me", { confirm: "delete my account" })).status).toBe(200);
+
+    await expectNoGuestMentions(h, leaver.id);
+    // The trip is the other person's now, with what the group kept on it.
+    expect((await stayer.api.get<{ role: string }>(`/trips/${tripId}`)).body.role).toBe("owner");
+    expect(await repos.expenses.list(tripId)).toHaveLength(1);
+    expect(await mentions(h, [stayer.id])).toContain("Message.mentionsJson");
   });
 });

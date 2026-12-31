@@ -5,7 +5,7 @@ import { dayDate } from "@gadaboo/rules";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
-import { BookingsRoutePicker, SectionHeading, money, thingsToBook, useBookings } from "@/components/bookings-shared";
+import { BookingsRoutePicker, SectionHeading, thingsToBook, useBookings } from "@/components/bookings-shared";
 import { ModeIcon } from "@/components/icons";
 import { MapsLink } from "@/components/maps-link";
 import { RemindersCard } from "@/components/reminders-card";
@@ -13,6 +13,7 @@ import { BoardHeader, BoardStat, RequireAuth } from "@/components/shell";
 import { ErrorNote, Spinner } from "@/components/ui";
 import { formatLegTime } from "@/lib/explorer";
 import { bookingExpenseHref, bookingSource, useLedger } from "@/lib/expenses";
+import { useMoney } from "@/lib/money";
 
 const MODE_LABEL: Record<string, string> = { flight: "Flight", hsr: "High-speed train", train: "Train", road: "Road", boat: "Boat", maglev: "Maglev" };
 const STATUS_STYLE: Record<string, string> = {
@@ -21,6 +22,7 @@ const STATUS_STYLE: Record<string, string> = {
   chosen: "bg-sky/15 text-sky",
 };
 function LegCard({ item, travellers, extra }: { item: LegBooking; travellers: number; extra?: ReactNode }) {
+  const money = useMoney().real;
   return (
     <li className="ticket flex flex-col sm:flex-row" data-testid="booking-item" data-kind="leg">
       <div className="flex items-center gap-3 p-3 sm:w-44 sm:flex-col sm:items-start sm:justify-center sm:p-4">
@@ -67,6 +69,7 @@ function LegCard({ item, travellers, extra }: { item: LegBooking; travellers: nu
 }
 
 function StayCard({ item, travellers, extra }: { item: StayBooking; travellers: number; extra?: ReactNode }) {
+  const money = useMoney().real;
   return (
     <li className="ticket flex flex-col sm:flex-row" data-testid="booking-item" data-kind="stay">
       <div className="flex items-center gap-3 p-3 sm:w-44 sm:flex-col sm:items-start sm:justify-center sm:p-4">
@@ -134,6 +137,7 @@ function ItemList({ items, travellers, expense }: { items: BookingItem[]; travel
 }
 
 function Bookings({ tripId }: { tripId: string }) {
+  const money = useMoney().real;
   const routeId = useSearchParams().get("route");
   const q = useBookings(tripId, routeId);
   const b = q.data;

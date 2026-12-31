@@ -1,5 +1,5 @@
 import { arriveModeFor, type AssistantChange, type FoundPlace, type HubRef, type Leg, type LegMode, type LegStatus, type RouteView, type RouteWrite, type StayStatus, type StopView } from "@gadaboo/contracts";
-import type { ArriveMode } from "@gadaboo/rules";
+import { stopDayCount, type ArriveMode } from "@gadaboo/rules";
 
 /**
  * Change sets, the pure part. A change the agent makes runs as a list of
@@ -114,7 +114,7 @@ const stopOf = (view: RouteView | null, stopId: string): StopView => {
 /** The stop an activity is planned at, which must have the day asked for. */
 const stopWithDay = (view: RouteView | null, stopId: string, day: number | undefined): StopView => {
   const stop = stopOf(view, stopId);
-  const days = Math.max(stop.nights, 1);
+  const days = stopDayCount(stop.nights, stop.id === view?.stops.at(-1)?.id);
   if (day && day > days) throw new StaleChange(`${stop.city.name} has only ${days} ${days === 1 ? "day" : "days"} on this route.`);
   return stop;
 };

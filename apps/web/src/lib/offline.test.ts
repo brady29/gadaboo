@@ -74,6 +74,18 @@ describe("saved answers", () => {
     expect(await restore(new QueryClient(), "someone-else")).toBeNull();
   });
 
+  it("checks a copy from moments ago with the API, since it may miss the last change", async () => {
+    const a = new QueryClient();
+    a.setQueryData(keys.route("r1"), { nights: 2 });
+    a.setQueryData(keys.route("r2"), { nights: 5 }, { updatedAt: Date.now() - 2 * 60_000 });
+    store.set(cacheKey("u1"), { savedAt: 1, state: snapshot(a) });
+    const b = new QueryClient();
+    await restore(b, "u1");
+    expect(b.getQueryData(keys.route("r1"))).toEqual({ nights: 2 });
+    expect(b.getQueryState(keys.route("r1"))?.isInvalidated).toBe(true);
+    expect(b.getQueryState(keys.route("r2"))?.isInvalidated).toBe(false);
+  });
+
   it("reads back only a copy saved in this release's shape", async () => {
     const a = new QueryClient();
     a.setQueryData(["route", "r1"], { name: "Main" });

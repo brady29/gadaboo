@@ -86,10 +86,16 @@ export function draftDay(day: string, mustDos: readonly MustDo[], more: readonly
 }
 
 /**
+ * How many days of a stop can hold plans: one for each night, and for the route's last stop the day you go home as
+ * well. The day you leave any other stop is the next one's arrival day, and is planned there. A day stop has its one day.
+ */
+export const stopDayCount = (nights: number, last: boolean): number => (nights <= 0 ? 1 : nights + (last ? 1 : 0));
+
+/**
  * The day of a stop (1 is the arrival day) that a dated must-do falls on, so the itinerary shows it on that
  * day; null when it falls outside the stop.
  */
-export function mustDoDay(arrive: string, nights: number, from: string): number | null {
+export function mustDoDay(arrive: string, nights: number, from: string, last = false): number | null {
   const day = daysBetween(arrive, from) + 1;
-  return day >= 1 && day <= Math.max(nights, 1) ? day : null;
+  return day >= 1 && day <= stopDayCount(nights, last) ? day : null;
 }

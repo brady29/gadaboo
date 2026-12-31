@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useAuth } from "@/lib/auth";
 import { useCopyShare } from "@/lib/share";
 import { defaultStart } from "@/lib/share-format";
+import { GuestAgreement } from "./agreement";
 import { useStartGuest } from "./guest";
 import { RequireAuth } from "./shell";
 import { useToast } from "./toast";
@@ -102,6 +103,7 @@ function CopyForm({ slug, title }: { slug: string; title: string }) {
         </Button>
       </div>
       {status !== "signedIn" ? <p className="text-xs text-ink-soft">No account needed. Sign up later to keep it.</p> : null}
+      {status === "signedOut" ? <GuestAgreement /> : null}
       {startError ? (
         <p role="alert" className="text-sm text-err">
           {startError}

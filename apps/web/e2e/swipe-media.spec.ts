@@ -70,7 +70,7 @@ test.beforeAll(async ({ request }) => {
 });
 
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript((t) => window.localStorage.setItem("trippr.token", t), token);
+  await page.addInitScript((t) => { window.localStorage.setItem("trippr.token", t); window.localStorage.setItem("gadaboo.clips", "on"); }, token);
   await page.route(`${E2E_API_URL}/trips/*/media?*`, async (route) => {
     const res = await route.fetch();
     const body = (await res.json()) as MediaResponse;
@@ -123,6 +123,24 @@ async function scrollTo(page: Page, name: string) {
   const feed = (await page.getByTestId("swipe-deck").boundingBox())!;
   await expect.poll(async () => Math.round((await active(page).boundingBox())!.y - feed.y)).toBe(0);
 }
+
+test("nothing is loaded from YouTube until the person says clips may play", async ({ page }) => {
+  await page.addInitScript(() => window.localStorage.removeItem("gadaboo.clips"));
+  const asked: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("youtube-nocookie.com")) asked.push(r.url());
+  });
+  await page.goto(`/trips/${tripId}/swipe`);
+  await scrollTo(page, "Clip place");
+  const ask = active(page).locator('[data-testid="media-slide"][data-current]').getByTestId("clip-ask");
+  await expect(ask).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/clip-ask.png` });
+  expect(asked).toEqual([]);
+  await ask.getByTestId("clip-allow").click();
+  await expect(page.getByTestId("swipe-embed")).toHaveAttribute("data-clip", "playing");
+  expect(asked.length).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.localStorage.getItem("gadaboo.clips"))).toBe("on");
+});
 
 test("photos fill the card, and a swipe left or right moves through them without voting", async ({ page }) => {
   await page.goto(`/trips/${tripId}/swipe`);

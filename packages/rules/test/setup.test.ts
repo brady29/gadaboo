@@ -157,6 +157,8 @@ describe("mustDoDay", () => {
     expect(mustDoDay("2027-04-01", 3, "2027-04-03")).toBe(3);
     expect(mustDoDay("2027-04-01", 3, "2027-04-05")).toBeNull();
     expect(mustDoDay("2027-04-01", 0, "2027-04-01")).toBe(1);
+    expect(mustDoDay("2027-04-01", 3, "2027-04-04")).toBeNull();
+    expect(mustDoDay("2027-04-01", 3, "2027-04-04", true)).toBe(4);
   });
 });
 

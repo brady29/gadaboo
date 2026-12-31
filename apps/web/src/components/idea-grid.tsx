@@ -6,6 +6,7 @@ import { defaultLibraryView } from "@/lib/photo";
 import { useVote } from "@/lib/queries";
 import { ThumbDownIcon, ThumbUpIcon } from "./icons";
 import { IdeaPhoto } from "./photo";
+import { StrongVotes } from "./strong-votes";
 import { Tag } from "./ui";
 
 const VIEW_KEY = "trippr.libraryView";
@@ -73,6 +74,7 @@ export function IdeaCard({ tripId, activity }: { tripId: string; activity: Libra
             ))}
           </div>
         ) : null}
+        <StrongVotes activity={activity} />
         <div className="mt-auto flex items-center gap-1 pt-1">
           <button
             onClick={() => cast(1)}

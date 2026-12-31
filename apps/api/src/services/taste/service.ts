@@ -1,6 +1,7 @@
 import type { MediaItem, MemberTaste, Taste, TastePairs, TasteView, tasteBody } from "@gadaboo/contracts";
 import type { z } from "zod";
 import type { AuthUser } from "../../auth";
+import { badRequest } from "../../errors";
 import { nowIso } from "../../ids";
 import type { Repositories } from "../../repositories";
 import type { TastePlaceRow } from "../../repositories/taste";
@@ -81,6 +82,9 @@ export function createTasteService(deps: TasteDeps) {
       await repos.taste.set(user.id, JSON.stringify(skipped));
       return { asked: true, taste: skipped };
     }
+    // What someone can't eat says something about their health or beliefs: it is kept only when they said so.
+    const hasFood = body.diet.length > 0 || body.allergies !== "";
+    if (hasFood && !body.foodConsent) throw badRequest("Tick the box to save your food notes, or leave them out");
     // Picks must be catalogue places Gadaboo knows; anything else is dropped.
     const ids = [...new Set([...body.likes, ...body.dislikes])];
     const known = new Map((await repos.taste.places(ids)).map((p) => [p.id, p]));
@@ -93,6 +97,7 @@ export function createTasteService(deps: TasteDeps) {
       dislikes,
       diet: [...new Set(body.diet)],
       allergies: body.allergies,
+      foodConsent: hasFood && body.foodConsent,
       adventurousEating: body.adventurousEating,
       splurge: [...new Set(body.splurge)],
       save: [...new Set(body.save)].filter((s) => !body.splurge.includes(s)),

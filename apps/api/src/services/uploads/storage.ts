@@ -9,7 +9,7 @@ import { uploadsRepository, type StoredUpload } from "../../repositories/uploads
 import { cleanImage } from "./image";
 
 /**
- * Files Gadaboo keeps for a trip (chat photos, feature 7). Most uploads are never kept: they go to Gemini as
+ * Files Gadaboo keeps for a trip (chat photos, feature 7, and trip documents). Most uploads are never kept: they go to Gemini as
  * inlineData and are dropped. Kept files go to the private bucket UPLOADS_BUCKET under trips/<tripId>/<uuid>.<ext>,
  * with an (:Upload) node saying which trip they belong to. GET /files/:id checks trip membership and answers with a
  * short-lived signed URL.
@@ -28,8 +28,8 @@ export interface SignedUrl {
 
 export interface FileStore {
   where: "bucket" | "local";
-  /** Keeps `bytes` for the trip. */
-  save(input: { tripId: string; by: string; bytes: Buffer; contentType: string; ext: string }): Promise<StoredUpload>;
+  /** Keeps `bytes` for the trip, under `id` when one is given (a UUID; a fresh one otherwise). */
+  save(input: { id?: string; tripId: string; by: string; bytes: Buffer; contentType: string; ext: string }): Promise<StoredUpload>;
   find(id: string): Promise<StoredUpload | null>;
   /** A URL anyone holding it can read the file at, until it expires. `apiBase` is this API's public address. */
   signedUrl(file: StoredUpload, options: { apiBase: string; ttlSeconds?: number }): Promise<SignedUrl>;
@@ -79,9 +79,9 @@ export function createFileStore({ db, secret, bucket, dir, now = Date.now }: Fil
 
   return {
     where: bucket ? "bucket" : "local",
-    async save({ tripId, by, bytes, contentType, ext }) {
+    async save({ id: given, tripId, by, bytes, contentType, ext }) {
       if (!EXT.test(ext)) throw new Error(`Bad file extension: ${ext}`);
-      const id = randomUUID();
+      const id = given ?? randomUUID();
       const path = `trips/${encodeURIComponent(tripId)}/${id}.${ext}`;
       if (bucket) {
         await bucket.client.bucket(bucket.name).file(path).save(bytes, { contentType, resumable: false, metadata: { cacheControl: "private, max-age=300" } });

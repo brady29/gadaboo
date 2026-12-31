@@ -84,6 +84,22 @@ describe("starting as a guest", () => {
 });
 
 describe("signing up keeps everything", () => {
+  it("doesn't give an account a second veto on a trip both were on", async () => {
+    const g = await newGuest();
+    const trip = (await g.api.post<{ id: string }>("/trips", { name: "Both on it", startDate: "2027-08-01" })).body.id;
+    const add = async (title: string) => (await g.api.post<LibraryActivity>("/activities", { tripId: trip, cityCode: "TYO", title })).body.id;
+    const [a, b, c] = [await add("First idea"), await add("Second idea"), await add("Third idea")];
+    const ben = await signIn(h.app, "Claiming Ben");
+    await h.db.query("MATCH (u:User {id: $id}), (t:Trip {id: $trip}) CREATE (u)-[:MEMBER_OF {role: 'editor'}]->(t)", { id: ben.id, trip });
+    expect((await ben.api.put(`/activities/${a}/vote`, { value: -1, strong: true })).status).toBe(200);
+    expect((await g.api.put(`/activities/${b}/vote`, { value: -1, strong: true })).status).toBe(200);
+    expect((await g.api.put(`/activities/${c}/vote`, { value: 1, strong: true })).status).toBe(200);
+    expect((await ben.api.post<ClaimResult>("/auth/claim", { guestToken: g.token })).body.votes).toBe(2);
+    const mine = (await ben.api.get<LibraryActivity[]>(`/trips/${trip}/activities`)).body;
+    const vote = (id: string) => { const x = mine.find((i) => i.id === id)!; return [x.myVote, x.myStrong ?? false]; };
+    expect([vote(a), vote(b), vote(c)]).toEqual([[-1, true], [-1, false], [1, true]]);
+  });
+
   it("moves the guest's trips, ideas, votes, comments, expenses, to-dos and taste to the account", async () => {
     const g = await newGuest();
     const trip = (await g.api.post<{ id: string }>("/trips", { name: "Guest trip", startDate: "2027-08-01" })).body.id;
@@ -102,6 +118,10 @@ describe("signing up keeps everything", () => {
     expect((await g.api.post(`/trips/${trip}/todos`, { title: "Book the hotel", scope: "group", assignee: g.id })).status).toBe(201);
     expect((await g.api.put<TasteView>("/me/taste", { tags: ["food"], pace: "packed" })).status).toBe(200);
 
+    expect((await g.api.put(`/trips/${trip}/budget-limit`, { amountCad: 900 })).status).toBe(200);
+    expect((await g.api.put(`/trips/${trip}/votes/done`, { done: true })).status).toBe(200);
+    expect((await g.api.post(`/trips/${trip}/polls`, { poll: "dates", from: "2027-08-01", to: "2027-08-05" })).status).toBe(201);
+
     // A guest token can't claim, and the body must be a guest token.
     expect((await g.api.post("/auth/claim", { guestToken: g.token })).status).toBe(403);
     const ana = await signIn(h.app, "Claiming Ana");
@@ -111,6 +131,9 @@ describe("signing up keeps everything", () => {
     expect(claimed.status).toBe(200);
     expect(claimed.body).toMatchObject({ trips: [trip], votes: 1, comments: 1, expenses: 1, taste: true });
 
+    expect((await ana.api.get(`/trips/${trip}/budget-limit`)).body.mine).toBe(900);
+    expect((await ana.api.get(`/trips/${trip}/votes`)).body.mine.done).toBe(true);
+    expect((await ana.api.get(`/trips/${trip}/polls`)).body.options[0].mine).toBe("yes");
     const trips = (await ana.api.get<TripListItem[]>("/trips")).body;
     expect(trips.find((t) => t.id === trip)).toMatchObject({ role: "owner" });
     const library = (await ana.api.get<LibraryActivity[]>(`/cities/TYO/activities?tripId=${trip}`)).body;

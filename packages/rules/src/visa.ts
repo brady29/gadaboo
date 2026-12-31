@@ -66,7 +66,8 @@ function daysFrom(from: string, to: string): string[] {
 }
 
 /** Each entry's days against the limit: its own, or with a rolling window every day present in the window ending on its last day. */
-function countUsed(entries: CountryEntry[], limit: number, windowDays?: number): VisaEntry[] {
+function countUsed(entries: CountryEntry[], limit: number, windowDays?: number, daysUnknown?: boolean): VisaEntry[] {
+  if (daysUnknown) return entries.map((e) => ({ ...e, usedDays: e.days, overLimit: false }));
   if (!windowDays) return entries.map((e) => ({ ...e, usedDays: e.days, overLimit: e.days > limit }));
   // A day counts once, even when one entry ends and the next starts on it.
   const present = new Set(entries.flatMap((e) => daysFrom(e.arrive, e.depart)));
@@ -100,6 +101,8 @@ export function visaSummaries<S extends RuleStop>(schedule: Schedule<S>): VisaSu
     ...(rule.entriesUntil ? { entriesUntil: rule.entriesUntil } : {}),
     kind: rule.kind ?? "visa-free",
     ...(rule.passport ? { passport: rule.passport } : {}),
+    ...(rule.source ? { source: rule.source } : {}),
+    ...(rule.daysUnknown ? { daysUnknown: true } : {}),
     ...(rule.note ? { note: rule.note } : {}),
     ...(rule.arrivalForm ? { arrivalForm: rule.arrivalForm } : {}),
     ...(rule.sourceUrl ? { sourceUrl: rule.sourceUrl } : {}),
@@ -111,6 +114,7 @@ export function visaSummaries<S extends RuleStop>(schedule: Schedule<S>): VisaSu
       rule.zone ? zoneEntries(schedule, members, iso, name) : entries.filter((e) => e.countryIso === iso),
       rule.visaFreeDays,
       rule.windowDays,
+      rule.daysUnknown,
     ),
   }));
 }
@@ -126,6 +130,7 @@ const ENTRY_WORDS: Record<EntryKind, string> = {
   "e-visa": "E-visa before you go",
   "visa-on-arrival": "Visa on arrival",
   "visa-required": "Visa from the embassy before you go",
+  "no-admission": "Not admitted",
 };
 
 /** "Visa-free", "E-visa before you go": what getting in takes, in a few words. */
@@ -137,8 +142,9 @@ export const entryKindLabel = (kind: EntryKind): string => ENTRY_WORDS[kind];
  * authorisation (ETA) covers many trips. Where days are counted over a rolling window (Schengen's 90 in 180), coming
  * back gives no new days, and the days check already counts them all.
  */
-export function reentryMatters(country: Pick<VisaSummary, "limitDays" | "kind" | "entriesUntil" | "windowDays">): boolean {
+export function reentryMatters(country: Pick<VisaSummary, "limitDays" | "kind" | "entriesUntil" | "windowDays" | "daysUnknown">): boolean {
   if (country.entriesUntil) return true;
   if (country.windowDays) return false;
+  if (country.daysUnknown && country.kind === "visa-free") return false;
   return (country.kind !== "visa-free" && country.kind !== "eta") || country.limitDays <= 30;
 }

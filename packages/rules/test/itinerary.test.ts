@@ -180,3 +180,39 @@ describe("itinerary: day stops", () => {
     expect(it0.days.find((d) => d.date === "2027-06-12")!.stopId).toBe("c");
   });
 });
+
+describe("the day the trip ends", () => {
+  const lastStop = stop({ id: "end", arrive: "2027-06-01", depart: "2027-06-04", nights: 3, planned: [
+    { id: "early", title: "Fish market", day: 4, startTime: "09:00", durationMin: 60 },
+    { id: "late", title: "Tower", day: 4, startTime: "17:00", durationMin: 60 },
+    { id: "match", title: "Match", day: null, when: { on: "2027-06-04" } },
+    { id: "beyond", title: "Too far", day: 5 },
+  ] });
+  const home = [{ id: "h", mode: "flight", number: "AC2", from: { name: "Haneda" }, to: { name: "Toronto" }, departAt: "2027-06-04T19:00+09:00", arriveAt: "2027-06-04T18:00-04:00" }];
+
+  it("is a day of the last stop to plan on, with nobody sleeping there", () => {
+    const trip = buildItinerary([lastStop], home);
+    const day = trip.days.at(-1)!;
+    expect(day).toMatchObject({ date: "2027-06-04", stopId: null, stay: null, leaving: { stopId: "end", stopDay: 4, cityName: "Tokyo" } });
+    expect(dayPlaceName(trip, day)).toBe("Heading home");
+    expect(day.items.map((i) => i.activityId)).toEqual(["early", "late", "match"]);
+    expect(day.items.at(-1)).toMatchObject({ stopDay: 4, fixedDay: true });
+    expect(trip.stops[0]!.days.map((d) => d.stopDay)).toEqual([1, 2, 3, 4]);
+    expect(trip.stops[0]!.needsNewDay.map((i) => i.activityId)).toEqual(["beyond"]);
+  });
+
+  it("checks plans that day against the ticket home", () => {
+    const at = (legs: typeof home) => Object.fromEntries(buildItinerary([lastStop], legs).days.at(-1)!.items.map((i) => [i.activityId, i.conflicts.map((c) => c.message)]));
+    expect(at(home)).toMatchObject({ early: [], late: ["Clashes with the 19:00 AC2 to Toronto"] });
+    expect(at([])).toMatchObject({ early: [], late: [] });
+  });
+
+  it("leaves the day between two cities to the one you arrive in, and a day stop its one day", () => {
+    const two = buildItinerary([tokyo, osaka]);
+    expect(two.stops.map((s) => s.days.length)).toEqual([3, 3]);
+    expect(two.days.filter((d) => d.leaving).map((d) => d.date)).toEqual(["2027-05-14"]);
+    const out = buildItinerary([stop({ id: "out", arrive: "2027-06-12", depart: "2027-06-12", nights: 0 })]);
+    expect(out.stops[0]!.days).toHaveLength(1);
+    expect(out.days[0]!.leaving).toBeUndefined();
+  });
+});

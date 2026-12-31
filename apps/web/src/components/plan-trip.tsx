@@ -6,12 +6,15 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { call } from "@/lib/call";
+import { countStep } from "@/lib/funnel";
 import { answersRequestId, makeFirstTrip, newRequestId, useTripMadeElsewhere, waitingAnswers } from "@/lib/first-trip-once";
+import { saveLikedIdeas } from "@/lib/liked-ideas";
 import { localToday } from "@/lib/local-date";
+import { useMoney } from "@/lib/money";
 import { signupTripDraft, tripBody } from "@/lib/new-trip";
 import { refreshAfter } from "@/lib/query-keys";
 import { clearSeed, ideasFrom, loadSeed, savePendingIdeas, seedNights, seedPlacesLine } from "@/lib/seed";
-import { EMPTY_DRAFT, MAX_PLACES, type SignupDraft } from "@/lib/signup-draft";
+import { draftIdeas, EMPTY_DRAFT, MAX_PLACES, type SignupDraft } from "@/lib/signup-draft";
 import { answeredTaste, useMyTaste } from "@/lib/taste-quiz";
 import { usePageTitle } from "@/lib/title";
 import { seedNewTrip } from "./first-trip";
@@ -36,6 +39,7 @@ export function PlanTrip() {
   // (lib/first-trip-once): once another tab has, this says so, and pressing again makes a second trip on purpose.
   const [answers, setAnswers] = useState<SignupDraft | null>(null);
   const usedFor = useTripMadeElsewhere(answers);
+  const money = useMoney();
   // Kept until the trip is made, so pressing again after a lost answer finds the trip the first press made.
   const [requestId] = useState(newRequestId);
   useEffect(() => {
@@ -55,9 +59,10 @@ export function PlanTrip() {
       const body = tripBody(signupTripDraft(draft, localToday(), { taste: answeredTaste(taste.data), seed }));
       const first = answers && !usedFor ? answers : null;
       const send = () => call(endpoints.trips.create, { body: { ...body, requestId: first ? answersRequestId(first) : requestId } });
-      if (!first) return { body, id: (await send()).id };
+      if (!first) return { body, id: (await send()).id, liked: [] };
       const result = await makeFirstTrip(first, send);
-      return result.outcome === "made" ? { body, id: result.trip.id } : null;
+      // Ideas liked in the homepage's demo become votes, once setup has brought the city's ideas in.
+      return result.outcome === "made" ? { body, id: result.trip.id, liked: draftIdeas({ places: draft.places, ideas: first.ideas }) } : null;
     },
     onSuccess: (made) => {
       if (!made) {
@@ -66,7 +71,9 @@ export function PlanTrip() {
         refreshAfter(qc, { kind: "tripList" });
         return;
       }
-      const { body, id } = made;
+      const { body, id, liked } = made;
+      countStep("draft_made");
+      saveLikedIdeas(id, liked);
       if (ideas) savePendingIdeas(id, ideas);
       if (seed) clearSeed();
       seedNewTrip(qc, id, body, me);
@@ -100,6 +107,7 @@ export function PlanTrip() {
         draft={draft}
         update={(patch) => setDraft((d) => ({ ...d, ...patch }))}
         suggestedNights={seedNights(seed)}
+        money={money.cad}
         onDone={() => {
           if (sent.current) return;
           sent.current = true;

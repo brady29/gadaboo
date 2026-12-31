@@ -64,7 +64,7 @@ export function useTripNow(tripId: string, trip: TripDetail | undefined, route: 
   const plan = useMemo(() => {
     if (!view || stage !== "on") return null;
     const refs = new Map((bookings.data?.booked ?? []).flatMap((b) => (b.kind === "leg" ? [[b.id, { bookingRef: b.bookingRef, seat: b.seat }] as const] : [])));
-    const itinerary = buildItinerary(view.stops);
+    const itinerary = buildItinerary(view.stops, view.homeLegs);
     const day = todayPlan(view, itinerary, today, { refs });
     const home = homeRides(view.homeLegs, today, checkout).map((leg) => ({ leg, bookingRef: refs.get(leg.id)?.bookingRef ?? null, seat: refs.get(leg.id)?.seat ?? null }));
     // Still on the way after the last day of the plan: only the ticket home is about today.

@@ -39,7 +39,7 @@ function Today({ tripId }: { tripId: string }) {
     () => new Map((bookings.data?.booked ?? []).flatMap((b) => (b.kind === "leg" ? [[b.id, { bookingRef: b.bookingRef, seat: b.seat }] as const] : []))),
     [bookings.data],
   );
-  const itinerary = useMemo(() => (route.data ? buildItinerary(route.data.stops) : null), [route.data]);
+  const itinerary = useMemo(() => (route.data ? buildItinerary(route.data.stops, route.data.homeLegs) : null), [route.data]);
   const plan = useMemo(
     () => (route.data && itinerary ? todayPlan(route.data, itinerary, localToday(), { date: params.get("date"), refs }) : null),
     [route.data, itinerary, params, refs],
@@ -208,7 +208,7 @@ function Today({ tripId }: { tripId: string }) {
                         {p.title}
                         {p.conflicts.length ? <span className="ml-1 text-xs text-warn">· {p.conflicts[0]!.message}</span> : null}
                       </span>
-                      <MapsLink name={p.title} near={plan.day?.cityName ?? undefined} label="" />
+                      <MapsLink name={p.title} near={plan.day?.cityName ?? plan.day?.leaving?.cityName} label="" />
                     </li>
                   ))}
                 </ol>

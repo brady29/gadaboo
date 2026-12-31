@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import { useAuth } from "@/lib/auth";
+import { useMoney } from "@/lib/money";
 import { othersWatching, useChangeWatch, useWatch, watchSummary, type WatchKind } from "@/lib/watch";
 import { useToast } from "./toast";
 import { Button, Input } from "./ui";
@@ -24,6 +25,7 @@ export function PriceWatch({
   /** What is being watched, for the button's label: "the price", "the typical price". */
   what?: string;
 }) {
+  const { real } = useMoney();
   const demo = useAuth().me?.isDemo === true;
   const q = useWatch(kind, id);
   const change = useChangeWatch(kind, id);
@@ -73,7 +75,7 @@ export function PriceWatch({
           <>
             <span className="font-semibold text-ok">Watching</span>
             <span className="text-ink-soft" data-testid="price-watch-summary">
-              {watchSummary(mine, unit)}
+              {watchSummary(mine, unit, real)}
             </span>
           </>
         ) : (

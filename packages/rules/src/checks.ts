@@ -63,9 +63,20 @@ export function runChecks<S extends RuleStop>(
 
   const visa = visaSummaries(schedule);
   for (const country of visa) {
+    if (country.kind === "no-admission") {
+      checks.push({
+        id: `visa-kind-${country.countryIso}`,
+        kind: "visa-policy",
+        level: "warn",
+        title: `${country.countryName} may not admit your passport`,
+        detail: "The dataset lists no admission for it. Check with the embassy before booking anything.",
+        stopId: country.entries[0]?.stopIds[0],
+      });
+    }
     country.entries.forEach((entry, i) => {
       const over = entry.usedDays - country.limitDays;
-      checks.push({
+      // With no number of days known there is nothing to count against.
+      if (!country.daysUnknown) checks.push({
         id: `visa-days-${country.countryIso}-${i + 1}`,
         kind: "visa-days",
         level: entry.overLimit ? "error" : "ok",

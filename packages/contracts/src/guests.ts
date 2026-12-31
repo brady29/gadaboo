@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { termsVersion } from "./consent";
 
 /**
  * Starting without signing in (spec feature 2): a guest account on this device, and moving it to a real account.
@@ -7,6 +8,8 @@ import { z } from "zod";
 /** POST /auth/guest. The Cloudflare Turnstile token, when the server checks one. */
 export const guestSignInBody = z.object({
   turnstileToken: z.string().max(4096).optional(),
+  /** The version of the terms named beside the button they pressed to start; without it they are asked once inside. */
+  agreed: termsVersion.optional(),
 });
 export type GuestSignInBody = z.input<typeof guestSignInBody>;
 

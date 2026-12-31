@@ -7,7 +7,7 @@ export const ARRIVE_MODES: readonly ArriveMode[] = ["flight", "hsr", "train", "r
 export const RAIL_MODES: readonly ArriveMode[] = ["hsr", "train"];
 
 /** What a traveller needs to get into a country. Absent on older data, which only held visa-free rules. */
-export type EntryKind = "visa-free" | "eta" | "e-visa" | "visa-on-arrival" | "visa-required";
+export type EntryKind = "visa-free" | "eta" | "e-visa" | "visa-on-arrival" | "visa-required" | "no-admission";
 
 /**
  * A country's entry rule for tourists, stored as JSON on the Country node. The seeded rules are for Canadian
@@ -44,6 +44,10 @@ export interface VisaRule {
    * for each entry.
    */
   windowDays?: number;
+  /** "dataset": read from an open dataset of entry rules (seed/passports.json), not checked by hand like the rest. */
+  source?: "dataset";
+  /** The source gives no number of days, so nothing is counted against `visaFreeDays`. */
+  daysUnknown?: boolean;
 }
 
 /**
@@ -171,6 +175,10 @@ export interface VisaSummary {
   /** The rest of the country's entry rule: what is needed, what to file, and where it was read. */
   kind: EntryKind;
   passport?: string;
+  /** "dataset": from an open dataset, so shown as less certain than a rule checked by hand. */
+  source?: "dataset";
+  /** No number of days is known; `limitDays` means nothing. */
+  daysUnknown?: boolean;
   note?: string;
   arrivalForm?: string;
   sourceUrl?: string;

@@ -2,6 +2,7 @@
 
 import type { MediaItem } from "@gadaboo/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { allowClips, useClipsAllowed } from "@/lib/clip-consent";
 import { listenMessages, pauseMessages, playMessages, playerSrc, readClipState, soundMessage, type ClipState } from "@/lib/clip-player";
 import { creditLine } from "@/lib/media";
 import { SoundOffIcon, SoundOnIcon } from "./icons";
@@ -95,7 +96,8 @@ function MediaSlide({ item, active, ready, tap, sound, shared, onBroken }: { ite
   const played = useRef(false);
   /** The feed plays this clip in its own player, laid over this card (see FeedPlayer): here is only the still. */
   const elsewhere = shared && item.kind === "embed" && item.provider === "youtube";
-  const provider = item.kind === "embed" && !elsewhere ? item.provider : null;
+  const allowed = useClipsAllowed();
+  const provider = item.kind === "embed" && !elsewhere && allowed ? item.provider : null;
   const embedUrl = item.kind === "embed" ? item.embedUrl : null;
   const refused = useRef(sound.refused);
   refused.current = sound.refused;
@@ -298,8 +300,23 @@ function MediaSlide({ item, active, ready, tap, sound, shared, onBroken }: { ite
         />
       ) : null}
       {active && stuck ? <TapWindow /> : null}
+      {active && !allowed ? <AskToPlay provider={item.provider} /> : null}
       {active ? null : <PlayMark />}
     </>
+  );
+}
+
+/** Over the still of a clip, once per device: the players belong to other companies, which see the visit and can set cookies. */
+function AskToPlay({ provider }: { provider: keyof typeof PROVIDER_NAME }) {
+  return (
+    <div className="pointer-events-none absolute inset-0 z-[5] grid place-items-center p-4" data-testid="clip-ask">
+      <div className="pointer-events-auto max-w-64 space-y-2 rounded-2xl bg-black/75 p-3 text-center text-white" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+        <p className="text-xs leading-relaxed">This clip plays from {PROVIDER_NAME[provider]}. Playing clips lets YouTube, TikTok and Instagram see your visit and set cookies.</p>
+        <button type="button" className="rounded-full bg-white px-4 py-1.5 text-sm font-semibold text-black" onClick={() => allowClips(true)} data-testid="clip-allow">
+          Play clips
+        </button>
+      </div>
+    </div>
   );
 }
 

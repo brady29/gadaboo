@@ -210,3 +210,27 @@ will have the real figures once the trip happens.
 - **Looked-up towns** take their country's time zone. That's wrong for the rare town in a country that spans
   several time zones (the western US, Russia, Brazil, Australia), which shifts its day boundaries by an hour or
   more.
+
+## Facts about each country
+
+`seed/country-facts.json` is what "Good to know" shows. Each fact comes from a dataset that can be cited, and a country
+the dataset doesn't cover stays blank ("Check locally"). Nothing in it was filled in from memory.
+
+| Fact | From | Licence |
+|---|---|---|
+| Currency | [Unicode CLDR](https://github.com/unicode-org/cldr-json) | Unicode License v3 |
+| Driving side and plug types | [KDE KItinerary](https://github.com/KDE/kitinerary/blob/master/src/lib/knowledgedb/countrydb_data.cpp), generated from Wikidata | CC0 1.0 |
+| Voltage | [fluids](https://github.com/CalebBell/fluids/blob/master/fluids/data/residential%20power.csv), from Wikipedia in 2017 | MIT |
+| Emergency numbers | [Google libphonenumber](https://github.com/google/libphonenumber/blob/master/resources/ShortNumberMetadata.xml) | Apache 2.0 |
+
+- **Emergency numbers don't say which service answers**, because the dataset doesn't. The page says so. Never add one by
+  hand without an official source.
+- The time difference isn't stored: it is worked out from the two cities' time zones for the day you arrive.
+
+## Entry rules for other passports
+
+`seed/passports.json` is [ilyankou/passport-index-dataset](https://github.com/ilyankou/passport-index-dataset) (MIT, last
+updated January 12, 2025), packed to one row per passport: 199 passports. The Canadian rules in `seed/countries.json` are
+checked by hand and are used for Canadian passports instead. Rules from the dataset are marked `source: "dataset"`, and the
+app shows its date and a page to check. It has no notes, arrival forms or end dates, and gives a number of days only for
+visa-free stays.

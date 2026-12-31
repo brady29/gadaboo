@@ -16,8 +16,11 @@ import { EnrichmentBlock, GenericNameSubtitle } from "./enrichment";
 import { ChatIcon, StarIcon, ThumbDownIcon, ThumbUpIcon } from "./icons";
 import { PlaceEditor } from "./place-editor";
 import { PlaceLinks } from "./place-links";
+import { PlaceRatingToggle } from "./place-rating";
 import { SwapIcon, usePulse } from "./motion";
+import { StrongVotes } from "./strong-votes";
 import { ActionMenu, Button, ErrorNote, Input, Label, Select, Spinner, Tag } from "./ui";
+import { useMoney } from "@/lib/money";
 
 function Comments({ activityId, canComment }: { activityId: string; canComment: boolean }) {
   const comments = useComments(activityId, true);
@@ -72,6 +75,7 @@ export function ActivityItem({
   leading,
   footer,
   canEdit = false,
+  opened = false,
 }: {
   activity: Activity;
   canVote: boolean;
@@ -79,7 +83,10 @@ export function ActivityItem({
   footer?: ReactNode;
   /** Editors can change or delete the activity everywhere it appears. */
   canEdit?: boolean;
+  /** The one place someone opened, not a row in a list: Google's rating is asked for straight away. */
+  opened?: boolean;
 }) {
+  const { cad, converted } = useMoney();
   const vote = useVote();
   const remove = useDeleteActivity();
   const confirm = useConfirm();
@@ -127,7 +134,7 @@ export function ActivityItem({
                 {whenLabel(activity.when)}
               </span>
             ) : null}
-            {activity.costCad != null ? <span>${activity.costCad} CAD</span> : null}
+            {activity.costCad != null ? <span>{converted ? `≈${cad(activity.costCad)}` : `$${activity.costCad} CAD`}</span> : null}
             {activity.tags.map((t) => (
               <Tag key={t}>{t}</Tag>
             ))}
@@ -139,6 +146,7 @@ export function ActivityItem({
           </div>
           <EnrichmentBlock activity={activity} />
           <PlaceLinks activity={activity} className="mt-1.5 text-xs" />
+          <StrongVotes activity={activity} />
           {footer}
         </div>
         {/* Each vote is a full 36px square (it was the 16px icon), lit and filled when it's yours. */}
@@ -212,6 +220,7 @@ export function ActivityItem({
           </div>
         ) : null}
       </div>
+      <PlaceRatingToggle activityId={activity.id} title={activity.title} startOpen={opened} />
       {placing && canEdit ? <PlaceEditor activity={activity} onClose={() => setPlacing(false)} /> : null}
       {/* The comments open out of this card (and fold back into it) rather than appearing under it. Loaded on the
           first open, then kept, so closing can animate too. */}

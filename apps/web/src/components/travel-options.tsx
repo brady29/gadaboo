@@ -9,6 +9,7 @@ import { useAuth } from "@/lib/auth";
 import { BookingLinks } from "./booking-links";
 import { BusIcon, ModeIcon } from "./icons";
 import { keys } from "@/lib/query-keys";
+import { useMoney } from "@/lib/money";
 
 /** The fields the booking-link builders need from a stop. */
 export const linkCity = (s: StopView) => ({ code: s.city.code, name: s.city.name, countryIso: s.city.countryIso });
@@ -78,6 +79,7 @@ export function TravelOptions({
   canEdit: boolean;
   onUse: (option: LegOption) => void;
 }) {
+  const { cad, converted } = useMoney();
   const [open, setOpen] = useState(false);
   const [priority, setPriority] = useState<TravelPriority>("balanced");
   const ready = useAuth().status === "signedIn";
@@ -132,8 +134,8 @@ export function TravelOptions({
                 <span className="font-medium">{o.mode === "car" && ownCar ? "Your car" : TRAVEL_LABEL[o.mode]}</span>
                 {o.recommended ? <span className="rounded-full bg-ok px-1.5 py-px text-xs font-semibold text-on-ok">Recommended</span> : null}
                 <span className="font-mono">{formatDuration(o.minutes)}</span>
-                <span className="font-mono">${o.perPersonCad} pp</span>
-                {o.mode === "car" ? <span className="text-ink-faint">(${o.groupCad} for the group)</span> : null}
+                <span className="font-mono">{cad(o.perPersonCad)} pp</span>
+                {o.mode === "car" ? <span className="text-ink-faint">({cad(o.groupCad)} for the group)</span> : null}
                 <span className={`rounded px-1 text-xs ${PRICED[o.cost.source].tone}`}>{PRICED[o.cost.source].label}</span>
                 {canEdit ? (
                   <button onClick={() => onUse(o)} className="ml-auto font-medium text-sky hover:underline" aria-label={`Use ${TRAVEL_LABEL[o.mode]} to reach ${stop.city.name}`}>
@@ -151,7 +153,7 @@ export function TravelOptions({
             ))}
           </ul>
           <p className="text-[11px] text-ink-faint">
-            Door-to-door times and rough per-person costs in CAD. &ldquo;Researched&rdquo; options come from stored travel links and &ldquo;live fare&rdquo; from a recent fare search; I estimate the others from distance.
+            Door-to-door times and rough per-person costs{converted ? "" : " in CAD"}. &ldquo;Researched&rdquo; options come from stored travel links and &ldquo;live fare&rdquo; from a recent fare search; I estimate the others from distance.
           </p>
         </div>
       ) : null}

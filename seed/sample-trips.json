@@ -1,0 +1,1017 @@
+{
+  "_comment": "Sample trips by Gadaboo for the Popular trips gallery (SHARES=on). Nobody took them: they are owned by the Gadaboo account, named \"Sample trip: ...\" and labelled on the page. The ideas come from seed/picks. Each is made once, by services/shares/samples.ts; give a changed trip a new id.",
+  "trips": [
+    {
+      "id": "gadaboo-sample-portugal-by-train",
+      "name": "Sample trip: Portugal by train",
+      "startDate": "2027-05-08",
+      "travellers": 4,
+      "activities": [
+        {
+          "id": "gs-portugal-by-train-lis-1",
+          "city": "LIS",
+          "title": "Belém Tower",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 15,
+          "mapsQuery": "Torre de Belém, Lisbon"
+        },
+        {
+          "id": "gs-portugal-by-train-lis-2",
+          "city": "LIS",
+          "title": "Jerónimos Monastery",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 27,
+          "mapsQuery": "Mosteiro dos Jerónimos, Lisbon"
+        },
+        {
+          "id": "gs-portugal-by-train-lis-3",
+          "city": "LIS",
+          "title": "Monument to the Discoveries",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 15,
+          "mapsQuery": "Padrão dos Descobrimentos, Lisbon"
+        },
+        {
+          "id": "gs-portugal-by-train-lis-4",
+          "city": "LIS",
+          "title": "Pastéis de Belém",
+          "tags": [
+            "food"
+          ],
+          "mapsQuery": "Pastéis de Belém, Lisbon"
+        },
+        {
+          "id": "gs-portugal-by-train-lis-5",
+          "city": "LIS",
+          "title": "São Jorge Castle",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 25,
+          "mapsQuery": "Castelo de São Jorge, Lisbon"
+        },
+        {
+          "id": "gs-portugal-by-train-opo-1",
+          "city": "OPO",
+          "title": "Livraria Lello",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 15,
+          "mapsQuery": "Livraria Lello, Porto"
+        },
+        {
+          "id": "gs-portugal-by-train-opo-2",
+          "city": "OPO",
+          "title": "Clérigos Tower",
+          "tags": [
+            "nature"
+          ],
+          "costCad": 15,
+          "mapsQuery": "Torre dos Clérigos, Porto"
+        },
+        {
+          "id": "gs-portugal-by-train-opo-3",
+          "city": "OPO",
+          "title": "Ribeira",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 0,
+          "mapsQuery": "Ribeira, Porto"
+        },
+        {
+          "id": "gs-portugal-by-train-opo-4",
+          "city": "OPO",
+          "title": "Graham's Port Lodge",
+          "tags": [
+            "food"
+          ],
+          "costCad": 35,
+          "mapsQuery": "Graham's Port Lodge, Porto"
+        }
+      ],
+      "route": {
+        "id": "gadaboo-sample-route-portugal-by-train",
+        "name": "Main",
+        "stops": [
+          {
+            "city": "LIS",
+            "nights": 4,
+            "arriveMode": "flight",
+            "plans": [
+              "gs-portugal-by-train-lis-1",
+              "gs-portugal-by-train-lis-2",
+              "gs-portugal-by-train-lis-3",
+              "gs-portugal-by-train-lis-4",
+              "gs-portugal-by-train-lis-5"
+            ]
+          },
+          {
+            "city": "OPO",
+            "nights": 3,
+            "arriveMode": "train",
+            "plans": [
+              "gs-portugal-by-train-opo-1",
+              "gs-portugal-by-train-opo-2",
+              "gs-portugal-by-train-opo-3",
+              "gs-portugal-by-train-opo-4"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "gadaboo-sample-rome-florence-venice",
+      "name": "Sample trip: Rome, Florence and Venice",
+      "startDate": "2027-04-17",
+      "travellers": 4,
+      "activities": [
+        {
+          "id": "gs-rome-florence-venice-rom-1",
+          "city": "ROM",
+          "title": "Colosseum",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 30,
+          "mapsQuery": "Colosseo, Rome"
+        },
+        {
+          "id": "gs-rome-florence-venice-rom-2",
+          "city": "ROM",
+          "title": "Pantheon",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 8,
+          "mapsQuery": "Pantheon, Rome"
+        },
+        {
+          "id": "gs-rome-florence-venice-rom-3",
+          "city": "ROM",
+          "title": "Vatican Museums",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 35,
+          "mapsQuery": "Musei Vaticani, Rome"
+        },
+        {
+          "id": "gs-rome-florence-venice-rom-4",
+          "city": "ROM",
+          "title": "Trevi Fountain",
+          "tags": [
+            "culture"
+          ],
+          "mapsQuery": "Fontana di Trevi, Rome"
+        },
+        {
+          "id": "gs-rome-florence-venice-flc-1",
+          "city": "FLC",
+          "title": "Uffizi Gallery",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 35,
+          "mapsQuery": "Galleria degli Uffizi, Florence"
+        },
+        {
+          "id": "gs-rome-florence-venice-flc-2",
+          "city": "FLC",
+          "title": "Florence Cathedral",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 0,
+          "mapsQuery": "Cattedrale di Santa Maria del Fiore, Florence"
+        },
+        {
+          "id": "gs-rome-florence-venice-flc-3",
+          "city": "FLC",
+          "title": "Giotto's Bell Tower",
+          "tags": [
+            "nature"
+          ],
+          "costCad": 30,
+          "mapsQuery": "Campanile di Giotto, Florence"
+        },
+        {
+          "id": "gs-rome-florence-venice-flc-4",
+          "city": "FLC",
+          "title": "Ponte Vecchio",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 0,
+          "mapsQuery": "Ponte Vecchio, Florence"
+        },
+        {
+          "id": "gs-rome-florence-venice-vbb-1",
+          "city": "VBB",
+          "title": "St Mark's Basilica",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 5,
+          "mapsQuery": "Basilica di San Marco, Venice"
+        },
+        {
+          "id": "gs-rome-florence-venice-vbb-2",
+          "city": "VBB",
+          "title": "Doge's Palace",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 45,
+          "mapsQuery": "Palazzo Ducale, Venice"
+        },
+        {
+          "id": "gs-rome-florence-venice-vbb-3",
+          "city": "VBB",
+          "title": "St Mark's Campanile",
+          "tags": [
+            "nature"
+          ],
+          "costCad": 20,
+          "mapsQuery": "Campanile di San Marco, Venice"
+        }
+      ],
+      "route": {
+        "id": "gadaboo-sample-route-rome-florence-venice",
+        "name": "Main",
+        "stops": [
+          {
+            "city": "ROM",
+            "nights": 3,
+            "arriveMode": "flight",
+            "plans": [
+              "gs-rome-florence-venice-rom-1",
+              "gs-rome-florence-venice-rom-2",
+              "gs-rome-florence-venice-rom-3",
+              "gs-rome-florence-venice-rom-4"
+            ]
+          },
+          {
+            "city": "FLC",
+            "nights": 3,
+            "arriveMode": "hsr",
+            "plans": [
+              "gs-rome-florence-venice-flc-1",
+              "gs-rome-florence-venice-flc-2",
+              "gs-rome-florence-venice-flc-3",
+              "gs-rome-florence-venice-flc-4"
+            ]
+          },
+          {
+            "city": "VBB",
+            "nights": 2,
+            "arriveMode": "hsr",
+            "plans": [
+              "gs-rome-florence-venice-vbb-1",
+              "gs-rome-florence-venice-vbb-2",
+              "gs-rome-florence-venice-vbb-3"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "gadaboo-sample-prague-vienna-budapest",
+      "name": "Sample trip: Prague, Vienna and Budapest",
+      "startDate": "2027-09-11",
+      "travellers": 4,
+      "activities": [
+        {
+          "id": "gs-prague-vienna-budapest-prg-1",
+          "city": "PRG",
+          "title": "Prague Castle",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 30,
+          "mapsQuery": "Prague Castle, Prague"
+        },
+        {
+          "id": "gs-prague-vienna-budapest-prg-2",
+          "city": "PRG",
+          "title": "St. Vitus Cathedral",
+          "tags": [
+            "culture"
+          ],
+          "mapsQuery": "St. Vitus Cathedral, Prague"
+        },
+        {
+          "id": "gs-prague-vienna-budapest-prg-3",
+          "city": "PRG",
+          "title": "Charles Bridge",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 0,
+          "mapsQuery": "Charles Bridge, Prague"
+        },
+        {
+          "id": "gs-prague-vienna-budapest-prg-4",
+          "city": "PRG",
+          "title": "Old Town Square and Astronomical Clock",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 0,
+          "mapsQuery": "Old Town Square and Astronomical Clock, Prague"
+        },
+        {
+          "id": "gs-prague-vienna-budapest-vie-1",
+          "city": "VIE",
+          "title": "Schönbrunn Palace",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 40,
+          "mapsQuery": "Schönbrunn Palace, Vienna"
+        },
+        {
+          "id": "gs-prague-vienna-budapest-vie-2",
+          "city": "VIE",
+          "title": "Kunsthistorisches Museum",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 30,
+          "mapsQuery": "Kunsthistorisches Museum, Vienna"
+        },
+        {
+          "id": "gs-prague-vienna-budapest-vie-3",
+          "city": "VIE",
+          "title": "Upper Belvedere",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 30,
+          "mapsQuery": "Upper Belvedere, Vienna"
+        },
+        {
+          "id": "gs-prague-vienna-budapest-vie-4",
+          "city": "VIE",
+          "title": "St. Stephen's Cathedral",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 10,
+          "mapsQuery": "St. Stephen's Cathedral, Vienna"
+        },
+        {
+          "id": "gs-prague-vienna-budapest-bud-1",
+          "city": "BUD",
+          "title": "Buda Castle",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 0,
+          "mapsQuery": "Buda Castle, Budapest"
+        },
+        {
+          "id": "gs-prague-vienna-budapest-bud-2",
+          "city": "BUD",
+          "title": "Fisherman's Bastion",
+          "tags": [
+            "nature"
+          ],
+          "costCad": 5,
+          "mapsQuery": "Fisherman's Bastion, Budapest"
+        },
+        {
+          "id": "gs-prague-vienna-budapest-bud-3",
+          "city": "BUD",
+          "title": "Matthias Church",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 15,
+          "mapsQuery": "Matthias Church, Budapest"
+        },
+        {
+          "id": "gs-prague-vienna-budapest-bud-4",
+          "city": "BUD",
+          "title": "Hungarian State Opera",
+          "tags": [
+            "culture"
+          ],
+          "mapsQuery": "Hungarian State Opera, Budapest"
+        }
+      ],
+      "route": {
+        "id": "gadaboo-sample-route-prague-vienna-budapest",
+        "name": "Main",
+        "stops": [
+          {
+            "city": "PRG",
+            "nights": 3,
+            "arriveMode": "flight",
+            "plans": [
+              "gs-prague-vienna-budapest-prg-1",
+              "gs-prague-vienna-budapest-prg-2",
+              "gs-prague-vienna-budapest-prg-3",
+              "gs-prague-vienna-budapest-prg-4"
+            ]
+          },
+          {
+            "city": "VIE",
+            "nights": 3,
+            "arriveMode": "train",
+            "plans": [
+              "gs-prague-vienna-budapest-vie-1",
+              "gs-prague-vienna-budapest-vie-2",
+              "gs-prague-vienna-budapest-vie-3",
+              "gs-prague-vienna-budapest-vie-4"
+            ]
+          },
+          {
+            "city": "BUD",
+            "nights": 3,
+            "arriveMode": "train",
+            "plans": [
+              "gs-prague-vienna-budapest-bud-1",
+              "gs-prague-vienna-budapest-bud-2",
+              "gs-prague-vienna-budapest-bud-3",
+              "gs-prague-vienna-budapest-bud-4"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "gadaboo-sample-vietnam-north-to-south",
+      "name": "Sample trip: Vietnam, north to south",
+      "startDate": "2027-03-06",
+      "travellers": 4,
+      "activities": [
+        {
+          "id": "gs-vietnam-north-to-south-han-1",
+          "city": "HAN",
+          "title": "Hoan Kiem Lake",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 0,
+          "mapsQuery": "Hồ Hoàn Kiếm, Hanoi"
+        },
+        {
+          "id": "gs-vietnam-north-to-south-han-2",
+          "city": "HAN",
+          "title": "Ngoc Son Temple",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 2,
+          "mapsQuery": "Đền Ngọc Sơn, Hanoi"
+        },
+        {
+          "id": "gs-vietnam-north-to-south-han-3",
+          "city": "HAN",
+          "title": "Temple of Literature",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 4,
+          "mapsQuery": "Temple of Literature, Hanoi"
+        },
+        {
+          "id": "gs-vietnam-north-to-south-han-4",
+          "city": "HAN",
+          "title": "Ho Chi Minh Mausoleum",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 0,
+          "mapsQuery": "Lăng Chủ tịch Hồ Chí Minh, Hanoi"
+        },
+        {
+          "id": "gs-vietnam-north-to-south-han-5",
+          "city": "HAN",
+          "title": "Vietnam Museum of Ethnology",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 3,
+          "mapsQuery": "Bảo tàng Dân tộc học Việt Nam, Hanoi"
+        },
+        {
+          "id": "gs-vietnam-north-to-south-hui-1",
+          "city": "HUI",
+          "title": "Imperial City",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 11,
+          "mapsQuery": "Đại Nội Huế, Hue"
+        },
+        {
+          "id": "gs-vietnam-north-to-south-hui-2",
+          "city": "HUI",
+          "title": "Thien Mu Pagoda",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 0,
+          "mapsQuery": "Chùa Thiên Mụ, Hue"
+        },
+        {
+          "id": "gs-vietnam-north-to-south-hui-3",
+          "city": "HUI",
+          "title": "Tomb of Tu Duc",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 8,
+          "mapsQuery": "Lăng Tự Đức, Hue"
+        },
+        {
+          "id": "gs-vietnam-north-to-south-dad-1",
+          "city": "DAD",
+          "title": "My Khe Beach",
+          "tags": [
+            "nature"
+          ],
+          "costCad": 0,
+          "mapsQuery": "Bãi biển Mỹ Khê, Da Nang"
+        },
+        {
+          "id": "gs-vietnam-north-to-south-dad-2",
+          "city": "DAD",
+          "title": "Dragon Bridge",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 0,
+          "mapsQuery": "Cầu Rồng, Da Nang"
+        },
+        {
+          "id": "gs-vietnam-north-to-south-dad-3",
+          "city": "DAD",
+          "title": "Museum of Cham Sculpture",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 3,
+          "mapsQuery": "Bảo tàng Điêu khắc Chăm, Da Nang"
+        },
+        {
+          "id": "gs-vietnam-north-to-south-dad-4",
+          "city": "DAD",
+          "title": "Da Nang Cathedral",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 0,
+          "mapsQuery": "Nhà thờ Chính tòa Đà Nẵng, Da Nang"
+        },
+        {
+          "id": "gs-vietnam-north-to-south-sgn-1",
+          "city": "SGN",
+          "title": "War Remnants Museum",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 3,
+          "mapsQuery": "Bảo tàng Chứng tích Chiến tranh, Ho Chi Minh City"
+        },
+        {
+          "id": "gs-vietnam-north-to-south-sgn-2",
+          "city": "SGN",
+          "title": "Independence Palace",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 4,
+          "mapsQuery": "Dinh Độc Lập, Ho Chi Minh City"
+        },
+        {
+          "id": "gs-vietnam-north-to-south-sgn-3",
+          "city": "SGN",
+          "title": "Saigon Central Post Office",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 0,
+          "mapsQuery": "Bưu điện Trung tâm Sài Gòn, Ho Chi Minh City"
+        },
+        {
+          "id": "gs-vietnam-north-to-south-sgn-4",
+          "city": "SGN",
+          "title": "Jade Emperor Pagoda",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 0,
+          "mapsQuery": "Chùa Ngọc Hoàng, Ho Chi Minh City"
+        }
+      ],
+      "route": {
+        "id": "gadaboo-sample-route-vietnam-north-to-south",
+        "name": "Main",
+        "stops": [
+          {
+            "city": "HAN",
+            "nights": 4,
+            "arriveMode": "flight",
+            "plans": [
+              "gs-vietnam-north-to-south-han-1",
+              "gs-vietnam-north-to-south-han-2",
+              "gs-vietnam-north-to-south-han-3",
+              "gs-vietnam-north-to-south-han-4",
+              "gs-vietnam-north-to-south-han-5"
+            ]
+          },
+          {
+            "city": "HUI",
+            "nights": 2,
+            "arriveMode": "flight",
+            "plans": [
+              "gs-vietnam-north-to-south-hui-1",
+              "gs-vietnam-north-to-south-hui-2",
+              "gs-vietnam-north-to-south-hui-3"
+            ]
+          },
+          {
+            "city": "DAD",
+            "nights": 3,
+            "arriveMode": "road",
+            "plans": [
+              "gs-vietnam-north-to-south-dad-1",
+              "gs-vietnam-north-to-south-dad-2",
+              "gs-vietnam-north-to-south-dad-3",
+              "gs-vietnam-north-to-south-dad-4"
+            ]
+          },
+          {
+            "city": "SGN",
+            "nights": 3,
+            "arriveMode": "flight",
+            "plans": [
+              "gs-vietnam-north-to-south-sgn-1",
+              "gs-vietnam-north-to-south-sgn-2",
+              "gs-vietnam-north-to-south-sgn-3",
+              "gs-vietnam-north-to-south-sgn-4"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "gadaboo-sample-mexico-city-oaxaca",
+      "name": "Sample trip: Mexico City and Oaxaca",
+      "startDate": "2027-02-13",
+      "travellers": 4,
+      "activities": [
+        {
+          "id": "gs-mexico-city-oaxaca-mex-1",
+          "city": "MEX",
+          "title": "Zócalo",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 0,
+          "mapsQuery": "Zócalo, Mexico City"
+        },
+        {
+          "id": "gs-mexico-city-oaxaca-mex-2",
+          "city": "MEX",
+          "title": "Templo Mayor",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 7,
+          "mapsQuery": "Templo Mayor, Mexico City"
+        },
+        {
+          "id": "gs-mexico-city-oaxaca-mex-3",
+          "city": "MEX",
+          "title": "Metropolitan Cathedral",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 0,
+          "mapsQuery": "Metropolitan Cathedral, Mexico City"
+        },
+        {
+          "id": "gs-mexico-city-oaxaca-mex-4",
+          "city": "MEX",
+          "title": "Palacio de Bellas Artes",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 6,
+          "mapsQuery": "Palacio de Bellas Artes, Mexico City"
+        },
+        {
+          "id": "gs-mexico-city-oaxaca-mex-5",
+          "city": "MEX",
+          "title": "National Museum of Anthropology",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 8,
+          "mapsQuery": "National Museum of Anthropology, Mexico City"
+        },
+        {
+          "id": "gs-mexico-city-oaxaca-oax-1",
+          "city": "OAX",
+          "title": "Templo de Santo Domingo de Guzmán",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 0,
+          "mapsQuery": "Templo de Santo Domingo de Guzmán, Oaxaca"
+        },
+        {
+          "id": "gs-mexico-city-oaxaca-oax-2",
+          "city": "OAX",
+          "title": "Museo de las Culturas de Oaxaca",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 6,
+          "mapsQuery": "Museo de las Culturas de Oaxaca, Oaxaca"
+        },
+        {
+          "id": "gs-mexico-city-oaxaca-oax-3",
+          "city": "OAX",
+          "title": "Ethnobotanical Garden",
+          "tags": [
+            "culture"
+          ],
+          "mapsQuery": "Ethnobotanical Garden, Oaxaca"
+        },
+        {
+          "id": "gs-mexico-city-oaxaca-oax-4",
+          "city": "OAX",
+          "title": "Zócalo",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 0,
+          "mapsQuery": "Zócalo, Oaxaca"
+        },
+        {
+          "id": "gs-mexico-city-oaxaca-oax-5",
+          "city": "OAX",
+          "title": "Mercado 20 de Noviembre",
+          "tags": [
+            "food"
+          ],
+          "mapsQuery": "Mercado 20 de Noviembre, Oaxaca"
+        }
+      ],
+      "route": {
+        "id": "gadaboo-sample-route-mexico-city-oaxaca",
+        "name": "Main",
+        "stops": [
+          {
+            "city": "MEX",
+            "nights": 4,
+            "arriveMode": "flight",
+            "plans": [
+              "gs-mexico-city-oaxaca-mex-1",
+              "gs-mexico-city-oaxaca-mex-2",
+              "gs-mexico-city-oaxaca-mex-3",
+              "gs-mexico-city-oaxaca-mex-4",
+              "gs-mexico-city-oaxaca-mex-5"
+            ]
+          },
+          {
+            "city": "OAX",
+            "nights": 4,
+            "arriveMode": "flight",
+            "plans": [
+              "gs-mexico-city-oaxaca-oax-1",
+              "gs-mexico-city-oaxaca-oax-2",
+              "gs-mexico-city-oaxaca-oax-3",
+              "gs-mexico-city-oaxaca-oax-4",
+              "gs-mexico-city-oaxaca-oax-5"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "gadaboo-sample-tokyo-kanazawa-kyoto-osaka",
+      "name": "Sample trip: Tokyo, Kanazawa, Kyoto and Osaka",
+      "startDate": "2027-11-06",
+      "travellers": 4,
+      "activities": [
+        {
+          "id": "gs-tokyo-kanazawa-kyoto-osaka-tyo-1",
+          "city": "TYO",
+          "title": "Senso-ji",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 0,
+          "mapsQuery": "Senso-ji, Tokyo"
+        },
+        {
+          "id": "gs-tokyo-kanazawa-kyoto-osaka-tyo-2",
+          "city": "TYO",
+          "title": "Tokyo National Museum",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 12,
+          "mapsQuery": "Tokyo National Museum, Tokyo"
+        },
+        {
+          "id": "gs-tokyo-kanazawa-kyoto-osaka-tyo-3",
+          "city": "TYO",
+          "title": "teamLab Planets",
+          "tags": [
+            "culture"
+          ],
+          "mapsQuery": "teamLab Planets, Tokyo"
+        },
+        {
+          "id": "gs-tokyo-kanazawa-kyoto-osaka-tyo-4",
+          "city": "TYO",
+          "title": "Shibuya Sky",
+          "tags": [
+            "nature"
+          ],
+          "costCad": 30,
+          "mapsQuery": "Shibuya Sky, Tokyo"
+        },
+        {
+          "id": "gs-tokyo-kanazawa-kyoto-osaka-tyo-5",
+          "city": "TYO",
+          "title": "Tsukiji Outer Market",
+          "tags": [
+            "food"
+          ],
+          "mapsQuery": "Tsukiji Outer Market, Tokyo"
+        },
+        {
+          "id": "gs-tokyo-kanazawa-kyoto-osaka-kmq-1",
+          "city": "KMQ",
+          "title": "Kenroku-en",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 4,
+          "mapsQuery": "Kenroku-en, Kanazawa"
+        },
+        {
+          "id": "gs-tokyo-kanazawa-kyoto-osaka-kmq-2",
+          "city": "KMQ",
+          "title": "Kanazawa Castle Park",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 0,
+          "mapsQuery": "Kanazawa Castle Park, Kanazawa"
+        },
+        {
+          "id": "gs-tokyo-kanazawa-kyoto-osaka-kmq-3",
+          "city": "KMQ",
+          "title": "21st Century Museum of Contemporary Art",
+          "tags": [
+            "culture"
+          ],
+          "mapsQuery": "21st Century Museum of Contemporary Art, Kanazawa"
+        },
+        {
+          "id": "gs-tokyo-kanazawa-kyoto-osaka-uky-1",
+          "city": "UKY",
+          "title": "Fushimi Inari Taisha",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 0,
+          "mapsQuery": "Fushimi Inari Taisha, Kyoto"
+        },
+        {
+          "id": "gs-tokyo-kanazawa-kyoto-osaka-uky-2",
+          "city": "UKY",
+          "title": "Philosopher's Path",
+          "tags": [
+            "nature"
+          ],
+          "costCad": 0,
+          "mapsQuery": "Philosopher's Path, Kyoto"
+        },
+        {
+          "id": "gs-tokyo-kanazawa-kyoto-osaka-uky-3",
+          "city": "UKY",
+          "title": "Arashiyama Bamboo Grove",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 0,
+          "mapsQuery": "Arashiyama Bamboo Grove, Kyoto"
+        },
+        {
+          "id": "gs-tokyo-kanazawa-kyoto-osaka-uky-4",
+          "city": "UKY",
+          "title": "Arashiyama Monkey Park Iwatayama",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 7,
+          "mapsQuery": "Arashiyama Monkey Park Iwatayama, Kyoto"
+        },
+        {
+          "id": "gs-tokyo-kanazawa-kyoto-osaka-uky-5",
+          "city": "UKY",
+          "title": "Nishiki Market",
+          "tags": [
+            "food"
+          ],
+          "mapsQuery": "Nishiki Market, Kyoto"
+        },
+        {
+          "id": "gs-tokyo-kanazawa-kyoto-osaka-osa-1",
+          "city": "OSA",
+          "title": "Osaka Castle",
+          "tags": [
+            "culture"
+          ],
+          "costCad": 7,
+          "mapsQuery": "Osaka Castle, Osaka"
+        },
+        {
+          "id": "gs-tokyo-kanazawa-kyoto-osaka-osa-2",
+          "city": "OSA",
+          "title": "Dotonbori",
+          "tags": [
+            "food"
+          ],
+          "mapsQuery": "Dotonbori, Osaka"
+        },
+        {
+          "id": "gs-tokyo-kanazawa-kyoto-osaka-osa-3",
+          "city": "OSA",
+          "title": "Kuromon Market",
+          "tags": [
+            "food"
+          ],
+          "mapsQuery": "Kuromon Market, Osaka"
+        }
+      ],
+      "route": {
+        "id": "gadaboo-sample-route-tokyo-kanazawa-kyoto-osaka",
+        "name": "Main",
+        "stops": [
+          {
+            "city": "TYO",
+            "nights": 4,
+            "arriveMode": "flight",
+            "plans": [
+              "gs-tokyo-kanazawa-kyoto-osaka-tyo-1",
+              "gs-tokyo-kanazawa-kyoto-osaka-tyo-2",
+              "gs-tokyo-kanazawa-kyoto-osaka-tyo-3",
+              "gs-tokyo-kanazawa-kyoto-osaka-tyo-4",
+              "gs-tokyo-kanazawa-kyoto-osaka-tyo-5"
+            ]
+          },
+          {
+            "city": "KMQ",
+            "nights": 2,
+            "arriveMode": "hsr",
+            "plans": [
+              "gs-tokyo-kanazawa-kyoto-osaka-kmq-1",
+              "gs-tokyo-kanazawa-kyoto-osaka-kmq-2",
+              "gs-tokyo-kanazawa-kyoto-osaka-kmq-3"
+            ]
+          },
+          {
+            "city": "UKY",
+            "nights": 4,
+            "arriveMode": "train",
+            "plans": [
+              "gs-tokyo-kanazawa-kyoto-osaka-uky-1",
+              "gs-tokyo-kanazawa-kyoto-osaka-uky-2",
+              "gs-tokyo-kanazawa-kyoto-osaka-uky-3",
+              "gs-tokyo-kanazawa-kyoto-osaka-uky-4",
+              "gs-tokyo-kanazawa-kyoto-osaka-uky-5"
+            ]
+          },
+          {
+            "city": "OSA",
+            "nights": 2,
+            "arriveMode": "train",
+            "plans": [
+              "gs-tokyo-kanazawa-kyoto-osaka-osa-1",
+              "gs-tokyo-kanazawa-kyoto-osaka-osa-2",
+              "gs-tokyo-kanazawa-kyoto-osaka-osa-3"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

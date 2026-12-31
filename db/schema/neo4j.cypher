@@ -128,3 +128,23 @@ CREATE CONSTRAINT instagram_message_mid IF NOT EXISTS FOR (n:InstagramMessage) R
 // Mail to it that Gadaboo couldn't match to a trip waits as a HeldMessage: (:User)-[:HOLDS]->(:HeldMessage).
 CREATE CONSTRAINT user_username IF NOT EXISTS FOR (n:User) REQUIRE n.username IS UNIQUE;
 CREATE CONSTRAINT held_message_id IF NOT EXISTS FOR (n:HeldMessage) REQUIRE n.id IS UNIQUE;
+
+// Deciding as a group: (:GroupOption {poll: 'dates'|'place'})-[:FOR]->(:Trip) and (:User)-[:ANSWERED {answer}]->(:GroupOption).
+// Voting itself is on edges: VOTED {value, strong}, MEMBER_OF {votesDoneAt, budgetLimitCad}, PLANS {drafted}.
+CREATE CONSTRAINT group_option_id IF NOT EXISTS FOR (n:GroupOption) REQUIRE n.id IS UNIQUE;
+
+// Packing lists: (:PackingItem)-[:FOR]->(:Trip); ownerId is set on a member's private list and absent on the shared one.
+CREATE CONSTRAINT packing_item_id IF NOT EXISTS FOR (n:PackingItem) REQUIRE n.id IS UNIQUE;
+
+// Trip documents: (:TripDocument)-[:FOR]->(:Trip), (:User)-[:CAN_SEE]->(:TripDocument); fileId is an Upload's id.
+CREATE CONSTRAINT trip_document_id IF NOT EXISTS FOR (n:TripDocument) REQUIRE n.id IS UNIQUE;
+CREATE INDEX trip_document_file IF NOT EXISTS FOR (n:TripDocument) ON (n.fileId);
+
+// "Keep at hand": (:HandyNote)-[:FOR]->(:Trip). Members only: never shared, copied or given to the assistant.
+CREATE CONSTRAINT handy_note_id IF NOT EXISTS FOR (n:HandyNote) REQUIRE n.id IS UNIQUE;
+
+// The first-party funnel: a count per UTC day and step, with nothing about who.
+CREATE CONSTRAINT funnel_count_id IF NOT EXISTS FOR (n:FunnelCount) REQUIRE n.id IS UNIQUE;
+
+// Deleted accounts: a hash of the id and when, so tokens made before that are refused.
+CREATE CONSTRAINT deleted_account_id IF NOT EXISTS FOR (n:DeletedAccount) REQUIRE n.id IS UNIQUE;

@@ -25,6 +25,7 @@ import { MapsLink } from "./maps-link";
 import { useToast } from "./toast";
 import { Button, Input, Label, Select } from "./ui";
 import { keys } from "@/lib/query-keys";
+import { useMoney } from "@/lib/money";
 
 const MODE_LABEL: Record<LegMode, string> = {
   flight: "Flight",
@@ -406,6 +407,7 @@ function LegList({
   /** The modelled per-person cost of the whole journey, shown as "about $X" on a lone ticket with no price. */
   estimateCad?: number | null;
 }) {
+  const { cad, typed } = useMoney();
   const write = useRouteEdit(routeId);
   const confirm = useConfirm();
   const [editing, setEditing] = useState<string | "new" | null>(null);
@@ -470,11 +472,11 @@ function LegList({
               {leg.departAt ? <span className="text-ink-soft">{formatLegTime(leg.departAt)}</span> : null}
               {leg.priceCad != null ? (
                 <span className="font-mono" title={leg.priceSource ? `Estimated from recent searches (${leg.priceAsOf ?? "recent"})` : undefined}>
-                  {leg.priceSource ? "~" : ""}${leg.priceCad}
+                  {leg.priceSource ? `~${cad(leg.priceCad)}` : typed(leg.priceCad)}
                 </span>
               ) : estimateCad != null && legs.length === 1 ? (
                 <span className="font-mono text-ink-faint" title="My estimate per person, not a fare. Add the price when you book." data-testid="leg-estimate">
-                  about ${Math.round(estimateCad)}
+                  about {cad(estimateCad)}
                 </span>
               ) : null}
               <span className={`rounded-full px-1.5 py-px text-xs font-semibold ${STATUS_STYLE[leg.status]}`}>{STATUS_LABEL[leg.status]}</span>

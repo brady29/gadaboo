@@ -22,6 +22,8 @@ export const tasteBody = z.object({
   dislikes: z.array(placeId).max(12).default([]),
   diet: z.array(enumOf(DIETS)).max(DIETS.length).default([]),
   allergies: z.string().trim().max(200).default(""),
+  /** They ticked the box to have their diet and allergies kept and used. Neither is saved without it. */
+  foodConsent: z.boolean().default(false),
   adventurousEating: enumOf(EATING).nullable().default(null),
   splurge: spend.default([]),
   save: spend.default([]),
@@ -39,6 +41,8 @@ export interface Taste {
   dislikes: string[];
   diet: Diet[];
   allergies: string;
+  /** Said yes to keeping the food notes. False on notes saved before the box existed (December 2026). */
+  foodConsent?: boolean;
   adventurousEating: AdventurousEating | null;
   splurge: SpendArea[];
   save: SpendArea[];

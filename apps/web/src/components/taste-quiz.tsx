@@ -137,6 +137,8 @@ function TasteQuiz({ onClose, intro, firstRef }: { onClose: (saved: boolean) => 
   const [picks, setPicks] = useState<Record<number, "a" | "b">>({});
   const [diet, setDiet] = useState<Diet[]>(before?.diet ?? []);
   const [allergies, setAllergies] = useState(before?.allergies ?? "");
+  const [foodOk, setFoodOk] = useState(before?.foodConsent ?? false);
+  const hasFood = diet.length > 0 || allergies.trim() !== "";
   const [eating, setEating] = useState<AdventurousEating | null>(before?.adventurousEating ?? null);
   const [splurge, setSplurge] = useState<SpendArea[]>(before?.splurge ?? []);
   const [saveOn, setSaveOn] = useState<SpendArea[]>(before?.save ?? []);
@@ -157,8 +159,9 @@ function TasteQuiz({ onClose, intro, firstRef }: { onClose: (saved: boolean) => 
       tags,
       likes: likes.length ? likes : (before?.likes ?? []),
       dislikes: likes.length ? dislikes : (before?.dislikes ?? []),
-      diet,
-      allergies: allergies.trim(),
+      diet: foodOk ? diet : [],
+      allergies: foodOk ? allergies.trim() : "",
+      foodConsent: hasFood && foodOk,
       adventurousEating: eating,
       splurge,
       save: saveOn,
@@ -280,8 +283,19 @@ function TasteQuiz({ onClose, intro, firstRef }: { onClose: (saved: boolean) => 
           <label className="block space-y-1 text-sm">
             <span className="font-medium">Allergies</span>
             <Input value={allergies} maxLength={200} onChange={(e) => setAllergies(e.target.value)} placeholder="Peanuts, shellfish" data-testid="taste-allergies" />
-            <span className="block text-xs text-ink-soft">Only Gadaboo&apos;s agent sees this, to warn you. Your group never does.</span>
+            <span className="block text-xs text-ink-soft">Used to warn you about a dish. Always check with the staff too.</span>
           </label>
+          {hasFood ? (
+            <label className="flex items-start gap-2.5 rounded-xl border border-line p-3 text-sm">
+              <input type="checkbox" checked={foodOk} onChange={(e) => setFoodOk(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-ink" data-testid="taste-food-consent" />
+              <span>
+                Keep my food notes, and send them to Gadaboo&apos;s AI provider when I or my group plan, ask about food or read a menu.
+                <span className="mt-0.5 block text-xs text-ink-soft">
+                  Leave this unticked and they aren&apos;t saved. They aren&apos;t shown to your group, though a suggestion made for everyone could hint at them. Delete them any time from your account page.
+                </span>
+              </span>
+            </label>
+          ) : null}
           <div className="grid gap-2 sm:grid-cols-3">
             {EATING.map((e) => (
               <Choice key={e} on={eating === e} onClick={() => setEating(eating === e ? null : e)}>

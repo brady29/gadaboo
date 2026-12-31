@@ -236,6 +236,13 @@ describe("operations and their inverses", () => {
     expect(() => opsFor({ kind: "remove_stop", stopId: "gone" }, view, "asia-2027")).toThrow(StaleChange);
   });
 
+  it("plans on the day the trip ends at the last stop, and not past the nights of the others", () => {
+    const plan = (stopId: string, day: number) => opsFor({ kind: "plan_activity", stopId, activityId: "act-x", title: "Museum", day } as Parameters<typeof opsFor>[0], view, "asia-2027");
+    expect(plan("stop-kyo", 3)).toMatchObject([{ op: "plan", stopId: "stop-kyo", when: { day: 3 } }]);
+    expect(() => plan("stop-kyo", 4)).toThrow(StaleChange);
+    expect(() => plan("stop-osa", 4)).toThrow(StaleChange);
+  });
+
   it("shapes a leg and a stay as Member actions take them", () => {
     const leg = { mode: "train" as const, from: { kind: "station" as const, id: "a" }, to: { kind: "station" as const, id: "b" }, operator: null, number: "G1", departAt: null, arriveAt: null, durationMin: null, priceCad: null, status: "booked" as const, freeCancelUntil: null };
     // Booking details only when there are some; a place among the legs only on a stop.

@@ -160,7 +160,7 @@ function MapTab({ tripId }: { tripId: string }) {
   };
 
   const stops = useMemo(() => route.data?.stops ?? [], [route.data]);
-  const itinerary = useMemo(() => (route.data ? buildItinerary(route.data.stops) : null), [route.data]);
+  const itinerary = useMemo(() => (route.data ? buildItinerary(route.data.stops, route.data.homeLegs) : null), [route.data]);
   const days = useMemo(() => dayOptions(itinerary), [itinerary]);
   const scopeDay = useMemo(() => (itinerary && day ? dayScope(itinerary, day, graph.data) : null), [itinerary, day, graph.data]);
   const focusIds = useMemo(() => parseFocus(focusRaw), [focusRaw]);

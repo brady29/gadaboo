@@ -18,6 +18,8 @@ import { createStopWrites } from "./stops";
 export interface Editor {
   id: string;
   isDemo?: boolean;
+  /** The API asking itself on someone's behalf, who then doesn't get their own passport's rules (services/entry-rules). */
+  inProcess?: boolean;
 }
 
 export interface Applied {
@@ -46,7 +48,7 @@ export interface RouteEdits {
   record(write: Write<"setStay">, buyerId: string): Promise<Recorded>;
 }
 
-export type RouteEditsContext = Pick<AppContext, "repos" | "guards" | "notify" | "ideas" | "media">;
+export type RouteEditsContext = Pick<AppContext, "repos" | "guards" | "notify" | "ideas" | "media" | "countries">;
 
 /** One kind of Route write. */
 export type Write<K extends RouteWrite["kind"]> = Extract<RouteWrite, { kind: K }>;
@@ -89,8 +91,9 @@ export function createRouteEdits(ctx: RouteEditsContext): RouteEdits {
   const stays = createStayWrites({ repos, load });
   const plans = createPlanWrites({ repos });
 
-  async function viewAs(role: Role, routeId: string): Promise<RouteView> {
-    const built = buildRouteView(await load(routeId), role);
+  /** The Route as `editor` sees it: the entry checks run for their own passport. */
+  async function viewAs(editor: Editor, role: Role, routeId: string): Promise<RouteView> {
+    const built = buildRouteView(await ctx.countries.forViewer(await load(routeId), editor), role);
     // Cities the catalogue doesn't cover get ideas looked up in the background (once per trip and city).
     void ctx.ideas.ensure(built.route.tripId, built.stops.map((s) => s.city.code));
     // Cities without a cover photo get one looked up the same way (world cities the bundle doesn't cover).
@@ -182,7 +185,7 @@ export function createRouteEdits(ctx: RouteEditsContext): RouteEdits {
   return {
     async view(editor, routeId) {
       const { role } = await guards.route(editor, routeId, "viewer");
-      return viewAs(role, routeId);
+      return viewAs(editor, role, routeId);
     },
 
     async apply(editor, write, version) {
@@ -194,7 +197,7 @@ export function createRouteEdits(ctx: RouteEditsContext): RouteEdits {
       const { saved, added } = await make(parsed.write, found, parsed.version);
       if (!saved) throw versionConflict((await load(routeId)).route.version);
       ctx.notify(tripId, { kind: "route", routeId }, editor.id);
-      return { view: await viewAs(role, routeId), added: added ?? null };
+      return { view: await viewAs(editor, role, routeId), added: added ?? null };
     },
 
     async record(write, buyerId) {

@@ -32,7 +32,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
@@ -45,7 +45,7 @@ jobs:
       - name: Build
         working-directory: apps/mobile/android
         run: ./gradlew assembleDebug --no-daemon
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: gadaboo-android-debug-${{ github.run_number }}
           path: apps/mobile/android/app/build/outputs/apk/debug/*.apk
